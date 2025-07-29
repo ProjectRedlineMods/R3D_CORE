@@ -43,6 +43,11 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 		return true;
 	}
 	
+	override bool CanBePerformedScript(IEntity user)
+	{
+		return m_AirplaneController.GetAPUStatus();
+	}
+	
 	override bool CanBeShownScript(IEntity user)
 	{
 		return m_Input.IsControlActive();
