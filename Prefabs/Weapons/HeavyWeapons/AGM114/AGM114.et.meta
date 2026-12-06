@@ -1,0 +1,15 @@
+MetaFileClass {
+ Name "{827296411F006FC1}Prefabs/Weapons/HeavyWeapons/AGM114/AGM114.et"
+ Configurations {
+  EntityTemplateResourceClass PC {
+  }
+  EntityTemplateResourceClass XBOX_ONE : PC {
+  }
+  EntityTemplateResourceClass XBOX_SERIES : PC {
+  }
+  EntityTemplateResourceClass PS4 : PC {
+  }
+  EntityTemplateResourceClass HEADLESS : PC {
+  }
+ }
+}

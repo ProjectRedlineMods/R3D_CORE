@@ -13,8 +13,6 @@ GenericEntity {
   MeshObject "{61F6456A749A4C9C}" {
    Object "{4952BA80B5DFF5C1}Assets/Weapons/HeavyWeapons/AGM65/AGM65.xob"
   }
-  R3D_PylonTriggerComponent "{61F6456A462EF7B7}" {
-  }
   R3D_RocketMoveComponent "{629A43E96BE89BA2}" {
    Enabled 0
    m_iSubsteps 10

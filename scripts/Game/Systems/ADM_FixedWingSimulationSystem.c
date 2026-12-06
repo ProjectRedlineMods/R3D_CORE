@@ -4,7 +4,15 @@ class ADM_FixedWingSimulationSystem: GameSystem
 	protected ref array<ADM_FixedWingSimulation> m_Components = {};
 	protected ref array<ADM_FixedWingSimulation> m_DeletedComponents = {};
 	
-	override protected void OnUpdate(ESystemPoint point)
+	// Current world system API: systems without InitInfo() are abstract and never created.
+	// PostSimulatePhysics matches the legacy "SystemPoints 256" (bit 8) from ChimeraSystemsConfig.conf.
+	override static void InitInfo(WorldSystemInfo outInfo)
+	{
+		super.InitInfo(outInfo);
+		outInfo.SetAbstract(false).AddPoint(WorldSystemPoint.PostSimulatePhysics);
+	}
+
+	override void OnUpdatePoint(WorldUpdatePointArgs args)
 	{
 		float timeSlice = GetWorld().GetPhysicsTimeSlice();
 		
