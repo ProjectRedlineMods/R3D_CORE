@@ -1,0 +1,169 @@
+[BaseContainerProps(), BaseContainerCustomStringTitleField("Prop blur entry")]
+class R3D_PropBlurEntry
+{
+	[Attribute("1", UIWidgets.EditBox, "Engine index (ADM_EngineComponent m_EngIndex) that turns this propeller")]
+	int m_iEngineIndex;
+
+	[Attribute("", UIWidgets.EditBox, "SlotManagerComponent slot holding the propeller blades. Its entity needs a ParametricMaterialInstanceComponent and a material with AllowUserAlphaBias (plus a noise OpacityMap and AlphaTest for a dithered dissolve).")]
+	string m_sPropSlot;
+
+	[Attribute("", UIWidgets.EditBox, "SlotManagerComponent slot holding the blur disc. Its entity needs a ParametricMaterialInstanceComponent and a blur material with AllowUserAlphaBias.")]
+	string m_sBlurSlot;
+
+	ADM_EngineComponent m_Engine;
+	ParametricMaterialInstanceComponent m_PropMat;
+	ParametricMaterialInstanceComponent m_BlurMat;
+	int m_iPropParam = -1;
+	int m_iBlurParam = -1;
+}
+
+[ComponentEditorProps(category: "R3D/Aircraft", description: "Crossfades propeller blades into a blur disc as the engine RPM rises")]
+class R3D_PropBlurComponentClass : ScriptComponentClass
+{
+}
+
+//! Propeller blur for fixed-wing aircraft (the helicopter rotor blur swap is not available to them, and pops).
+//! For each entry, the blur disc fades in over m_fBlurStartRPM..m_fBlurEndRPM and the blades dissolve over the
+//! shorter, later band m_fBladeStartRPM..m_fBladeEndRPM, so the blur covers the dissolve,
+//! using the material instance alpha test bias (SetUserAlphaTestParam, 0 = fully shown, 255 = hidden). Both run
+//! from the engine's spooled RPM, so the crossfade follows engine spin-up and spin-down smoothly.
+//! Visual only: runs on every machine from replicated engine state and does nothing on a dedicated server.
+class R3D_PropBlurComponent : ScriptComponent
+{
+	[Attribute("", UIWidgets.Object, "One entry per propeller")]
+	protected ref array<ref R3D_PropBlurEntry> m_aProps;
+
+	[Attribute("180", UIWidgets.EditBox, "RPM where the blur disc starts to appear")]
+	protected float m_fBlurStartRPM;
+
+	[Attribute("320", UIWidgets.EditBox, "RPM where the blur disc is fully shown")]
+	protected float m_fBlurEndRPM;
+
+	[Attribute("220", UIWidgets.EditBox, "RPM where the blades start to dissolve. Keep this band short and late, so the blur already covers the dissolve.")]
+	protected float m_fBladeStartRPM;
+
+	[Attribute("300", UIWidgets.EditBox, "RPM where the blades are at their least visible")]
+	protected float m_fBladeEndRPM;
+
+	[Attribute("0", UIWidgets.Slider, "How much of the blades stays visible over the blur at full RPM (0 = blades fully dissolve)", "0 1 0.01")]
+	protected float m_fBladeKeep;
+
+	protected bool m_bReady;
+	protected float m_fRefreshTimer;
+
+	//------------------------------------------------------------------------------------------------
+	override void OnPostInit(IEntity owner)
+	{
+		super.OnPostInit(owner);
+		if (System.IsConsoleApp() || !m_aProps || m_aProps.IsEmpty())
+			return;
+
+		SetEventMask(owner, EntityEvent.FRAME);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Slot entities are attached after OnPostInit, so look everything up on the first frames
+	protected bool Resolve(IEntity owner)
+	{
+		SlotManagerComponent slots = SlotManagerComponent.Cast(owner.FindComponent(SlotManagerComponent));
+		if (!slots)
+			return false;
+
+		array<Managed> found = {};
+		owner.FindComponents(ADM_EngineComponent, found);
+
+		bool all = true;
+		foreach (R3D_PropBlurEntry e : m_aProps)
+		{
+			if (!e.m_Engine)
+			{
+				foreach (Managed m : found)
+				{
+					ADM_EngineComponent engine = ADM_EngineComponent.Cast(m);
+					if (engine && engine.GetIndex() == e.m_iEngineIndex)
+						e.m_Engine = engine;
+				}
+			}
+			ParametricMaterialInstanceComponent propMat = FindMaterial(slots, e.m_sPropSlot);
+			if (propMat != e.m_PropMat)
+				e.m_iPropParam = -1; // new instance: push the current value again
+			e.m_PropMat = propMat;
+			ParametricMaterialInstanceComponent blurMat = FindMaterial(slots, e.m_sBlurSlot);
+			if (blurMat != e.m_BlurMat)
+				e.m_iBlurParam = -1;
+			e.m_BlurMat = blurMat;
+			if (!e.m_Engine || !e.m_BlurMat)
+				all = false;
+		}
+		return all;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected ParametricMaterialInstanceComponent FindMaterial(SlotManagerComponent slots, string slotName)
+	{
+		if (slotName.IsEmpty())
+			return null;
+		EntitySlotInfo slot = slots.GetSlotByName(slotName);
+		if (!slot)
+			return null;
+		IEntity ent = slot.GetAttachedEntity();
+		if (!ent)
+			return null;
+		return ParametricMaterialInstanceComponent.Cast(ent.FindComponent(ParametricMaterialInstanceComponent));
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Smoothstep of rpm across start..end, 0..1
+	protected static float Band(float rpm, float start, float end)
+	{
+		float t = Math.Clamp((rpm - start) / Math.Max(end - start, 1), 0, 1);
+		return t * t * (3 - 2 * t);
+	}
+
+	//! 0 = no blur, 1 = blur fully shown
+	float GetBlurAmount(int entry)
+	{
+		if (!m_aProps.IsIndexValid(entry) || !m_aProps[entry].m_Engine)
+			return 0;
+		return Band(m_aProps[entry].m_Engine.GetRPM(), m_fBlurStartRPM, m_fBlurEndRPM);
+	}
+
+	//! 0 = blades fully shown, 1 = blades dissolved
+	float GetBladeFade(int entry)
+	{
+		if (!m_aProps.IsIndexValid(entry) || !m_aProps[entry].m_Engine)
+			return 0;
+		return Band(m_aProps[entry].m_Engine.GetRPM(), m_fBladeStartRPM, m_fBladeEndRPM);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override void EOnFrame(IEntity owner, float timeSlice)
+	{
+		// keep resolving until every slot is attached; refresh now and then in case a prop is replaced or destroyed
+		m_fRefreshTimer -= timeSlice;
+		if (!m_bReady || m_fRefreshTimer <= 0)
+		{
+			m_bReady = Resolve(owner);
+			m_fRefreshTimer = 2;
+		}
+
+		foreach (int i, R3D_PropBlurEntry e : m_aProps)
+		{
+			int propParam = Math.Round(GetBladeFade(i) * (1 - m_fBladeKeep) * 255);
+			int blurParam = Math.Round((1 - GetBlurAmount(i)) * 255);
+			if (!e.m_PropMat)
+				blurParam = 255; // no blades (destroyed or detached): no blur either
+
+			if (e.m_PropMat && propParam != e.m_iPropParam)
+			{
+				e.m_PropMat.SetUserAlphaTestParam(propParam);
+				e.m_iPropParam = propParam;
+			}
+			if (e.m_BlurMat && blurParam != e.m_iBlurParam)
+			{
+				e.m_BlurMat.SetUserAlphaTestParam(blurParam);
+				e.m_iBlurParam = blurParam;
+			}
+		}
+	}
+}

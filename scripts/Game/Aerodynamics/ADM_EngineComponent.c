@@ -48,6 +48,23 @@ class ADM_EngineComponent : ScriptComponent
 	[Attribute()]
 	protected float m_fMaxRPM;
 	
+	// Seconds to spool from stopped to m_fMinRPM after the engine starts (0 = instant)
+	[Attribute(defvalue: "0", params: "0 120 0.5", uiwidget: UIWidgets.Slider)]
+	protected float m_fSpinUpTime;
+	
+	// Seconds to wind down from m_fMinRPM to stopped after the engine shuts off (0 = instant)
+	[Attribute(defvalue: "0", params: "0 120 0.5", uiwidget: UIWidgets.Slider)]
+	protected float m_fSpinDownTime;
+	
+	// Seconds to go between m_fMinRPM and m_fMaxRPM when the throttle changes (0 = instant)
+	[Attribute(defvalue: "0", params: "0 60 0.5", uiwidget: UIWidgets.Slider)]
+	protected float m_fThrottleResponseTime;
+	
+	// Largest turn of the rotation signal per frame in degrees, so propeller blades don't strobe at high RPM (0 = no limit).
+	// Keep it below half the blade spacing, e.g. 25 for six blades.
+	[Attribute(defvalue: "0", params: "0 180 1", uiwidget: UIWidgets.Slider)]
+	protected float m_fMaxRotationPerFrame;
+	
 	protected int m_iRotationSignal;
 	protected int m_iEngineOnSignal;
 	override void OnPostInit(IEntity owner)
@@ -105,13 +122,16 @@ class ADM_EngineComponent : ScriptComponent
 		if (m_input) m_fThrottle = m_input.GetInput(ADM_InputType.Thrust);
 		m_fThrottle = Math.Clamp(m_fThrottle, m_fMinThrottle, m_fMaxThrottle);
 		
-		if (m_bIsEngineOn)
+		UpdateRPM(timeSlice);
+		if (m_fRPM > 0)
 		{
-			m_fRPM = m_fMinRPM + (m_fMaxRPM - m_fMinRPM) * m_fThrottle;
-			m_fRotation += m_fRPM * 6 * timeSlice; // 1 rpm = 6 deg/s
-			m_fRotation = Math.Mod(m_fRotation, 360);
+			float turn = m_fRPM * 6 * timeSlice; // 1 rpm = 6 deg/s
+			if (m_fMaxRotationPerFrame > 0)
+				turn = Math.Min(turn, m_fMaxRotationPerFrame);
 			
-			m_SignalManager.SetSignalValue(m_iRotationSignal, m_fRotation);
+			m_fRotation = Math.Mod(m_fRotation + turn, 360);
+			if (m_SignalManager)
+				m_SignalManager.SetSignalValue(m_iRotationSignal, m_fRotation);
 		}
 		
 		if (m_HitZone && m_HitZone.GetDamageState() == EDamageState.DESTROYED)
@@ -123,6 +143,54 @@ class ADM_EngineComponent : ScriptComponent
 		#ifdef WORKBENCH
 		DrawDebug(owner);
 		#endif
+	}
+	
+	//! Moves m_fRPM toward its target: spools up to idle after start, follows the throttle, winds down after shutdown
+	protected void UpdateRPM(float timeSlice)
+	{
+		float target;
+		if (m_bIsEngineOn)
+			target = m_fMinRPM + (m_fMaxRPM - m_fMinRPM) * m_fThrottle;
+		
+		float time;
+		if (m_fRPM < target && m_fRPM < m_fMinRPM)
+			time = m_fSpinUpTime;			// starting
+		else if (m_fRPM > target && !m_bIsEngineOn && m_fRPM <= m_fMinRPM)
+			time = m_fSpinDownTime;			// winding down after shutdown
+		else
+			time = m_fThrottleResponseTime;	// throttle changes
+		
+		float range = m_fMinRPM;
+		if (time == m_fThrottleResponseTime)
+			range = Math.AbsFloat(m_fMaxRPM - m_fMinRPM);
+		
+		if (time <= 0 || range <= 0)
+		{
+			m_fRPM = target;
+			return;
+		}
+		
+		float step = range / time * timeSlice;
+		if (m_fRPM < target)
+			m_fRPM = Math.Min(m_fRPM + step, target);
+		else
+			m_fRPM = Math.Max(m_fRPM - step, target);
+	}
+	
+	//! Current (spooled) RPM; 0 when stopped
+	float GetRPM()
+	{
+		return m_fRPM;
+	}
+	
+	float GetMinRPM()
+	{
+		return m_fMinRPM;
+	}
+	
+	float GetMaxRPM()
+	{
+		return m_fMaxRPM;
 	}
 	
 	bool GetEngineStatus()
