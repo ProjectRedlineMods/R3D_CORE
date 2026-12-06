@@ -134,11 +134,22 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	{
 		foreach(ADM_EngineComponent engine : m_Engines)
 		{
-			if (idx < 0 || engine.GetIndex() == idx) {
+			if (idx < 0 || engine.GetIndex() == idx)
 				engine.SetEngineStatus(!engine.GetEngineStatus());
-				m_bIsEngineOn |= engine.GetEngineStatus();
-			}
 		}
+
+		m_bIsEngineOn = false;
+		foreach (ADM_EngineComponent eng : m_Engines)
+		{
+			m_bIsEngineOn |= eng.GetEngineStatus();
+		}
+
+		// The vanilla wheeled simulation holds full wheel brake while its own engine is off,
+		// which pins the aircraft in place. Keep it running whenever the aircraft engines are.
+		if (m_bIsEngineOn && !IsEngineOn())
+			ForceStartEngine();
+		else if (!m_bIsEngineOn && IsEngineOn())
+			ForceStopEngine();
 		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
 		int sig_idx = sigs.AddOrFindMPSignal("AircraftIsEngineOn", 1, 30, 0, SignalCompressionFunc.Bool);
 		sigs.SetSignalValue(sig_idx, m_bIsEngineOn);

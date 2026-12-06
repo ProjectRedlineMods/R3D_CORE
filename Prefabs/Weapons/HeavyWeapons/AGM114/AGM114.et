@@ -15,26 +15,12 @@ GenericEntity {
   MeshObject "{5CE7195E3ABC67DB}" {
    Object "{3F1F7C7C99F6A92D}Assets/Weapons/HeavyWeapons/AGM114/AGM-114_Missile.xob"
   }
-  R3D_MissileGuidanceComponent "{5CE7195E3ABC67E6}" {
-   m_TriggerMode R3D_MissileTriggerModeCollision "{5CE7546E3FE91201}" {
-   }
-   m_TargetPos 5000 95 6500
-   m_TargetingMode DirectPointing
-   KpX 0.1
-   KiX 0
-   KdX 0.01
-   KpY 0.1
-   KiY 0
-   KdY 0.01
-  }
-  R3D_PylonTriggerComponent "{618765369CCC14E5}" {
-  }
   R3D_RocketMoveComponent "{5CE7195E3ABC6451}" {
    m_fStructuralMass 5
    m_fPropellantMass 33
    m_fPayloadMass 9
    m_fMaxConeAngle 10
-   m_ExhaustParticle "{67564664379C0793}Particles/Weapons/Effects/Trail/Trail_PG7VL.ptc"
+   m_ExhaustParticle "{0F364F4CD1D72350}Particles/Weapon/Trail_PG7VL.ptc"
    m_fIsp 100
    m_fBurnTime 3
    m_vExhaustLocation PointInfo "{5CE7195E3ABC679B}" {

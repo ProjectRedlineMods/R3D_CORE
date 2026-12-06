@@ -279,8 +279,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				}
 				
 				//float dist = (angleOfAttack + 90) / 180;
-				CL += Math3D.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vLiftCurve)[1] * (aspectRatio / (aspectRatio + 2));
-				CD += Math3D.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vDragCurve)[1];
+				CL += LegacyCurve.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vLiftCurve)[1] * (aspectRatio / (aspectRatio + 2));
+				CD += LegacyCurve.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vDragCurve)[1];
 				
 				// Prandtl-Glauert compressibility factor
 				float speedOfSound = ADM_InternationalStandardAtmosphere.GetValue(GetAltitude(), ADM_ISAProperties.SpeedOfSound);

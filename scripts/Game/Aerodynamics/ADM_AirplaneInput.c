@@ -41,6 +41,7 @@ class ADM_AirplaneInput : ScriptComponent
 	
 	protected ADM_AirplaneControllerComponent m_AirplaneController;
 	protected RplComponent m_RplComponent;
+	protected VehicleWheeledSimulation m_WheeledSim;
 	
 	float GetInput(ADM_InputType type)
 	{
@@ -200,6 +201,44 @@ class ADM_AirplaneInput : ScriptComponent
 			m_AirplaneController.UpdateFOV(m_fFOVZoom);
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	// Fire button. Since Reforger 1.9 the vanilla turret controller no longer reacts to the
+	// VehicleFire action, so pull the trigger of the weapon racks the pilot controls (turrets the
+	// pilot compartment auto-connects to, e.g. "WeaponsRack") directly.
+	protected bool m_bWeaponFireInput;
+	protected float m_fLastFireInputTime = -1;
+	static const float FIRE_RELEASE_DELAY = 0.15; // s without fire input before the trigger is released
+
+	void WeaponFire(float value = 0.0, EActionTrigger reason = 0)
+	{
+		if (value > 0.5 && IsControlActive())
+			m_fLastFireInputTime = GetGame().GetWorld().GetWorldTime() / 1000.0;
+	}
+
+	// Called every frame: hold the trigger while the fire button is held (bridging single-frame gaps)
+	protected void UpdateWeaponFire()
+	{
+		bool fire = m_fLastFireInputTime >= 0 && IsControlActive()
+			&& GetGame().GetWorld().GetWorldTime() / 1000.0 - m_fLastFireInputTime < FIRE_RELEASE_DELAY;
+		if (!fire && !m_bWeaponFireInput)
+			return;
+
+		m_bWeaponFireInput = fire;
+		IEntity child = GetOwner().GetChildren();
+		while (child)
+		{
+			TurretControllerComponent turret = TurretControllerComponent.Cast(child.FindComponent(TurretControllerComponent));
+			if (turret && turret.GetIsOverridden())
+				turret.SetFireWeaponWanted(fire);
+			child = child.GetSibling();
+		}
+	}
+
+	bool IsWeaponFireInput()
+	{
+		return m_bWeaponFireInput;
+	}
+
 	float GetTrimModifier()
 	{
 		return m_fTrimModifierInput;
@@ -251,6 +290,7 @@ class ADM_AirplaneInput : ScriptComponent
 				
 		m_AirplaneController = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
+		m_WheeledSim = VehicleWheeledSimulation.Cast(owner.FindComponent(VehicleWheeledSimulation));
 		
 		InputManager inputManager = GetGame().GetInputManager();
         inputManager.AddActionListener("R3D_AirplaneAilerons", 			EActionTrigger.VALUE,  AileronInput);
@@ -267,6 +307,7 @@ class ADM_AirplaneInput : ScriptComponent
 		inputManager.AddActionListener("R3D_AirplaneHandBrake",			EActionTrigger.VALUE,  HandBrake);
 		inputManager.AddActionListener("R3D_AirplaneParkingBrake",		EActionTrigger.DOWN,   ParkingBrake);
 		inputManager.AddActionListener("R3D_AirplaneAdjustFOV",			EActionTrigger.VALUE,  AdjustFOV);
+		inputManager.AddActionListener("VehicleFire",					EActionTrigger.VALUE,  WeaponFire);
 		
 		for (int i = 0; i < m_AirplaneController.m_fSteeringForwardStrength.Count(); i++)
 		{
@@ -287,27 +328,50 @@ class ADM_AirplaneInput : ScriptComponent
 				m_fMaxCenterX = strength[0];
 		}
 		
-		SetEventMask(owner, EntityEvent.FRAME);
+		SetEventMask(owner, EntityEvent.FRAME | EntityEvent.SIMULATE);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The vanilla car controller auto-holds full wheel brake when it sees no car throttle, which pins
+	// the aircraft in place against jet thrust. While the aircraft engines run, the wheel brakes
+	// follow only the pilot's wheel brake and parking brake inputs.
+	override void EOnSimulate(IEntity owner, float timeSlice)
+	{
+		if (!m_WheeledSim || !m_AirplaneController)
+			return;
+
+		if (m_RplComponent && !m_RplComponent.IsOwner())
+			return;
+
+		// Nosewheel follows only the pilot's steering input. Without this the vanilla car controller's
+		// mouse steering (PilotCompartmentSlot MouseSteering) points the wheel at the camera direction.
+		if (m_AirplaneController.m_fMaxSteerAngle > 0)
+			m_WheeledSim.SetSteering(m_fSteeringAngle / m_AirplaneController.m_fMaxSteerAngle);
+
+		if (!m_AirplaneController.IsAirplaneEngineOn())
+			return;
+
+		m_WheeledSim.SetBreak(m_fWheelBrakeInput, m_bParkingBrakeInput || m_fHandBrakeInput > 0);
 	}
 	
 	void UpdateSteering(float timeSlice)
 	{
 		float speed = m_AirplaneController.GetSimulation().GetSpeedKmh(); // [km/h]
 		//float dist = Math.Clamp(speed/m_fMaxCenterX, 0, 1);
-		float steeringStrength = Math3D.Curve(ECurveType.CurveProperty2D, speed, m_AirplaneController.m_fSteeringCenterStrength)[1]; // [deg/s]
+		float steeringStrength = LegacyCurve.Curve(ECurveType.CurveProperty2D, speed, m_AirplaneController.m_fSteeringCenterStrength)[1]; // [deg/s]
 		
 		// if going away from center use m_fSteeringForwardStrength
 		if ( (m_fSteeringInput > 0 && m_fSteeringAngle >= 0) || (m_fSteeringInput < 0 && m_fSteeringAngle <= 0) )
 		{
 			//dist = Math.Clamp(speed/m_fMaxForwardX, 0, 1);
-			steeringStrength = Math3D.Curve(ECurveType.CurveProperty2D, speed, m_AirplaneController.m_fSteeringForwardStrength)[1]; 
+			steeringStrength = LegacyCurve.Curve(ECurveType.CurveProperty2D, speed, m_AirplaneController.m_fSteeringForwardStrength)[1]; 
 		}
 		
 		// if going toward center use m_fSteeringBackwardStrength
 		if ( (m_fSteeringInput > 0 && m_fSteeringAngle < 0) || (m_fSteeringInput < 0 && m_fSteeringAngle > 0) )
 		{
 			//dist = Math.Clamp(speed/m_fMaxBackwardX, 0, 1);
-			steeringStrength = Math3D.Curve(ECurveType.CurveProperty2D, speed, m_AirplaneController.m_fSteeringBackwardStrength)[1]; 
+			steeringStrength = LegacyCurve.Curve(ECurveType.CurveProperty2D, speed, m_AirplaneController.m_fSteeringBackwardStrength)[1]; 
 		}
 		
 		float targetAngle = m_AirplaneController.m_fMaxSteerAngle;
@@ -339,6 +403,8 @@ class ADM_AirplaneInput : ScriptComponent
 		super.EOnFrame(owner, timeSlice);
 		
 		if (!m_AirplaneController) return;
+
+		UpdateWeaponFire();
 		
 		InputManager inputManager = GetGame().GetInputManager();
 		if (inputManager && IsControlActive())

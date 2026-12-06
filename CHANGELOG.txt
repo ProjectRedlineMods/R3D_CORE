@@ -1,3 +1,19 @@
+Unreleased (Arma Reforger 1.9.0.42 compatibility)
+Fixed: ADM_FixedWingSimulationSystem now declares InitInfo (was treated as abstract and never created, so fixed-wing flight model did not run)
+Fixed: Aircraft would not roll at full thrust - vanilla wheeled simulation held full wheel brake; brakes now follow pilot brake/parking brake input
+Fixed: Nosewheel pointed at the camera direction (vanilla mouse steering); it now follows only the pilot's steering input
+Fixed: Toggling aircraft engines now starts/stops the vehicle engine and recomputes the engine-on state across all engines
+Fixed: Pilot fire button (VehicleFire) did nothing - Reforger 1.9 turrets no longer read VehicleFire, so the airplane input now pulls the trigger of the weapon racks the pilot controls
+Fixed: Mk82, AGM65 and AGM114 prefabs no longer reference the removed R3D_PylonTriggerComponent
+Fixed: AGM114 prefab was missing its .meta file (E_AGM114 could not resolve its parent)
+Fixed: AGM114 exhaust trail points to the moved vanilla particle (Particles/Weapon/Trail_PG7VL.ptc)
+Removed: Disabled R3D_MissileGuidanceComponent from the AGM114 prefab (its script is commented out)
+Fixed: UIWidgets.GraphDialog renamed to UIWidgets.CurveDialog on wing section / control surface curves
+Fixed: Bone matrix helper now uses fixed-size vector[4] as required by Animation.GetBoneMatrix
+Fixed: Rigidbody inertia multiply updated for stricter matrix array typing
+Updated: Math3D.Curve (obsolete) replaced with LegacyCurve.Curve
+Updated: Physics references no longer stored in member variables (engine now only allows Physics in locals)
+
 v1.3.0
 Fixed: Converted audio samples from 24 bit PCM to 16 bit PCM due to engine limitations
 Fixed: Disabled engine audio on vehicle death

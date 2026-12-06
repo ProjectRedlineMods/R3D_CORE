@@ -30,7 +30,6 @@ class ADM_EngineComponent : ScriptComponent
 	
 	private vector m_vNozzleExit, m_vExhaustDirection;
 	private float m_fThrottle = 0.0;
-	private Physics m_Physics = null;
 	private SignalsManagerComponent m_SignalManager = null;
 	private ADM_AirplaneInput m_input = null;
 	private RplComponent m_RplComponent = null;
@@ -57,7 +56,6 @@ class ADM_EngineComponent : ScriptComponent
 		
 		SetEventMask(owner, EntityEvent.FRAME | EntityEvent.SIMULATE);
 		owner.SetFlags(EntityFlags.ACTIVE, true);
-		m_Physics = owner.GetPhysics();
 		
 		if (m_vThrustInfo)
 		{
@@ -91,12 +89,13 @@ class ADM_EngineComponent : ScriptComponent
 	
 	void Simulate(IEntity owner, float timeSlice)
 	{
-		if (m_fThrottle <= 0 || m_fThrottle > 2 || !m_Physics || !m_bIsEngineOn)
+		Physics physics = owner.GetPhysics();
+		if (m_fThrottle <= 0 || m_fThrottle > 2 || !physics || !m_bIsEngineOn)
 			return;
 		
 		vector thrust = -owner.VectorToParent(m_vExhaustDirection) * m_fMaxThrust * m_fThrottle;
 		if (thrust.LengthSq() > 100)
-			m_Physics.ApplyImpulseAt(owner.CoordToParent(m_vNozzleExit), thrust * timeSlice);
+			physics.ApplyImpulseAt(owner.CoordToParent(m_vNozzleExit), thrust * timeSlice);
 	}
 	
 	override void EOnFrame(IEntity owner, float timeSlice)
