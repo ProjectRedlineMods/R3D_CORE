@@ -34,6 +34,13 @@ class ADM_AirplaneInput : ScriptComponent
 	protected float m_fWheelBrakeInput = 0.0;
 	protected float m_fHandBrakeInput = 0.0;
 	protected bool m_bParkingBrakeInput = true;
+	protected bool m_bParkingHold;	// parking/hand brake is holding the wheels (only at low speed)
+	
+	// Parking brake and hand brake only lock the wheels at or below this ground speed (km/h). Above it they
+	// apply full wheel brakes instead, which slow the aircraft by brake torque against its mass. A locked
+	// handbrake stops the vehicle almost instantly whatever its speed (a C-130 from 59 km/h in 0.16 s).
+	[Attribute(defvalue: "5", params: "0 50 0.5", uiwidget: UIWidgets.Slider, desc: "Parking/hand brake locks the wheels only at or below this speed (km/h); above it they apply full wheel brakes")]
+	protected float m_fParkingBrakeHoldKmh;
 	protected float m_fTrimModifierInput = 0.0;
 	protected float m_fFOVZoom = 0.0;
 	
@@ -351,7 +358,18 @@ class ADM_AirplaneInput : ScriptComponent
 		if (!m_AirplaneController.IsAirplaneEngineOn())
 			return;
 
-		m_WheeledSim.SetBreak(m_fWheelBrakeInput, m_bParkingBrakeInput || m_fHandBrakeInput > 0);
+		float brake = m_fWheelBrakeInput;
+		m_bParkingHold = false;
+		if (m_bParkingBrakeInput || m_fHandBrakeInput > 0)
+		{
+			if (Math.AbsFloat(m_WheeledSim.GetSpeedKmh()) <= m_fParkingBrakeHoldKmh)
+				m_bParkingHold = true;
+			else
+				brake = 1;
+		}
+		
+		m_AirplaneController.SetPersistentHandBrake(m_bParkingHold);
+		m_WheeledSim.SetBreak(brake, m_bParkingHold);
 	}
 	
 	void UpdateSteering(float timeSlice)
@@ -418,7 +436,9 @@ class ADM_AirplaneInput : ScriptComponent
 			inputManager.SetActionValue("CarSteering", m_fSteeringAngle/m_AirplaneController.m_fMaxSteerAngle);
 			inputManager.SetActionValue("CarBrake", m_fWheelBrakeInput);
 			inputManager.SetActionValue("CarHandBrake", m_fHandBrakeInput);
-			m_AirplaneController.SetPersistentHandBrake(m_bParkingBrakeInput);
+			// with the engines on, EOnSimulate decides whether the parking brake holds (low speed only)
+			if (!m_AirplaneController.IsAirplaneEngineOn())
+				m_AirplaneController.SetPersistentHandBrake(m_bParkingBrakeInput);
 		}
 	}
 	
