@@ -65,6 +65,26 @@ class ADM_EngineComponent : ScriptComponent
 	[Attribute(defvalue: "0", params: "0 180 1", uiwidget: UIWidgets.Slider)]
 	protected float m_fMaxRotationPerFrame;
 	
+	// Propeller blade angle in degrees when the engine is off (feathered). 0 = no PropPitch signal.
+	// Published as signal PropPitch<index> for the anim graph to turn the blade bones.
+	[Attribute(defvalue: "0", params: "0 120 0.5", uiwidget: UIWidgets.Slider, category: "Propeller pitch")]
+	protected float m_fFeatherPitch;
+
+	// Blade angle in degrees with the engine running at zero throttle
+	[Attribute(defvalue: "0", params: "-30 120 0.5", uiwidget: UIWidgets.Slider, category: "Propeller pitch")]
+	protected float m_fIdlePitch;
+
+	// Blade angle in degrees at full throttle
+	[Attribute(defvalue: "0", params: "-30 120 0.5", uiwidget: UIWidgets.Slider, category: "Propeller pitch")]
+	protected float m_fMaxPitch;
+
+	// How fast the blades turn to a new angle, degrees per second (0 = instant)
+	[Attribute(defvalue: "15", params: "0 180 0.5", uiwidget: UIWidgets.Slider, category: "Propeller pitch")]
+	protected float m_fPitchRate;
+
+	protected float m_fPitch;
+	protected int m_iPitchSignal = -1;
+
 	protected int m_iRotationSignal;
 	protected int m_iEngineOnSignal;
 	override void OnPostInit(IEntity owner)
@@ -91,6 +111,12 @@ class ADM_EngineComponent : ScriptComponent
 		
 		if (m_SignalManager) {
 			m_iRotationSignal = m_SignalManager.AddOrFindMPSignal(string.Format("IntakeRotation%1", m_EngIndex), 1, 30, 0, SignalCompressionFunc.RotDEG);
+
+			if (m_fFeatherPitch > 0)
+			{
+				m_fPitch = m_fFeatherPitch;
+				m_iPitchSignal = m_SignalManager.AddOrFindMPSignal(string.Format("PropPitch%1", m_EngIndex), 0.5, 30, m_fPitch, SignalCompressionFunc.None);
+			}
 		}
 	}
 	
@@ -123,6 +149,7 @@ class ADM_EngineComponent : ScriptComponent
 		m_fThrottle = Math.Clamp(m_fThrottle, m_fMinThrottle, m_fMaxThrottle);
 		
 		UpdateRPM(timeSlice);
+		UpdatePitch(timeSlice);
 		if (m_fRPM > 0)
 		{
 			float turn = m_fRPM * 6 * timeSlice; // 1 rpm = 6 deg/s
@@ -177,6 +204,60 @@ class ADM_EngineComponent : ScriptComponent
 			m_fRPM = Math.Max(m_fRPM - step, target);
 	}
 	
+	//! Turns the propeller blades toward their target angle: feathered when the engine is off, idle to max pitch with the throttle when it runs
+	protected void UpdatePitch(float timeSlice)
+	{
+		if (m_iPitchSignal == -1)
+			return;
+
+		float target = m_fFeatherPitch;
+		if (m_bIsEngineOn)
+			target = m_fIdlePitch + (m_fMaxPitch - m_fIdlePitch) * Math.Clamp(m_fThrottle, 0, 1);
+
+		if (m_fPitchRate <= 0)
+			m_fPitch = target;
+		else if (m_fPitch < target)
+			m_fPitch = Math.Min(m_fPitch + m_fPitchRate * timeSlice, target);
+		else
+			m_fPitch = Math.Max(m_fPitch - m_fPitchRate * timeSlice, target);
+
+		m_SignalManager.SetSignalValue(m_iPitchSignal, m_fPitch);
+	}
+
+	//! Blade angle in degrees (feathered when the engine is off); 0 when the engine has no pitch set up
+	float GetPitch()
+	{
+		return m_fPitch;
+	}
+
+	//! True when the engine drives a PropPitch signal (m_fFeatherPitch set)
+	bool HasPitch()
+	{
+		return m_iPitchSignal != -1;
+	}
+
+	float GetIdlePitch()
+	{
+		return m_fIdlePitch;
+	}
+
+	float GetMaxPitch()
+	{
+		return m_fMaxPitch;
+	}
+
+	//! How hard the propeller is working, 0..1: blade angle from idle to max pitch, scaled by (RPM / idle RPM)^2
+	//! as the blade's air load grows with the square of its speed. 0 with the engine off (windmilling or feathering).
+	float GetPropLoad()
+	{
+		if (!m_bIsEngineOn || !HasPitch() || m_fMaxPitch <= m_fIdlePitch || m_fMinRPM <= 0)
+			return 0;
+
+		float bite = Math.Clamp((m_fPitch - m_fIdlePitch) / (m_fMaxPitch - m_fIdlePitch), 0, 1);
+		float speed = Math.Min(m_fRPM / m_fMinRPM, 1);
+		return bite * speed * speed;
+	}
+
 	//! Current (spooled) RPM; 0 when stopped
 	float GetRPM()
 	{
