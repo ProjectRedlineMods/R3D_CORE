@@ -29,9 +29,40 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 	int m_DefaultState = 0;
 	
 	int m_CountFlightStates = 0;
-	
+
 	int m_CurrentState = 0;
-	
+
+	protected SignalsManagerComponent m_Signals;
+	protected int m_iSignal = -1;
+
+	//! The state whose angle is nearest the ramp signal: the signal is replicated, so every machine and every
+	//! context this action is listed in (inside the cargo bay, outside at the tail) agrees on the ramp's state
+	int CurrentState()
+	{
+		if (!m_Signals || !m_RampStates || m_RampStates.IsEmpty())
+			return m_CurrentState;
+
+		if (m_iSignal < 0)
+			m_iSignal = m_Signals.FindSignal(m_sSignal);
+		if (m_iSignal < 0)
+			return m_CurrentState;
+
+		float value = m_Signals.GetSignalValue(m_iSignal);
+		int best = m_CurrentState;
+		float bestDiff = float.MAX;
+		foreach (int i, R3D_RampState state : m_RampStates)
+		{
+			float diff = Math.AbsFloat(state.RampAngle - value);
+			if (diff < bestDiff)
+			{
+				bestDiff = diff;
+				best = i;
+			}
+		}
+
+		return best;
+	}
+
 	int NextState(int from, bool inflight)
 	{
 		int idx = (from + 1) % m_RampStates.Count();
@@ -52,6 +83,7 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 	{
 		m_AirplaneController = ADM_AirplaneControllerComponent.Cast(pOwnerEntity.FindComponent(ADM_AirplaneControllerComponent));
 		m_Input = ADM_AirplaneInput.Cast(pOwnerEntity.FindComponent(ADM_AirplaneInput));
+		m_Signals = SignalsManagerComponent.Cast(pOwnerEntity.FindComponent(SignalsManagerComponent));
 		if (m_RampStates)
 		{
 			foreach (auto state : m_RampStates)
@@ -70,7 +102,7 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 	
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		int idx = NextState(m_CurrentState, GetOwner().GetPhysics().GetVelocity().LengthSq() > 1);
+		int idx = NextState(CurrentState(), GetOwner().GetPhysics().GetVelocity().LengthSq() > 1);
 		if (idx < 0) return;
 		m_CurrentState = idx;
 		if (Replication.IsServer())
@@ -81,7 +113,7 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 	
 	override bool GetActionNameScript(out string outName)
 	{
-		int idx = NextState(m_CurrentState, GetOwner().GetPhysics().GetVelocity().LengthSq() > 1);
+		int idx = NextState(CurrentState(), GetOwner().GetPhysics().GetVelocity().LengthSq() > 1);
 		if (idx < 0) return false;
 		outName = string.Format("Set %1: %2", m_RampName, m_RampStates[idx].Name);
 		return true;
