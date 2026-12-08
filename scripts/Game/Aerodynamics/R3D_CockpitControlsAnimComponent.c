@@ -7,7 +7,7 @@ class R3D_CockpitControlVariable
 	[Attribute("", UIWidgets.EditBox, "Vehicle signal it follows, e.g. ElevatorDeflect")]
 	string m_sSignal;
 
-	[Attribute("25", UIWidgets.EditBox, "Signal value that maps to full travel (variable 1)")]
+	[Attribute("25", UIWidgets.EditBox, "Signal value that maps to full travel (variable 1); negative when the signal runs the other way, e.g. -25 for ElevatorDeflect, which is negative when pulling")]
 	float m_fFullSignal;
 
 	[Attribute("1", UIWidgets.Slider, "Travel for negative signal values, as a share of full travel. Must match the vehicle graph (e.g. 0.35 when the yoke pushes forward less than it pulls)", "0 1 0.01")]
