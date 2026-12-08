@@ -230,15 +230,67 @@ class ADM_AirplaneInput : ScriptComponent
 		if (!fire && !m_bWeaponFireInput)
 			return;
 
+		// Stores (rocket pods, bomb racks) of the selected weapon group are released by R3D_StoresFire,
+		// once per press: the game's own weapon-group firing does nothing under the car controller
+		bool stores = R3D_StoresFire.HasGroupStores(GetOwner());
+		if (fire && !m_bWeaponFireInput && stores)
+			RequestFireStores();
+
 		m_bWeaponFireInput = fire;
 		IEntity child = GetOwner().GetChildren();
 		while (child)
 		{
+			// the turret's own trigger stays released for stores, so it can't act on the rounds in flight
 			TurretControllerComponent turret = TurretControllerComponent.Cast(child.FindComponent(TurretControllerComponent));
 			if (turret && turret.GetIsOverridden())
-				turret.SetFireWeaponWanted(fire);
+				turret.SetFireWeaponWanted(fire && !stores);
 			child = child.GetSibling();
 		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected ref R3D_StoresFire m_StoresFire;
+
+	protected void RequestFireStores()
+	{
+		if (!m_RplComponent || !m_RplComponent.IsProxy())
+			m_StoresFire.Fire();
+		else
+			Rpc(RpcAsk_FireStores);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_FireStores()
+	{
+		m_StoresFire.Fire();
+	}
+
+	//! Server: a store's projectile was launched; launch it on the clients too
+	void OnStoreLaunched(IEntity projectile, vector direction, vector velocity, IEntity store)
+	{
+		RplComponent projectileRpl = RplComponent.Cast(projectile.FindComponent(RplComponent));
+		if (!projectileRpl)
+			return;
+
+		RplId storeId = RplId.Invalid();
+		RplComponent storeRpl = RplComponent.Cast(store.FindComponent(RplComponent));
+		if (storeRpl)
+			storeId = storeRpl.Id();
+		Rpc(RpcDo_LaunchStore, projectileRpl.Id(), direction, velocity, storeId);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Broadcast)]
+	protected void RpcDo_LaunchStore(RplId projectileId, vector direction, vector velocity, RplId storeId)
+	{
+		RplComponent projectileRpl = RplComponent.Cast(Replication.FindItem(projectileId));
+		if (!projectileRpl)
+			return;
+
+		IEntity store;
+		RplComponent storeRpl = RplComponent.Cast(Replication.FindItem(storeId));
+		if (storeRpl)
+			store = storeRpl.GetEntity();
+		R3D_StoresFire.Launch(projectileRpl.GetEntity(), direction, velocity, null, store);
 	}
 
 	bool IsWeaponFireInput()
@@ -298,7 +350,8 @@ class ADM_AirplaneInput : ScriptComponent
 		m_AirplaneController = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
 		m_WheeledSim = VehicleWheeledSimulation.Cast(owner.FindComponent(VehicleWheeledSimulation));
-		
+		m_StoresFire = new R3D_StoresFire(owner, this);
+
 		InputManager inputManager = GetGame().GetInputManager();
         inputManager.AddActionListener("R3D_AirplaneAilerons", 			EActionTrigger.VALUE,  AileronInput);
         inputManager.AddActionListener("R3D_AirplaneElevators", 		EActionTrigger.VALUE,  ElevatorInput);
