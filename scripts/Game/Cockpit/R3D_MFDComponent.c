@@ -132,10 +132,7 @@ class R3D_MFDComponent : ScriptComponent
 	[Attribute("0", UIWidgets.CheckBox, "Draw without electrical power (for testing)")]
 	protected bool m_bIgnorePower;
 
-	protected SignalsManagerComponent m_Signals;
-	protected ADM_AirplaneControllerComponent m_Controller;
-	protected ref array<ADM_EngineComponent> m_aEngines = {};
-	protected int m_iPowerSignal = -1;
+	protected ref R3D_AircraftFlightData m_Data;
 	protected float m_fNextUpdate;
 	protected float m_fTime;
 	protected bool m_bBound;
@@ -195,7 +192,7 @@ class R3D_MFDComponent : ScriptComponent
 	{
 		vector cam[4];
 		GetOwner().GetWorld().GetCurrentCamera(cam);
-		string s = string.Format("bound %1, drawing %2, power %3, camera %4 m away, screens:", m_bBound, m_bDrawing, HasPower(), vector.Distance(cam[3], GetOwner().GetOrigin()));
+		string s = string.Format("bound %1, drawing %2, power %3, camera %4 m away, screens:", m_bBound, m_bDrawing, m_Data && m_Data.HasPower(), vector.Distance(cam[3], GetOwner().GetOrigin()));
 		foreach (R3D_MFDScreen sc : m_aScreens)
 			s += string.Format(" %1[entity %2 layout %3 rt %4 texts %5 page %6]", sc.m_sSlot, sc.m_Screen != null, sc.m_wRoot != null, sc.m_wRT != null, sc.m_aAllText.Count(), sc.m_iPage);
 		return s;
@@ -215,18 +212,8 @@ class R3D_MFDComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	protected void Setup(IEntity owner)
 	{
-		m_Signals = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));
-		m_Controller = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
-		array<Managed> engines = {};
-		owner.FindComponents(ADM_EngineComponent, engines);
-		m_aEngines.Resize(engines.Count());
-		foreach (Managed m : engines)
-		{
-			ADM_EngineComponent e = ADM_EngineComponent.Cast(m);
-			int i = e.GetIndex() - 1;
-			if (m_aEngines.IsIndexValid(i))
-				m_aEngines[i] = e;
-		}
+		if (!m_Data)
+			m_Data = new R3D_AircraftFlightData(owner);
 
 		SlotManagerComponent slots = SlotManagerComponent.Cast(owner.FindComponent(SlotManagerComponent));
 		bool all = true;
@@ -352,7 +339,7 @@ class R3D_MFDComponent : ScriptComponent
 				continue;
 			}
 			bool ok;
-			float v = FieldValue(owner, g.m_sField, ok);
+			float v = m_Data.FieldValue(g.m_sField, ok);
 			if (!ok)
 				continue;
 			if (g.m_fMin < g.m_fMax)
@@ -416,11 +403,11 @@ class R3D_MFDComponent : ScriptComponent
 			return;
 		m_fNextUpdate = m_fTime + 1 / Math.Max(m_fUpdateRate, 1);
 
-		bool powered = m_bIgnorePower || HasPower();
+		bool powered = m_bIgnorePower || m_Data.HasPower();
 		m_bPowered = powered;
 		bool blinkOn = Math.Mod(m_fTime, 1.0) < 0.6;
 		// the panel lighting control dims the text, and so the screens' glow (their emission follows the image)
-		float brightness = R3D_MFDBrightnessAction.GetBrightness(m_Signals);
+		float brightness = R3D_MFDBrightnessAction.GetBrightness(m_Data.GetSignals());
 		bool newBrightness = brightness != m_fBrightness;
 		m_fBrightness = brightness;
 		foreach (R3D_MFDScreen s : m_aScreens)
@@ -453,7 +440,7 @@ class R3D_MFDComponent : ScriptComponent
 						t.SetVisible(blinkOn);
 				}
 				// only touch the widget when the text changes, so the render target is not redrawn needlessly
-				string filled = Fill(owner, text);
+				string filled = m_Data.Fill(text);
 				if (t.GetText() != filled)
 					t.SetText(filled);
 			}
@@ -465,233 +452,5 @@ class R3D_MFDComponent : ScriptComponent
 		vector cam[4];
 		owner.GetWorld().GetCurrentCamera(cam);
 		return vector.DistanceSq(cam[3], owner.GetOrigin()) < m_fDrawDistance * m_fDrawDistance;
-	}
-
-	protected bool HasPower()
-	{
-		if (!m_Signals)
-			return false;
-		if (m_iPowerSignal == -1)
-			m_iPowerSignal = m_Signals.FindSignal("AircraftIsPowerOn");
-		if (m_iPowerSignal == -1)
-			return false;
-		return m_Signals.GetSignalValue(m_iPowerSignal) > 0.5;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	//! The text with every {FIELD} or {FIELD:decimals} replaced by its live value
-	protected string Fill(IEntity owner, string text)
-	{
-		int open = text.IndexOf("{");
-		if (open == -1)
-			return text;
-		string result;
-		while (open != -1)
-		{
-			int close = text.IndexOfFrom(open, "}");
-			if (close == -1)
-				break;
-			result += text.Substring(0, open);
-			string field = text.Substring(open + 1, close - open - 1);
-			int decimals = -1;
-			int colon = field.IndexOf(":");
-			if (colon != -1)
-			{
-				decimals = field.Substring(colon + 1, field.Length() - colon - 1).ToInt();
-				field = field.Substring(0, colon);
-			}
-			result += Field(owner, field, decimals);
-			text = text.Substring(close + 1, text.Length() - close - 1);
-			open = text.IndexOf("{");
-		}
-		return result + text;
-	}
-
-	protected string Num(float v, int decimals, int defDecimals)
-	{
-		if (decimals < 0)
-			decimals = defDecimals;
-		if (decimals == 0)
-		{
-			int r = Math.Round(v);	// through int, so a small negative shows "0", not "-0"
-			return r.ToString();
-		}
-		return v.ToString(-1, decimals);
-	}
-
-	protected string Pad(int v, int width)
-	{
-		string s = Math.AbsInt(v).ToString();
-		while (s.Length() < width)
-			s = "0" + s;
-		if (v < 0)
-			s = "-" + s;
-		return s;
-	}
-
-	protected string Field(IEntity owner, string f, int decimals)
-	{
-		// tape label: value rounded down to a step plus an offset, {IAS@10+20}
-		int at = f.IndexOf("@");
-		if (at != -1)
-		{
-			string spec = f.Substring(at + 1, f.Length() - at - 1);
-			f = f.Substring(0, at);
-			float add;
-			int sign = spec.IndexOf("+");
-			if (sign == -1)
-				sign = spec.IndexOf("-");
-			if (sign != -1)
-			{
-				add = spec.Substring(sign, spec.Length() - sign).ToFloat();
-				spec = spec.Substring(0, sign);
-			}
-			float step = Math.Max(spec.ToFloat(), 0.001);
-			bool okTape;
-			float tv = FieldValue(owner, f, okTape);
-			if (!okTape)
-				return "?" + f;
-			float label = Math.Floor(tv / step) * step + add;
-			if (label < 0 && (f == "IAS" || f == "GS" || f == "RALT"))
-				return "";
-			if (f == "HDG")
-				label = Math.Mod(Math.Mod(label, 360) + 360, 360);
-			return Num(label, decimals, 0);
-		}
-
-		if (f == "TIME")
-		{
-			ChimeraWorld world = ChimeraWorld.CastFrom(owner.GetWorld());
-			if (!world || !world.GetTimeAndWeatherManager())
-				return "--:--:--";
-			TimeContainer tc = world.GetTimeAndWeatherManager().GetTime();
-			return Pad(tc.m_iHours, 2) + ":" + Pad(tc.m_iMinutes, 2) + ":" + Pad(tc.m_iSeconds, 2);
-		}
-		if (f == "HDG")
-		{
-			bool okHdg;
-			int hdg = Math.Round(FieldValue(owner, f, okHdg));
-			return Pad(hdg % 360, 3);
-		}
-		if (f == "GEAR")
-		{
-			if (m_Controller && !m_Controller.IsGearDeployed())
-				return "UP";
-			return "DOWN";
-		}
-		if (f == "PWR")
-			return OnOff(m_Controller && m_Controller.GetPowerStatus());
-		if (f == "APU")
-			return OnOff(m_Controller && m_Controller.GetAPUStatus());
-		if (f.StartsWith("ENG") && f.Length() > 3)
-		{
-			int ei = f.Substring(3, f.Length() - 3).ToInt() - 1;
-			if (!m_aEngines.IsIndexValid(ei) || !m_aEngines[ei])
-				return "--";
-			if (m_aEngines[ei].GetEngineStatus())
-				return "RUN";
-			return "OFF";
-		}
-
-		bool ok;
-		float v = FieldValue(owner, f, ok);
-		if (!ok)
-		{
-			int kindUnused;
-			if (EngineIndex(f, kindUnused) != -2)
-				return "--";	// engine field of a missing engine
-			return "?" + f;
-		}
-		int def = 0;
-		if (f == "PITCH" || f == "ROLL" || f.StartsWith("BLADE"))
-			def = 1;
-		return Num(v, decimals, def);
-	}
-
-	//! Engine index (0-based) of a per engine field such as RPM2, -1 if that engine is missing, -2 if not an engine field
-	protected int EngineIndex(string f, out int kind)
-	{
-		string names[4] = {"RPM", "NP", "BLADE", "LOAD"};
-		for (int k = 0; k < 4; k++)
-		{
-			string n = names[k];
-			if (!f.StartsWith(n) || f.Length() == n.Length())
-				continue;
-			kind = k;
-			int idx = f.Substring(n.Length(), f.Length() - n.Length()).ToInt() - 1;
-			if (!m_aEngines.IsIndexValid(idx) || !m_aEngines[idx])
-				return -1;
-			return idx;
-		}
-		return -2;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	//! Numeric value of a field (see R3D_MFDLine); ok false for unknown or text only fields
-	float FieldValue(IEntity owner, string f, out bool ok)
-	{
-		ok = true;
-		Physics ph = owner.GetPhysics();
-		vector vel;
-		if (ph)
-			vel = ph.GetVelocity();
-
-		if (f == "IAS" || f == "GS")
-			return vel.Length() * 1.943844;
-		if (f == "ALT")
-			return owner.GetOrigin()[1] * 3.28084;
-		if (f == "RALT")
-		{
-			vector o = owner.GetOrigin();
-			return (o[1] - owner.GetWorld().GetSurfaceY(o[0], o[2])) * 3.28084;
-		}
-		if (f == "VS")
-			return vel[1] * 196.8504;
-		if (f == "HDG")
-		{
-			float hdg = owner.GetYawPitchRoll()[0];
-			return Math.Mod(Math.Mod(hdg, 360) + 360, 360);
-		}
-		if (f == "PITCH")
-			return owner.GetYawPitchRoll()[1];
-		if (f == "ROLL")
-			return owner.GetYawPitchRoll()[2];
-		if (f == "FLAPS")
-			return SignalValue("FlapDeflection");
-		if (f.StartsWith("SIG_"))
-			return SignalValue(f.Substring(4, f.Length() - 4));
-
-		int kind;
-		int idx = EngineIndex(f, kind);
-		if (idx >= 0)
-		{
-			ADM_EngineComponent e = m_aEngines[idx];
-			switch (kind)
-			{
-				case 0: return 100 * e.GetRPM() / Math.Max(e.GetMaxRPM(), 1);
-				case 1: return e.GetRPM();
-				case 2: return e.GetPitch();
-				case 3: return 100 * e.GetPropLoad();
-			}
-		}
-		ok = false;
-		return 0;
-	}
-
-	protected string OnOff(bool on)
-	{
-		if (on)
-			return "ON";
-		return "OFF";
-	}
-
-	protected float SignalValue(string name)
-	{
-		if (!m_Signals)
-			return 0;
-		int i = m_Signals.FindSignal(name);
-		if (i == -1)
-			return 0;
-		return m_Signals.GetSignalValue(i);
 	}
 }
