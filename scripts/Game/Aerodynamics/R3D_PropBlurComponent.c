@@ -10,7 +10,7 @@ class R3D_PropBlurEntry
 	[Attribute("", UIWidgets.EditBox, "SlotManagerComponent slot holding the blur disc. Its entity needs a ParametricMaterialInstanceComponent and a blur material with AllowUserAlphaBias.")]
 	string m_sBlurSlot;
 
-	[Attribute("", UIWidgets.ResourceNamePicker, "Propeller mesh with bent blades (ground strike), shown in place of the blades once the engine has failed (ADM_EngineComponent.IsFailed). Same skeleton and import settings as the normal mesh.", "xob")]
+	[Attribute("", UIWidgets.ResourceNamePicker, "Propeller mesh with bent blades (ground strike), shown in place of the blades once the engine has failed (ADM_EngineComponent.IsFailed) or the propeller part is destroyed (with the aircraft, its hull destruction destroys every slotted part). Same skeleton and import settings as the normal mesh.", "xob")]
 	ResourceName m_sStrikeModel;
 
 	ADM_EngineComponent m_Engine;
@@ -159,12 +159,19 @@ class R3D_PropBlurComponent : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! Swaps the propeller to its bent mesh once its engine has failed, and back after a repair
+	//! True when the propeller part's own default hit zone is destroyed (the aircraft wreck destroys its slotted parts)
+	protected static bool IsPartDestroyed(IEntity part)
+	{
+		SCR_DamageManagerComponent dm = SCR_DamageManagerComponent.GetDamageManager(part);
+		return dm && dm.GetState() == EDamageState.DESTROYED;
+	}
+
+	//! Swaps the propeller to its bent mesh once its engine has failed or the propeller is destroyed, and back after a repair
 	protected void UpdateStrike(R3D_PropBlurEntry e)
 	{
 		if (!e.m_PropEnt || !e.m_Engine || e.m_sStrikeModel.IsEmpty())
 			return;
-		bool struck = e.m_Engine.IsFailed();
+		bool struck = e.m_Engine.IsFailed() || IsPartDestroyed(e.m_PropEnt);
 		if (struck == e.m_bStruck)
 			return;
 

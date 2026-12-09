@@ -1215,6 +1215,18 @@ SCR_ChimeraCharacter {
         Collider "UCX_Ramp_Rear"
         LinkingConfig "{35F4DECE4A4057CC}Configs/CharacterLinking/R3D_AircraftCargo.conf"
        }
+       LinkingColliderConfig "{7C130A000000000A}" {
+        Collider "UCX_Ramp_Level"
+        LinkingConfig "{35F4DECE4A4057CC}Configs/CharacterLinking/R3D_AircraftCargo.conf"
+       }
+       LinkingColliderConfig "{7C130A000000000B}" {
+        Collider "UCX_Ramp_Closed"
+        LinkingConfig "{35F4DECE4A4057CC}Configs/CharacterLinking/R3D_AircraftCargo.conf"
+       }
+       LinkingColliderConfig "{7C130A000000000C}" {
+        Collider "UCX_RampRear_Closed"
+        LinkingConfig "{35F4DECE4A4057CC}Configs/CharacterLinking/R3D_AircraftCargo.conf"
+       }
        LinkingColliderConfig "{7C130A0000000005}" {
         Collider "UCX_RampPart"
         LinkingConfig "{35F4DECE4A4057CC}Configs/CharacterLinking/R3D_AircraftCargo.conf"
