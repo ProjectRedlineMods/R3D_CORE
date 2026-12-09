@@ -198,6 +198,22 @@ class ADM_EngineComponent : ScriptComponent
 		super.EOnFrame(owner, timeSlice);
 		
 		ResolveHitZone();
+
+		// a destroyed aircraft's engines stop dead (the wreck has no turning propellers), on every machine, so nothing
+		// driven by RPM (propeller sound and blur, exhaust) keeps going; the authority switches the engine off
+		if (IsWrecked())
+		{
+			m_fRPM = 0;
+			m_fPower = 0;
+			m_fThrottle = 0;
+			if (m_bIsEngineOn && (!m_RplComponent || m_RplComponent.IsMaster()))
+			{
+				m_bIsEngineOn = false;
+				Replication.BumpMe();
+			}
+			return;
+		}
+
 		if (m_input) m_fThrottle = m_input.GetInput(ADM_InputType.Thrust);
 		float lowest = m_fMinThrottle;
 		if (m_fReverseThrust > 0 && m_fThrottle < 0)
@@ -445,6 +461,12 @@ class ADM_EngineComponent : ScriptComponent
 		if (m_HitZone.GetDamageState() == EDamageState.DESTROYED)
 			return 1;
 		return Math.Clamp(1 - m_HitZone.GetHealthScaled(), 0, 1);
+	}
+
+	//! True once the whole aircraft is destroyed: every engine stops at once and cannot be started
+	bool IsWrecked()
+	{
+		return m_DamageManager && m_DamageManager.GetState() == EDamageState.DESTROYED;
 	}
 
 	//! True once damage reaches m_fFailDamage: the engine stops and cannot be started

@@ -140,6 +140,33 @@ class R3D_MFDComponent : ScriptComponent
 	protected bool m_bAttached;	// render targets attached for the current m_bDrawing
 	protected bool m_bPowered;
 	protected float m_fBrightness = -1;	// last applied "MFDBrightness" (R3D_MFDBrightnessAction)
+	protected SCR_DamageManagerComponent m_DamageManager;
+	protected bool m_bWrecked;	// aircraft destroyed: screens hidden for good
+
+	//------------------------------------------------------------------------------------------------
+	//! The screens go with the aircraft's destruction (the wreck model has no cockpit). This is done here rather than
+	//! by a damage manager on each screen part: a damage manager on the screen entity stops its "$rendertarget"
+	//! material showing the layout, so the screens stay blank.
+	protected bool CheckWrecked(IEntity owner)
+	{
+		if (m_bWrecked)
+			return true;
+		if (!m_DamageManager)
+			m_DamageManager = SCR_DamageManagerComponent.Cast(owner.FindComponent(SCR_DamageManagerComponent));
+		if (!m_DamageManager || m_DamageManager.GetState() != EDamageState.DESTROYED)
+			return false;
+
+		m_bWrecked = true;
+		foreach (R3D_MFDScreen s : m_aScreens)
+		{
+			if (s.m_wRT && s.m_Screen && m_bAttached && m_bDrawing)
+				s.m_wRT.RemoveRenderTarget(s.m_Screen);
+			if (s.m_Screen)
+				s.m_Screen.ClearFlags(EntityFlags.VISIBLE, true);
+		}
+		m_bDrawing = false;
+		return true;
+	}
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
@@ -367,6 +394,8 @@ class R3D_MFDComponent : ScriptComponent
 		m_fTime += timeSlice;
 		if (!m_bBound)
 			Setup(owner);
+		if (CheckWrecked(owner))
+			return;
 
 		bool draw = CameraNear(owner);
 		// bind once when the camera comes near, unbind once when it leaves: rebinding every frame restarts the

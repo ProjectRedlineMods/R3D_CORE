@@ -92,6 +92,31 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	}
 	
 	//------------------------------------------------------------------------------------------------
+	//! The aircraft is destroyed (ADM_FixedWingSimulation.OnDestroyed): engines, APU and electrics go off with it, so
+	//! their sounds stop (the engine components stop their own RPM). Runs wherever the destruction is seen; the
+	//! signals and switches are also replicated from the server.
+	void OnAircraftDestroyed()
+	{
+		m_bIsEngineOn = false;
+		m_bIsAPUOn = false;
+		m_bIsPowerOn = false;
+		if (IsEngineOn())
+			ForceStopEngine();
+		SignalsManagerComponent sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		if (sigs)
+		{
+			foreach (string name : {"AircraftIsEngineOn", "AircraftIsAPUOn", "AircraftIsPowerOn", "PropRPM"})
+			{
+				int idx = sigs.FindSignal(name);
+				if (idx != -1)
+					sigs.SetSignalValue(idx, 0);
+			}
+		}
+		if (!m_RplComponent || m_RplComponent.IsMaster())
+			Replication.BumpMe();
+	}
+
+	//------------------------------------------------------------------------------------------------
 	bool IsAirplaneEngineOn()
 	{
 		return m_bIsEngineOn;
