@@ -2,6 +2,8 @@
 //! Effect module action for SCR_BaseEffectManagerComponent on ADM aircraft: plays the module's particle while one
 //! ADM_EngineComponent turns (RPM above a fraction of its idle RPM) and stops it when the engine winds down.
 //! Use one module per engine exhaust, each with this action and the engine's m_EngIndex.
+//! A damage range picks which module plays: e.g. the clean exhaust below 0.5 damage and a second module with thick
+//! smoke (m_bWhileStopped, so a failed engine keeps smoking) from 0.5 up.
 [BaseContainerProps()]
 class R3D_EffectParticleAircraftEngineAction : SCR_BaseEffectParticleAction
 {
@@ -10,6 +12,15 @@ class R3D_EffectParticleAircraftEngineAction : SCR_BaseEffectParticleAction
 
 	[Attribute("0.5", UIWidgets.Slider, desc: "The effect plays while the engine RPM is above this fraction of its idle (min) RPM", params: "0 1 0.05")]
 	protected float m_fOnFraction;
+
+	[Attribute("0", UIWidgets.Slider, desc: "Plays only with engine damage (ADM_EngineComponent.GetDamage) at or above this", params: "0 1 0.05")]
+	protected float m_fMinDamage;
+
+	[Attribute("1.01", UIWidgets.Slider, desc: "Plays only with engine damage below this", params: "0 1.01 0.05")]
+	protected float m_fMaxDamage;
+
+	[Attribute("0", desc: "Keep playing after the engine stops (smoke from a damaged or failed engine)")]
+	protected bool m_bWhileStopped;
 
 	protected ADM_EngineComponent m_Engine;
 	protected bool m_bOn;
@@ -50,13 +61,22 @@ class R3D_EffectParticleAircraftEngineAction : SCR_BaseEffectParticleAction
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! True while this module's particle plays
+	bool IsPlaying()
+	{
+		return m_bOn;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	override void Update()
 	{
 		if (!m_Engine)
 			return;
 
 		float idle = m_Engine.GetMinRPM();
-		bool on = idle > 0 && m_Engine.GetRPM() >= idle * m_fOnFraction;
+		bool turning = idle > 0 && m_Engine.GetRPM() >= idle * m_fOnFraction;
+		float damage = m_Engine.GetDamage();
+		bool on = damage >= m_fMinDamage && damage < m_fMaxDamage && (turning || (m_bWhileStopped && damage > 0));
 		if (on == m_bOn)
 			return;
 

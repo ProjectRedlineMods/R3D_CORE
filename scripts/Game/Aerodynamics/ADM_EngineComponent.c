@@ -97,6 +97,28 @@ class ADM_EngineComponent : ScriptComponent
 	[Attribute(defvalue: "-10", params: "-30 30 0.5", uiwidget: UIWidgets.Slider, category: "Reverse")]
 	protected float m_fReversePitch;
 
+	// Damage (0..1 of the m_sHitzone hit zone's health lost) at which the engine fails: it shuts down and cannot be
+	// started again until repaired. Effects key off GetDamage too (thick exhaust smoke from 0.5, bent propeller once failed).
+	[Attribute(defvalue: "0.75", params: "0.05 1 0.05", uiwidget: UIWidgets.Slider, category: "Damage")]
+	protected float m_fFailDamage;
+
+	// Seconds a failed engine takes to stop from where it was (it seizes and the bent propeller stops almost at once)
+	[Attribute(defvalue: "1.5", params: "0 120 0.1", uiwidget: UIWidgets.Slider, category: "Damage")]
+	protected float m_fFailSpinDownTime;
+
+	// Fuel burned at idle power, litres per hour (times the game's global fuel consumption scale, as for vanilla
+	// vehicles). 0 with m_fFuelBurnMax 0 = this engine uses no fuel. Drawn evenly from every tank of the vehicle's
+	// FuelManagerComponent that still has fuel; the engine flames out when they are all dry and will not start without fuel.
+	[Attribute(defvalue: "0", params: "0 5000 1", uiwidget: UIWidgets.Slider, category: "Fuel")]
+	protected float m_fFuelBurnIdle;
+
+	// Fuel burned at full power (and full reverse), litres per hour
+	[Attribute(defvalue: "0", params: "0 20000 1", uiwidget: UIWidgets.Slider, category: "Fuel")]
+	protected float m_fFuelBurnMax;
+
+	protected FuelManagerComponent m_FuelManager;
+	protected ref array<BaseFuelNode> m_aFuelNodes = {};
+
 	protected float m_fPitch;
 	protected int m_iPitchSignal = -1;
 
@@ -123,6 +145,7 @@ class ADM_EngineComponent : ScriptComponent
 		m_SignalManager = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
 		m_DamageManager = SCR_VehicleDamageManagerComponent.Cast(owner.FindComponent(SCR_VehicleDamageManagerComponent));
+		m_FuelManager = FuelManagerComponent.Cast(owner.FindComponent(FuelManagerComponent));
 		
 		if (m_SignalManager) {
 			m_iRotationSignal = m_SignalManager.AddOrFindMPSignal(string.Format("IntakeRotation%1", m_EngIndex), 1, 30, 0, SignalCompressionFunc.RotDEG);
@@ -140,10 +163,20 @@ class ADM_EngineComponent : ScriptComponent
 		return m_EngIndex;
 	}
 	
-	override void EOnInit(IEntity owner)
+	//! Looks up m_sHitzone (not ready yet at OnPostInit, and EOnInit is not in this component's event mask)
+	protected void ResolveHitZone()
 	{
+		if (m_HitZone || m_bHitZoneMissing || m_sHitzone.IsEmpty() || !m_DamageManager)
+			return;
 		m_HitZone = m_DamageManager.GetHitZoneByName(m_sHitzone);
+		if (!m_HitZone && ++m_iHitZoneTries > 100)
+		{
+			m_bHitZoneMissing = true;
+			Print(string.Format("ADM_EngineComponent %1: no hit zone named %2", m_EngIndex, m_sHitzone), LogLevel.WARNING);
+		}
 	}
+	protected bool m_bHitZoneMissing;
+	protected int m_iHitZoneTries;
 	
 	void Simulate(IEntity owner, float timeSlice)
 	{
@@ -164,6 +197,7 @@ class ADM_EngineComponent : ScriptComponent
 	{
 		super.EOnFrame(owner, timeSlice);
 		
+		ResolveHitZone();
 		if (m_input) m_fThrottle = m_input.GetInput(ADM_InputType.Thrust);
 		float lowest = m_fMinThrottle;
 		if (m_fReverseThrust > 0 && m_fThrottle < 0)
@@ -184,10 +218,15 @@ class ADM_EngineComponent : ScriptComponent
 				m_SignalManager.SetSignalValue(m_iRotationSignal, m_fRotation);
 		}
 		
-		if (m_HitZone && m_HitZone.GetDamageState() == EDamageState.DESTROYED)
+		bool authority = !m_RplComponent || m_RplComponent.IsMaster();
+		if (m_bIsEngineOn && authority)
+			BurnFuel(timeSlice);
+
+		// a failed engine, or one out of fuel, shuts down (on the authority; m_bIsEngineOn replicates) and winds down
+		if (m_bIsEngineOn && authority && (IsFailed() || !HasFuel()))
 		{
-			SetEngineStatus(false);
-			Deactivate(owner);
+			m_bIsEngineOn = false;
+			Replication.BumpMe();
 		}
 		
 		#ifdef WORKBENCH
@@ -259,6 +298,13 @@ class ADM_EngineComponent : ScriptComponent
 		if (m_bIsEngineOn && m_fRPM >= m_fMinRPM * 0.98)
 		{
 			m_fRPM = target;
+			return;
+		}
+
+		if (!m_bIsEngineOn && IsFailed() && m_fFailSpinDownTime > 0)
+		{
+			// seized: down from wherever it was over m_fFailSpinDownTime
+			m_fRPM = Math.Max(m_fRPM - Math.Max(m_fMaxRPM, m_fMinRPM) / m_fFailSpinDownTime * timeSlice, 0);
 			return;
 		}
 
@@ -390,6 +436,78 @@ class ADM_EngineComponent : ScriptComponent
 	{
 		return m_bIsEngineOn;
 	}
+
+	//! Damage to the engine, 0 (intact) .. 1 (destroyed): health lost from the m_sHitzone hit zone; 0 without one
+	float GetDamage()
+	{
+		if (!m_HitZone)
+			return 0;
+		if (m_HitZone.GetDamageState() == EDamageState.DESTROYED)
+			return 1;
+		return Math.Clamp(1 - m_HitZone.GetHealthScaled(), 0, 1);
+	}
+
+	//! True once damage reaches m_fFailDamage: the engine stops and cannot be started
+	bool IsFailed()
+	{
+		return m_HitZone && GetDamage() >= m_fFailDamage;
+	}
+
+	float GetFailDamage()
+	{
+		return m_fFailDamage;
+	}
+
+	//! True when this engine burns fuel (m_fFuelBurnIdle or m_fFuelBurnMax set) and the vehicle has a fuel manager
+	bool UsesFuel()
+	{
+		return m_FuelManager && (m_fFuelBurnIdle > 0 || m_fFuelBurnMax > 0);
+	}
+
+	//! False when the engine uses fuel and every tank is dry
+	bool HasFuel()
+	{
+		return !UsesFuel() || m_FuelManager.GetTotalFuel() > 0.01;
+	}
+
+	//! Litres per hour at the current power (before the global consumption scale); 0 when off
+	float GetFuelFlow()
+	{
+		if (!m_bIsEngineOn || !UsesFuel())
+			return 0;
+		float power = Math.Min(Math.AbsFloat(m_fPower), 1);
+		return m_fFuelBurnIdle + (m_fFuelBurnMax - m_fFuelBurnIdle) * power;
+	}
+
+	//! Takes this frame's fuel from every tank that still has some, in proportion to what each holds
+	protected void BurnFuel(float timeSlice)
+	{
+		float litres = GetFuelFlow() * SCR_FuelConsumptionComponent.GetGlobalFuelConsumptionScale() * timeSlice / 3600;
+		if (litres <= 0)
+			return;
+		m_aFuelNodes.Clear();
+		m_FuelManager.GetFuelNodesList(m_aFuelNodes);
+		float total;
+		foreach (BaseFuelNode node : m_aFuelNodes)
+		{
+			if (node)
+				total += node.GetFuel();
+		}
+		if (total <= 0)
+			return;
+		foreach (BaseFuelNode node : m_aFuelNodes)
+		{
+			if (node && node.GetFuel() > 0)
+				node.SetFuel(Math.Max(node.GetFuel() - litres * node.GetFuel() / total, 0));
+		}
+	}
+
+	//! The engine's hit zone (m_sHitzone), null when none is set
+	HitZone GetHitZone()
+	{
+		ResolveHitZone();
+		return m_HitZone;
+	}
 	
 	void SetEngineStatus(bool status)
 	{
@@ -399,6 +517,8 @@ class ADM_EngineComponent : ScriptComponent
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	void Rpc_Owner_SetEngineStatus(bool status)
 	{
+		if (status && (IsFailed() || !HasFuel()))
+			return;	// a failed engine, or one without fuel, will not start
 		m_bIsEngineOn = status;
 		Replication.BumpMe();
 	}
