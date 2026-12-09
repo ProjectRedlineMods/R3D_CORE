@@ -130,8 +130,54 @@ class ADM_AirplaneInput : ScriptComponent
 	{ 
 		if (!IsControlActive()) return;
 		
-		m_fThrustInput += thrust * m_AirplaneController.m_fThrustVelocity; 
-		m_fThrustInput = Math.Clamp(m_fThrustInput, 0, 1);
+		float next = m_fThrustInput + thrust * m_AirplaneController.m_fThrustVelocity;
+		float lowest = ReverseLimit();
+		// idle gate: pulling back from forward thrust stops at idle; holding the pull for m_fIdleGateTime lifts
+		// the levers over the gate into the reverse range
+		if (lowest < 0 && next < 0 && m_fThrustInput >= 0)
+		{
+			float now = GetGame().GetWorld().GetWorldTime() / 1000.0;
+			if (m_fIdleGateStart < 0 || m_fThrustInput > 0)
+				m_fIdleGateStart = now;
+			if (now - m_fIdleGateStart < m_fIdleGateTime)
+				next = 0;
+		}
+		else if (thrust >= 0)
+		{
+			m_fIdleGateStart = -1;
+		}
+		m_fThrustInput = Math.Clamp(next, lowest, 1);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Reverse thrust (engines with ADM_EngineComponent.m_fReverseThrust): the throttle goes below 0, to -1 at full reverse,
+	// only while a wheel touches the ground
+	[Attribute(defvalue: "0.4", params: "0 3 0.05", uiwidget: UIWidgets.Slider, desc: "Seconds to hold the throttle back at idle before it goes into reverse")]
+	protected float m_fIdleGateTime;
+	protected float m_fIdleGateStart = -1;
+
+	//! Lowest throttle input now: -1 with reverse-capable engines on the ground, otherwise 0
+	float ReverseLimit()
+	{
+		if (!m_WheeledSim || !m_AirplaneController)
+			return 0;
+		bool reverse;
+		foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
+		{
+			if (engine && engine.CanReverse())
+			{
+				reverse = true;
+				break;
+			}
+		}
+		if (!reverse)
+			return 0;
+		for (int i = 0, n = m_WheeledSim.WheelCount(); i < n; i++)
+		{
+			if (m_WheeledSim.WheelHasContact(i))
+				return -1;
+		}
+		return 0;
 	}
 	
 	void SpeedBrakeInput(float airBrake = 0.0, EActionTrigger reason = 0) 
@@ -476,7 +522,11 @@ class ADM_AirplaneInput : ScriptComponent
 		if (!m_AirplaneController) return;
 
 		UpdateWeaponFire();
-		
+
+		// reverse only on the ground: lifting off (or bouncing) brings the levers back to idle
+		if (m_fThrustInput < 0 && ReverseLimit() == 0)
+			m_fThrustInput = 0;
+
 		InputManager inputManager = GetGame().GetInputManager();
 		if (inputManager && IsControlActive())
 		{

@@ -40,6 +40,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected RplComponent m_RplComponent;
 	private SCR_VehicleDamageManagerComponent m_DamageManager = null;
 	protected int m_iRPMSignal = -1;
+	protected int m_iThrustLeverSignal = -1;	// throttle input -1..1 (reverse below 0) as 0..1
 	protected bool m_bIsDestroyed = false;
 	
 	protected vector m_vAerodynamicCenter = vector.Zero;
@@ -93,6 +94,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		if (m_SignalsManager) 
 		{
 			m_iRPMSignal = m_SignalsManager.AddOrFindMPSignal("RPM", 1, 30, 0, SignalCompressionFunc.Range01);
+			m_iThrustLeverSignal = m_SignalsManager.AddOrFindMPSignal("ThrustLever", 1, 30, 0.5, SignalCompressionFunc.Range01);
 		}
 		
 		if (m_DamageManager)
@@ -399,7 +401,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		
 		if (m_SignalsManager)
 		{
-			m_SignalsManager.SetSignalValue(m_iRPMSignal, m_AirplaneController.GetAirplaneInput().GetInput(ADM_InputType.Thrust));
+			float thrustInput = m_AirplaneController.GetAirplaneInput().GetInput(ADM_InputType.Thrust);
+			m_SignalsManager.SetSignalValue(m_iRPMSignal, thrustInput);
+			m_SignalsManager.SetSignalValue(m_iThrustLeverSignal, (thrustInput + 1) * 0.5);
 		}		
 	}
 	
