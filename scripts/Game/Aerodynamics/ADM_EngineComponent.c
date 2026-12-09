@@ -30,6 +30,7 @@ class ADM_EngineComponent : ScriptComponent
 	
 	private vector m_vNozzleExit, m_vExhaustDirection;
 	private float m_fThrottle = 0.0;
+	private float m_fPower = 0.0;	// spooled throttle: what RPM, blade pitch and thrust all follow
 	private SignalsManagerComponent m_SignalManager = null;
 	private ADM_AirplaneInput m_input = null;
 	private RplComponent m_RplComponent = null;
@@ -56,7 +57,8 @@ class ADM_EngineComponent : ScriptComponent
 	[Attribute(defvalue: "0", params: "0 120 0.5", uiwidget: UIWidgets.Slider)]
 	protected float m_fSpinDownTime;
 	
-	// Seconds to go between m_fMinRPM and m_fMaxRPM when the throttle changes (0 = instant)
+	// Seconds for the engine power to follow a full throttle change (0 = instant). RPM, blade pitch, thrust and the
+	// engine sound all follow this one spooled power, so they stay in step. Power holds at idle until the engine is spooled up.
 	[Attribute(defvalue: "0", params: "0 60 0.5", uiwidget: UIWidgets.Slider)]
 	protected float m_fThrottleResponseTime;
 	
@@ -81,6 +83,19 @@ class ADM_EngineComponent : ScriptComponent
 	// How fast the blades turn to a new angle, degrees per second (0 = instant)
 	[Attribute(defvalue: "15", params: "0 180 0.5", uiwidget: UIWidgets.Slider, category: "Propeller pitch")]
 	protected float m_fPitchRate;
+
+	// Reverse: throttle input below 0 (on the ground only, see ADM_AirplaneInput) runs from idle through ground idle
+	// (beta, no thrust) to full reverse at -1. Thrust at full reverse as a fraction of m_fMaxThrust; 0 = no reverse
+	[Attribute(defvalue: "0", params: "0 1 0.05", uiwidget: UIWidgets.Slider, category: "Reverse")]
+	protected float m_fReverseThrust;
+
+	// Throttle input at ground idle: above it (up to 0) the blades only flatten, below it reverse thrust builds
+	[Attribute(defvalue: "-0.5", params: "-1 0 0.01", uiwidget: UIWidgets.Slider, category: "Reverse")]
+	protected float m_fGroundIdleInput;
+
+	// Blade angle in degrees at full reverse
+	[Attribute(defvalue: "-10", params: "-30 30 0.5", uiwidget: UIWidgets.Slider, category: "Reverse")]
+	protected float m_fReversePitch;
 
 	protected float m_fPitch;
 	protected int m_iPitchSignal = -1;
@@ -133,10 +148,14 @@ class ADM_EngineComponent : ScriptComponent
 	void Simulate(IEntity owner, float timeSlice)
 	{
 		Physics physics = owner.GetPhysics();
-		if (m_fThrottle <= 0 || m_fThrottle > 2 || !physics || !m_bIsEngineOn)
+		if (m_fThrottle > 2 || !physics || !m_bIsEngineOn)
 			return;
-		
-		vector thrust = -owner.VectorToParent(m_vExhaustDirection) * m_fMaxThrust * m_fThrottle;
+
+		float power = GetThrustFraction();
+		if (power == 0)
+			return;
+
+		vector thrust = -owner.VectorToParent(m_vExhaustDirection) * m_fMaxThrust * power;
 		if (thrust.LengthSq() > 100)
 			physics.ApplyImpulseAt(owner.CoordToParent(m_vNozzleExit), thrust * timeSlice);
 	}
@@ -146,8 +165,12 @@ class ADM_EngineComponent : ScriptComponent
 		super.EOnFrame(owner, timeSlice);
 		
 		if (m_input) m_fThrottle = m_input.GetInput(ADM_InputType.Thrust);
-		m_fThrottle = Math.Clamp(m_fThrottle, m_fMinThrottle, m_fMaxThrottle);
+		float lowest = m_fMinThrottle;
+		if (m_fReverseThrust > 0 && m_fThrottle < 0)
+			lowest = -1;
+		m_fThrottle = Math.Clamp(m_fThrottle, lowest, m_fMaxThrottle);
 		
+		UpdatePower(timeSlice);
 		UpdateRPM(timeSlice);
 		UpdatePitch(timeSlice);
 		if (m_fRPM > 0)
@@ -172,13 +195,73 @@ class ADM_EngineComponent : ScriptComponent
 		#endif
 	}
 	
-	//! Moves m_fRPM toward its target: spools up to idle after start, follows the throttle, winds down after shutdown
+	//! Moves m_fPower toward the throttle over m_fThrottleResponseTime. It stays at idle (0) while the engine is off
+	//! or still spooling up to m_fMinRPM, so the aircraft cannot pull away before the engine is running.
+	protected void UpdatePower(float timeSlice)
+	{
+		float target = m_fThrottle;
+		if (!m_bIsEngineOn || m_fRPM < m_fMinRPM * 0.98)
+			target = 0;
+		if (m_fThrottleResponseTime <= 0)
+		{
+			m_fPower = target;
+			return;
+		}
+		float step = timeSlice / m_fThrottleResponseTime;
+		if (m_fPower < target)
+			m_fPower = Math.Min(m_fPower + step, target);
+		else
+			m_fPower = Math.Max(m_fPower - step, target);
+	}
+
+	//! Thrust as a fraction of m_fMaxThrust, negative in reverse. A propeller with pitch set up pulls by its actual
+	//! blade angle and speed, the same state GetPropLoad (and so the sound) reads; other engines by the spooled power.
+	float GetThrustFraction()
+	{
+		if (!m_bIsEngineOn)
+			return 0;
+		float spool = 1;
+		if (m_fMinRPM > 0)
+		{
+			spool = Math.Min(m_fRPM / m_fMinRPM, 1);
+			spool *= spool;
+		}
+		if (HasPitch() && m_fMaxPitch > m_fIdlePitch)
+		{
+			if (m_fReverseThrust > 0 && m_fPitch < m_fIdlePitch)
+				return -m_fReverseThrust * ReverseBite() * spool;
+			return Math.Clamp((m_fPitch - m_fIdlePitch) / (m_fMaxPitch - m_fIdlePitch), 0, 1) * spool;
+		}
+		if (m_fPower < 0)
+			return -m_fReverseThrust * GetReverse() * spool;
+		return m_fPower * spool;
+	}
+
+	//! Throttle as set (lever position), before the engine spools to it
+	float GetThrottle()
+	{
+		return m_fThrottle;
+	}
+
+	//! Spooled throttle, -1..m_fMaxThrottle: what RPM, blade pitch and thrust follow
+	float GetPower()
+	{
+		return m_fPower;
+	}
+
+	//! Moves m_fRPM toward its target: spools up to idle after start, follows the spooled power, winds down after shutdown
 	protected void UpdateRPM(float timeSlice)
 	{
 		float target;
 		if (m_bIsEngineOn)
-			target = m_fMinRPM + (m_fMaxRPM - m_fMinRPM) * m_fThrottle;
-		
+			target = m_fMinRPM + (m_fMaxRPM - m_fMinRPM) * Math.Max(m_fPower, GetReverse());
+		// in the running range RPM is set by the spooled power itself, with no second lag
+		if (m_bIsEngineOn && m_fRPM >= m_fMinRPM * 0.98)
+		{
+			m_fRPM = target;
+			return;
+		}
+
 		float time;
 		if (m_fRPM < target && m_fRPM < m_fMinRPM)
 			time = m_fSpinUpTime;			// starting
@@ -211,8 +294,10 @@ class ADM_EngineComponent : ScriptComponent
 			return;
 
 		float target = m_fFeatherPitch;
-		if (m_bIsEngineOn)
-			target = m_fIdlePitch + (m_fMaxPitch - m_fIdlePitch) * Math.Clamp(m_fThrottle, 0, 1);
+		if (m_bIsEngineOn && m_fPower < 0)
+			target = m_fIdlePitch + (m_fReversePitch - m_fIdlePitch) * Math.Min(-m_fPower, 1);	// flattening, then reverse
+		else if (m_bIsEngineOn)
+			target = m_fIdlePitch + (m_fMaxPitch - m_fIdlePitch) * Math.Clamp(m_fPower, 0, 1);
 
 		if (m_fPitchRate <= 0)
 			m_fPitch = target;
@@ -254,8 +339,35 @@ class ADM_EngineComponent : ScriptComponent
 			return 0;
 
 		float bite = Math.Clamp((m_fPitch - m_fIdlePitch) / (m_fMaxPitch - m_fIdlePitch), 0, 1);
+		if (m_fReverseThrust > 0 && m_fPitch < m_fIdlePitch)
+			bite = ReverseBite();
 		float speed = Math.Min(m_fRPM / m_fMinRPM, 1);
 		return bite * speed * speed;
+	}
+
+	//! How far into reverse the throttle is, 0 at ground idle and above, 1 at full reverse
+	float GetReverse()
+	{
+		if (m_fReverseThrust <= 0 || m_fPower >= m_fGroundIdleInput || m_fGroundIdleInput <= -1)
+			return 0;
+		return Math.Clamp((m_fGroundIdleInput - m_fPower) / (1 + m_fGroundIdleInput), 0, 1);
+	}
+
+	//! How far the blades have turned from the ground idle angle to the reverse angle, 0..1 (1 without pitch set up)
+	float ReverseBite()
+	{
+		if (!HasPitch())
+			return 1;
+		float groundIdlePitch = m_fIdlePitch + (m_fReversePitch - m_fIdlePitch) * -m_fGroundIdleInput;
+		if (m_fReversePitch >= groundIdlePitch)
+			return 1;
+		return Math.Clamp((groundIdlePitch - m_fPitch) / (groundIdlePitch - m_fReversePitch), 0, 1);
+	}
+
+	//! True when this engine has a reverse range (m_fReverseThrust set)
+	bool CanReverse()
+	{
+		return m_fReverseThrust > 0;
 	}
 
 	//! Current (spooled) RPM; 0 when stopped
