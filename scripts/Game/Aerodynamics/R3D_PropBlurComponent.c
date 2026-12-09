@@ -10,7 +10,14 @@ class R3D_PropBlurEntry
 	[Attribute("", UIWidgets.EditBox, "SlotManagerComponent slot holding the blur disc. Its entity needs a ParametricMaterialInstanceComponent and a blur material with AllowUserAlphaBias.")]
 	string m_sBlurSlot;
 
+	[Attribute("", UIWidgets.ResourceNamePicker, "Propeller mesh with bent blades (ground strike), shown in place of the blades once the engine has failed (ADM_EngineComponent.IsFailed). Same skeleton and import settings as the normal mesh.", "xob")]
+	ResourceName m_sStrikeModel;
+
 	ADM_EngineComponent m_Engine;
+	IEntity m_PropEnt;
+	VObject m_NormalObject;
+	ref Resource m_StrikeRes;
+	bool m_bStruck;
 	ParametricMaterialInstanceComponent m_PropMat;
 	ParametricMaterialInstanceComponent m_BlurMat;
 	int m_iPropParam = -1;
@@ -84,6 +91,15 @@ class R3D_PropBlurComponent : ScriptComponent
 						e.m_Engine = engine;
 				}
 			}
+			IEntity propEnt = SlotEntity(slots, e.m_sPropSlot);
+			if (propEnt != e.m_PropEnt)
+			{
+				e.m_PropEnt = propEnt;
+				e.m_bStruck = false;
+				e.m_NormalObject = null;
+				if (propEnt)
+					e.m_NormalObject = propEnt.GetVObject();
+			}
 			ParametricMaterialInstanceComponent propMat = FindMaterial(slots, e.m_sPropSlot);
 			if (propMat != e.m_PropMat)
 				e.m_iPropParam = -1; // new instance: push the current value again
@@ -99,14 +115,20 @@ class R3D_PropBlurComponent : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
-	protected ParametricMaterialInstanceComponent FindMaterial(SlotManagerComponent slots, string slotName)
+	protected IEntity SlotEntity(SlotManagerComponent slots, string slotName)
 	{
 		if (slotName.IsEmpty())
 			return null;
 		EntitySlotInfo slot = slots.GetSlotByName(slotName);
 		if (!slot)
 			return null;
-		IEntity ent = slot.GetAttachedEntity();
+		return slot.GetAttachedEntity();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected ParametricMaterialInstanceComponent FindMaterial(SlotManagerComponent slots, string slotName)
+	{
+		IEntity ent = SlotEntity(slots, slotName);
 		if (!ent)
 			return null;
 		return ParametricMaterialInstanceComponent.Cast(ent.FindComponent(ParametricMaterialInstanceComponent));
@@ -123,17 +145,49 @@ class R3D_PropBlurComponent : ScriptComponent
 	//! 0 = no blur, 1 = blur fully shown
 	float GetBlurAmount(int entry)
 	{
-		if (!m_aProps.IsIndexValid(entry) || !m_aProps[entry].m_Engine)
-			return 0;
+		if (!m_aProps.IsIndexValid(entry) || !m_aProps[entry].m_Engine || m_aProps[entry].m_bStruck)
+			return 0;	// a broken propeller shows its bent blades, never a blur
 		return Band(m_aProps[entry].m_Engine.GetRPM(), m_fBlurStartRPM, m_fBlurEndRPM);
 	}
 
 	//! 0 = blades fully shown, 1 = blades dissolved
 	float GetBladeFade(int entry)
 	{
-		if (!m_aProps.IsIndexValid(entry) || !m_aProps[entry].m_Engine)
+		if (!m_aProps.IsIndexValid(entry) || !m_aProps[entry].m_Engine || m_aProps[entry].m_bStruck)
 			return 0;
 		return Band(m_aProps[entry].m_Engine.GetRPM(), m_fBladeStartRPM, m_fBladeEndRPM);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Swaps the propeller to its bent mesh once its engine has failed, and back after a repair
+	protected void UpdateStrike(R3D_PropBlurEntry e)
+	{
+		if (!e.m_PropEnt || !e.m_Engine || e.m_sStrikeModel.IsEmpty())
+			return;
+		bool struck = e.m_Engine.IsFailed();
+		if (struck == e.m_bStruck)
+			return;
+
+		VObject obj = e.m_NormalObject;
+		if (struck)
+		{
+			if (!e.m_StrikeRes)
+				e.m_StrikeRes = Resource.Load(e.m_sStrikeModel);
+			if (!e.m_StrikeRes || !e.m_StrikeRes.IsValid())
+				return;
+			obj = e.m_StrikeRes.GetResource().ToVObject();
+		}
+		if (!obj)
+			return;
+		e.m_PropEnt.SetObject(obj, "");
+		e.m_bStruck = struck;
+		e.m_iPropParam = -1;	// push the blade alpha again to the new mesh
+	}
+
+	//! True while entry's propeller shows its bent (ground strike) mesh
+	bool IsStruck(int entry)
+	{
+		return m_aProps.IsIndexValid(entry) && m_aProps[entry].m_bStruck;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -149,6 +203,7 @@ class R3D_PropBlurComponent : ScriptComponent
 
 		foreach (int i, R3D_PropBlurEntry e : m_aProps)
 		{
+			UpdateStrike(e);
 			int propParam = Math.Round(GetBladeFade(i) * (1 - m_fBladeKeep) * 255);
 			int blurParam = Math.Round((1 - GetBlurAmount(i)) * 255);
 			if (!e.m_PropMat)

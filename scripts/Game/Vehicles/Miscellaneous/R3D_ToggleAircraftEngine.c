@@ -45,6 +45,19 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 	
 	override bool CanBePerformedScript(IEntity user)
 	{
+		foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
+		{
+			if ((idx < 0 || engine.GetIndex() == idx) && !engine.GetEngineStatus() && engine.IsFailed())
+			{
+				SetCannotPerformReason("Engine damaged");
+				return false;
+			}
+			if ((idx < 0 || engine.GetIndex() == idx) && !engine.GetEngineStatus() && !engine.HasFuel())
+			{
+				SetCannotPerformReason("No fuel");
+				return false;
+			}
+		}
 		return m_AirplaneController.GetAPUStatus();
 	}
 	
