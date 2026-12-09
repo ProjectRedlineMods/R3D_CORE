@@ -45,7 +45,24 @@ class ADM_AirplaneInput : ScriptComponent
 	protected float m_fFOVZoom = 0.0;
 	
 	protected float m_fSteeringAngle = 0.0;
-	
+
+	// Levers and trim shared between pilot seats. These inputs live on the machine whose player flies, so when
+	// another seat takes the controls (SCR_VehicleTakeControlsAction) its player would start from its own stale
+	// values: throttle back to idle, parking brake on, trim and flaps reset. The machine simulating the aircraft
+	// publishes them a few times a second and a player picks them up the moment they get the controls.
+	[RplProp(onRplName: "OnSharedLeversReceived")]
+	protected float m_fSharedThrust;
+	[RplProp(onRplName: "OnSharedLeversReceived")]
+	protected bool m_bSharedParkingBrake = true;
+	[RplProp(onRplName: "OnSharedLeversReceived")]
+	protected ref array<float> m_aSharedSurfaceZero = {};	// control surface trim angles
+	[RplProp(onRplName: "OnSharedLeversReceived")]
+	protected ref array<float> m_aSharedSurfaceAngle = {};	// control surface angles (flaps hold theirs)
+	protected bool m_bSharedFromElsewhere;	// the shared values came from another machine
+	protected bool m_bWasControlActive;
+	protected float m_fNextSharePublish;
+	static const float SHARE_INTERVAL = 0.2;	// s between publishes
+
 	protected ADM_AirplaneControllerComponent m_AirplaneController;
 	protected RplComponent m_RplComponent;
 	protected VehicleWheeledSimulation m_WheeledSim;
@@ -527,8 +544,14 @@ class ADM_AirplaneInput : ScriptComponent
 		if (m_fThrustInput < 0 && ReverseLimit() == 0)
 			m_fThrustInput = 0;
 
+		bool active = IsControlActive();
+		if (active && !m_bWasControlActive)
+			AdoptSharedLevers();
+		m_bWasControlActive = active;
+		PublishSharedLevers();
+
 		InputManager inputManager = GetGame().GetInputManager();
-		if (inputManager && IsControlActive())
+		if (inputManager && active)
 		{
 			// Attempt to ignore car inputs
 			inputManager.ResetContext("CarContext");
@@ -545,6 +568,93 @@ class ADM_AirplaneInput : ScriptComponent
 		}
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	//! Every control surface of the aircraft, in a fixed order
+	protected void GetControlSurfaces(notnull array<ADM_ControlSurface> surfaces)
+	{
+		ADM_FixedWingSimulation sim = ADM_FixedWingSimulation.Cast(GetOwner().FindComponent(ADM_FixedWingSimulation));
+		if (sim)
+			sim.GetControlSurfaces(surfaces);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! The machine simulating the aircraft shares its levers and trim (see m_fSharedThrust)
+	protected void PublishSharedLevers()
+	{
+		if (m_RplComponent && !m_RplComponent.IsOwner())
+			return;
+
+		float now = GetGame().GetWorld().GetWorldTime() / 1000.0;
+		if (now < m_fNextSharePublish)
+			return;
+		m_fNextSharePublish = now + SHARE_INTERVAL;
+
+		array<ADM_ControlSurface> surfaces = {};
+		GetControlSurfaces(surfaces);
+		array<float> zeros = {};
+		array<float> angles = {};
+		foreach (ADM_ControlSurface surface : surfaces)
+		{
+			zeros.Insert(surface.m_fZeroAngle);
+			angles.Insert(surface.GetAngle());
+		}
+
+		bool changed = Math.AbsFloat(m_fThrustInput - m_fSharedThrust) > 0.001 || m_bParkingBrakeInput != m_bSharedParkingBrake || zeros.Count() != m_aSharedSurfaceZero.Count();
+		for (int i = 0; !changed && i < zeros.Count(); i++)
+			changed = Math.AbsFloat(zeros[i] - m_aSharedSurfaceZero[i]) > 0.01 || Math.AbsFloat(angles[i] - m_aSharedSurfaceAngle[i]) > 0.05;
+		if (!changed)
+			return;
+
+		if (!m_RplComponent || !m_RplComponent.IsProxy())
+			SetSharedLevers(m_fThrustInput, m_bParkingBrakeInput, zeros, angles);
+		else
+			Rpc(RpcAsk_ShareLevers, m_fThrustInput, m_bParkingBrakeInput, zeros, angles);
+	}
+
+	[RplRpc(RplChannel.Unreliable, RplRcver.Server)]
+	protected void RpcAsk_ShareLevers(float thrust, bool parkingBrake, array<float> zeros, array<float> angles)
+	{
+		SetSharedLevers(thrust, parkingBrake, zeros, angles);
+	}
+
+	//! Server: store the shared levers and replicate them
+	protected void SetSharedLevers(float thrust, bool parkingBrake, array<float> zeros, array<float> angles)
+	{
+		m_fSharedThrust = thrust;
+		m_bSharedParkingBrake = parkingBrake;
+		m_aSharedSurfaceZero.Copy(zeros);
+		m_aSharedSurfaceAngle.Copy(angles);
+		m_bSharedFromElsewhere = m_RplComponent && !m_RplComponent.IsOwner();
+		Replication.BumpMe();
+	}
+
+	protected void OnSharedLeversReceived()
+	{
+		// echoes of what this machine published are the same values; anything else came from another seat
+		m_bSharedFromElsewhere = !m_RplComponent || !m_RplComponent.IsOwner();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! This machine's player just got the controls: carry on from the levers and trim the last pilot left
+	protected void AdoptSharedLevers()
+	{
+		if (!m_bSharedFromElsewhere)
+			return;
+		m_bSharedFromElsewhere = false;
+
+		m_fThrustInput = Math.Clamp(m_fSharedThrust, ReverseLimit(), 1);
+		m_bParkingBrakeInput = m_bSharedParkingBrake;
+		array<ADM_ControlSurface> surfaces = {};
+		GetControlSurfaces(surfaces);
+		if (surfaces.Count() != m_aSharedSurfaceZero.Count() || surfaces.Count() != m_aSharedSurfaceAngle.Count())
+			return;
+		foreach (int i, ADM_ControlSurface surface : surfaces)
+		{
+			surface.m_fZeroAngle = m_aSharedSurfaceZero[i];
+			surface.m_fCurAngle = m_aSharedSurfaceAngle[i];
+		}
+	}
+
 	//------------------------------------------------------------------------------------------------
 	override void EOnDiag(IEntity owner, float timeSlice)
 	{

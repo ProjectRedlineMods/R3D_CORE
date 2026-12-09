@@ -129,6 +129,12 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		{
 			m_bIsDestroyed = true;
 			Print("airplane destroyed");
+			// the frame below stops, so the engine sound's "RPM" would freeze at its last value
+			if (m_SignalsManager && m_iRPMSignal != -1)
+				m_SignalsManager.SetSignalValue(m_iRPMSignal, 0);
+			ADM_AirplaneControllerComponent controller = ADM_AirplaneControllerComponent.Cast(GetOwner().FindComponent(ADM_AirplaneControllerComponent));
+			if (controller)
+				controller.OnAircraftDestroyed();
 			ClearEventMask(GetOwner(), EntityEvent.FRAME);
 			DisconnectFromSystem();
 		}
@@ -166,6 +172,24 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			DisconnectFromSystem();
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	//! Every control surface, wing by wing and section by section (a fixed order)
+	void GetControlSurfaces(notnull array<ADM_ControlSurface> surfaces)
+	{
+		if (!m_Wings)
+			return;
+		foreach (ADM_Wing wing : m_Wings)
+		{
+			foreach (ADM_WingSection section : wing.m_Sections)
+			{
+				if (!section.m_ControlSurfaces)
+					continue;
+				foreach (ADM_ControlSurface surface : section.m_ControlSurfaces)
+					surfaces.Insert(surface);
+			}
+		}
+	}
+
 	//------------------------------------------------------------------------------------------------
 	void ResetTrim()
 	{
