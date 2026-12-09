@@ -1,0 +1,1291 @@
+SCR_ChimeraCharacter {
+ ID "520EC961A090B1EE"
+ components {
+  EventHandlerManagerComponent "{530284308E2527DD}" {
+   EventHandlers {
+    BaseEventHandler "{5302843088003484}" {
+     EventName "OnWeaponChanged"
+    }
+    BaseEventHandler "{5302CB86A280126D}" {
+     EventName "OnMuzzleChanged"
+    }
+    BaseEventHandler "{5302CB8699CE0C5C}" {
+     EventName "OnMagazineChanged"
+    }
+    BaseEventHandler "{53047B986210A519}" {
+     EventName "OnAmmoCountChanged"
+    }
+    BaseEventHandler "{5304890B382436DF}" {
+     EventName "OnMagazineCountChanged"
+    }
+    BaseEventHandler "{5304890B3113520D}" {
+     EventName "OnFiremodeChanged"
+    }
+    BaseEventHandler "{5304890B22C5A3DC}" {
+     EventName "OnZeroingChanged"
+    }
+    BaseEventHandler "{5304890B1D193A86}" {
+     EventName "OnADSChanged"
+    }
+    BaseEventHandler "{59388895E3B0CD26}" {
+     EventName "OnWeaponAttachementChanged"
+    }
+    BaseEventHandler "{5952C82EDD8E43E4}" {
+     EventName "OnTurretReload"
+    }
+    BaseEventHandler "{5A5A94D957DB58B7}" {
+     EventName "OnConsciousnessChanged"
+    }
+    BaseEventHandler "{699B1D1AC79C1666}" {
+     EventName "OnFreeLookStateChanged"
+    }
+   }
+  }
+  Persistence "{64EAC62BDACBA680}" {
+  }
+  SignalsManagerComponent "{520EA1D2F659C85A}" {
+  }
+  CharacterSoundComponent "{520EA1D2F659CF84}" {
+   Filenames {
+    "{81D32DC765A2B68D}Sounds/Character/Character_Movement_Foley_Locomotion.acp" "{7BACA57AF41F033D}Sounds/SupportStations/SupportStations_Character.acp" "{4D7D189EAFF7AC12}Sounds/Character/Character_Footsteps.acp" "{67007BA2E4D81B0D}Sounds/Character/Character_Movement_Foley_Additive.acp" "{685F8084FD1F0569}Sounds/Character/Character_Collisions.acp" "{B3C8216759E0809B}Sounds/Character/Character_Movement_Vehicles.acp" "{5A6E4C9089CB9606}Sounds/Character/Character_Movement_Swim.acp" "{E59C77F94B1AE155}Sounds/Character/Character_Jump_Landing.acp" "{FC1845C71FCA50CC}Sounds/Character/Character_Prone.acp" "{413F56BD2A1737CD}Sounds/Character/Character_Items.acp"
+   }
+   DistanceManagement 0
+   IncludeInactive 1
+   FoliageCollisionLayer "Foliage"
+  }
+  SCR_CommunicationSoundComponent "{54FD05D0C92D071F}" {
+   Filenames {
+    "{BEC7770A04409030}Sounds/RadioProtocol/RadioProtocol_Report_US.acp" "{592626568066103C}Sounds/RadioProtocol/RadioProtocol_Movement_US.acp" "{337FD2BFEFC028E6}Sounds/RadioProtocol/RadioProtocol_Confirmations_US.acp" "{7F439DEA74FDB888}Sounds/RadioProtocol/RadioProtocol_Combat_US.acp" "{30C6D89341B1EA1A}Sounds/Character/Character_Voice_Code.acp" "{C9BE186498C3B447}Sounds/Character/Character_Voice_Animations.acp" "{2A4581E5F38A843A}Sounds/RadioProtocol/RadioProtocol_Actions_US.acp"
+   }
+   DistanceManagement 0
+   StaminaThresholdMinimum 0.05
+   "Config filename" "{BA5100577C0511F6}Sounds/_SharedData/LocalVariables/LocalVariables_Voice.conf"
+   "Variable name" "VoiceAmplitude"
+   "Signal name" "VoiceAmplitude"
+  }
+  SCR_CharacterInventoryStorageComponent "{520EA1D2DB118DAC}" {
+   components {
+    SCR_EquipmentStorageComponent "{56B49DA9722B635D}" {
+     Priority 100
+     StoragePurpose 0x40 0x1
+     InitialStorageSlots {
+      SCR_EquipmentStorageSlot BinocularSlot {
+       PivotID "Spine5"
+       Offset 0 0.12 0.17
+       Angles -85 0 0
+       AllowedItemTypes {
+        "BINOCULARS"
+       }
+       AffectedByOcluders {
+        "ChestLeftBottomFront" "ChestRightBottomFront"
+       }
+       AnimatedMeshRefference "{9F3AF591CD6DFE1A}Assets/Characters/Basebody/Basebody_Male_01.xob"
+      }
+      SCR_EquipmentStorageSlot WristwatchSlot {
+       AllowedItemTypes {
+        "WATCH"
+       }
+      }
+     }
+    }
+    SCR_HandSlotStorageComponent "{5EE8F81540A93631}" {
+     Priority -100
+     SaveInLoadout 0
+     InitialStorageSlots {
+      SCR_HandSlotStorageSlot HandSlot {
+      }
+     }
+    }
+    SCR_IdentityItemStorageComponent "{62AD01171918DA85}" {
+     Priority 1000
+     SaveInLoadout 0
+     UseVirtualInventoryReplication 0
+     InitialStorageSlots {
+      SCR_EquipmentStorageSlot IdentityItem {
+       Enabled 0
+       AllowedItemTypes {
+        "IDENTITY_ITEM"
+       }
+      }
+     }
+    }
+    SCR_SalineStorageComponent "{5C82B07DFE223090}" {
+     StoragePurpose 0 0x1
+     SaveInLoadout 0
+     UseVirtualInventoryReplication 0
+     InitialStorageSlots {
+      SCR_SalineBagStorageSlot SalineBagSlot {
+       PivotID "RightArm"
+       Offset -0.007 -0.1096 -0.116
+       Angles -90 0 0
+       Enabled 0
+       Prefab "{8435F7561C0FBB44}Prefabs/Items/Medicine/SalineBag_01/SalineBag_01_base.et"
+       AllowedItemTypes {
+        "SALINE"
+       }
+       AnimatedMeshRefference "{E6E83E5ED49B9DE5}Assets/Items/Medicine/SalineBag_01/SalineBag_US_01/SalineBag_US_01.xob"
+       m_eHitZoneGroup RIGHTARM
+      }
+     }
+    }
+    SCR_TourniquetStorageComponent "{5A68C9C9DF306618}" {
+     StoragePurpose 0 0x1
+     SaveInLoadout 0
+     UseVirtualInventoryReplication 0
+     InitialStorageSlots {
+      SCR_TourniquetStorageSlot TourniquetSlotLA {
+       AllowedItemTypes {
+        "TOURNIQUET"
+       }
+       m_eHitZoneGroup LEFTARM
+      }
+      SCR_TourniquetStorageSlot TourniquetSlotRA {
+       AllowedItemTypes {
+        "TOURNIQUET"
+       }
+       m_eHitZoneGroup RIGHTARM
+      }
+      SCR_TourniquetStorageSlot TourniquetSlotLL {
+       AllowedItemTypes {
+        "TOURNIQUET"
+       }
+       m_eHitZoneGroup LEFTLEG
+      }
+      SCR_TourniquetStorageSlot TourniquetSlotRL {
+       AllowedItemTypes {
+        "TOURNIQUET"
+       }
+       m_eHitZoneGroup RIGHTLEG
+      }
+     }
+    }
+   }
+   Attributes ItemAttributeCollection "{52BAC70D641B89B1}" {
+    CustomAttributes {
+     PreviewRenderAttributes "{52BAC70D6147CC7C}" {
+      CameraDistanceToItem 1.8
+      CameraOffset 0 0.3 0
+      FOV 40
+      IsDynamicObject 1
+     }
+     SCR_CharacterInventoryPreviewAttributes "{5A5E681387647A43}" {
+      CameraDistanceToItem 2
+      ItemRenderRotation 10 0 0
+      IsDynamicObject 1
+     }
+    }
+   }
+   Priority 100
+   StoragePurpose 0x9 0
+   CharacterPreviewPrefab "{A46F7A3C178EBBAC}Prefabs/Characters/Preview/BasebodyPreviewCharacter.et"
+   m_fMaxWeight 80
+  }
+  SCR_CharacterControllerComponent "{520EA1D2F659CEA5}" {
+   LeftHandPosition EntitySlotInfo "{520EA1D2F659CEAB}" {
+    PivotID "lefthandprop"
+    ChildPivotID "snap_weapon"
+   }
+   RightHandPosition InventoryStorageSlot RightHand {
+    PivotID "RightHandProp"
+    Enabled 0
+    Prefab ""
+   }
+   VehicleRagdollSpeed 27
+   WaterMovementLimits {
+    0 0 0.221 0 0.375 0.247 0.562 0.395 0.715 0.457 0.828 0.628 1 0.75
+   }
+   AimingPID 0.4 1 0
+   AimingPIDMaxErrorIntegral 0.15
+   AimingPIDCloseMultiplier 0.1
+   AimingPIDCTargetCloseDistance 1.5
+   LeanSpeed 5
+   HoldInputForRoll 1
+   m_fDrowningDuration 45
+  }
+  ActionsPerformerComponent "{520EA1D2F659CE3F}" {
+  }
+  CharacterAimingComponent "{520EA1D2F659CE42}" {
+   SignalsSourceAccess SignalsSourceAccessClass "{520EA1D2F659CE4B}" {
+    signalsSuffix "Weapon"
+   }
+   LimitsHoriz -80 80
+   LimitsVert -80 80
+   AimingMaxSpeed 0.7 4
+   AimingSpeedControls 1.5 0.75
+   ProneLimitsVertical -40 20
+   AimModifiers {
+    OneHandAimModifier "{588EB4BA84534585}" {
+    }
+   }
+   Shoulder PointInfo "{5A3EED5F66F7AF9A}" {
+    PivotID "RightShoulder"
+   }
+  }
+  CharacterHeadAimingComponent "{520EA1D2F659CF99}" {
+   SignalsSourceAccess SignalsSourceAccessClass "{520EA1D2F659CF9E}" {
+    signalsSuffix "Head"
+   }
+   ProvideAimingType Head
+   LimitsHoriz -360 360
+   LimitsVert -360 360
+   AimingMaxSpeed 10 5
+   AimingSpeedControls 1.5 0.75
+   AimPivot PointInfo "{5990A4DF23E27E7E}" {
+    PivotID "Neck1"
+   }
+   PitchReduction {
+    0 0 1 0.5
+   }
+  }
+  CharacterHeadingAnimComponent "{5D1A88A4EB8B61B1}" {
+  }
+  CharacterWeaponManagerComponent "{5C9CA676383262FD}" {
+   DefaultWeaponIndex 0
+   SlingPosition PointInfo "{548A2344DE7AA0F2}" {
+    PivotID "stomach3"
+    Offset 0 0.0102 0
+    Angles 0 140 -90
+   }
+  }
+  ChimeraAIControlComponent "{520EA1D2DB109F34}" {
+   components {
+    AICharacterAimingComponent "{520EA1D2DB109F0C}" {
+     AimingPID 0.3 0 0
+     UsePID 1
+    }
+    AICharacterHeadAimingComponent "{520EA1D2DB109F04}" {
+    }
+    AICharacterMovementComponent "{520EA1D2DB109F01}" {
+     "Max Distance to Path" 10
+    }
+    AIPathfindingComponent "{56349A6F9C02E7A1}" {
+     NavmeshProject "Soldiers"
+     IgnoreFlags 0x40 0
+    }
+    PerceptionComponent "{54A2CBC75F06064B}" {
+     ForgetEnemyTime 60
+     ForgetDetectedTime 10
+     PositionInfo PointInfo "{520EA1D2DB109AB7}" {
+      PivotID "Head"
+      Offset -0.0332 0.0722 -0.094
+      Angles 10 180 0
+     }
+     SensorsList {
+      EyesSensor "{520EA1D2DB109AAD}" {
+       MaxRange 750
+       MinIlluminationFactor 0.04
+       RecognitionDetectDecay 0.2
+       RecognitionIdentifyDecay 0.05
+       AngularSizeFactor_a 0.055
+       AngularSizeFactor_b -0.35
+       AngularSizeFactor_c 0.075
+       AngularVelocityFactor_a 1300
+       AngularVelocityFactor_b 5
+      }
+      EarsSensor "{520EA1D2DB109AA9}" {
+       MaxRange 120
+       SoundIntensityMin_db 10
+      }
+     }
+     VehicleThreatMinSpeed 0.5
+     VehicleThreatCollisionTime 4
+    }
+    SCR_AICombatComponent "{55A2C9BE343B2EA1}" {
+    }
+   }
+   Agenttemplate "{B4C861A6DA2F5E05}AI/AIAgents/SCR_ChimeraAIAgentFull.et"
+   OverrideAIBehaviorData "{990D4960E5206005}AI/BehaviorTrees/Chimera/Soldier/Soldier.bt"
+   EnableAI 0
+   PhysicsLayerPreset "CharacterAI"
+  }
+  ClimbingDataComponent "{5304A49E934A0758}" {
+   CanClimbOver 0
+  }
+  ColliderHistoryComponent "{566C7EDBB7BCC719}" {
+  }
+  ControllersManagerComponent "{520EA1D2F659CE92}" {
+  }
+  EquipedWeaponStorageComponent "{520EA1D2DB118C70}" {
+   Priority 100
+   StoragePurpose 0x2 0x1
+  }
+  MeshObject "{520EA1D2F659C81F}" {
+   Object "{9F3AF591CD6DFE1A}Assets/Characters/Basebody/Basebody_Male_01.xob"
+   PixelSizeScale 10
+  }
+  RagdollCharacter "{69A4E3027505A42E}" {
+   Mass 80
+   Definition "{55BA23D026D8F0F8}Prefabs/Characters/character.ragdoll"
+  }
+  SCR_BaseHUDComponent "{520EA1D2DB118134}" {
+   InfoDisplays {
+    SCR_WeaponInfo "{520EA1D2DB11811A}" {
+     m_LayoutPath "{8170DE93810F928A}UI/layouts/HUD/WeaponInfo/WeaponInfo.layout"
+     m_sContentWidget "m_WeaponInfoPanel"
+     m_aHandlers {
+      SCR_InfoDisplaySlotHandler "{5D44B19866E29216}" {
+       m_bCanUpdate 1
+       m_sSlotName "Slot_WeaponInfo"
+      }
+     }
+     m_eShow 7
+     m_sInterfaceSettingName "m_bShowWeaponInfo"
+    }
+   }
+  }
+  SCR_CallsignCharacterComponent "{55BADB0EB09CC77E}" {
+  }
+  SCR_CharacterDamageManagerComponent "{55872AD7B4E959F2}" : "{73C708A20F8B22E6}Prefabs/Characters/Core/DamageManager_Character_Base.ct" {
+   "Fall damage min speed" 8.85
+   "Fall damage max speed" 11.2
+  }
+  SCR_CharacterRankComponent "{528E6D4286AA2D8F}" {
+  }
+  SCR_CharacterRegistrationComponent "{5216D6E4AC68563B}" {
+  }
+  SCR_CharacterStaminaComponent "{520EA1D2F659C824}" {
+   StaminaDrainRun -0.008
+   StaminaDrainSprint -0.016
+   EncumbranceMassMax 140
+   EncumbranceDrainMax -0.1
+   BreathNormalFrequency 0.45
+   BreathExhaustedFrequency 1.1
+  }
+  SCR_CharacterVicinityComponent "{529A70D96D401B33}" {
+   DiscoveryRadius 3
+  }
+  SCR_CompartmentAccessComponent "{52249C842F1EF1F4}" {
+   CompartmentLayerPreset "CharNoCollide"
+  }
+  SCR_EditableCharacterComponent "{520EA1D2F659C85C}" : "{C32EE6A3FE0F6333}Prefabs/Editor/Components/Characters_SCR_EditableEntityComponent.ct" {
+   m_UIInfo SCR_EditableEntityUIInfo "{5298E609432D192D}" {
+    m_aAutoLabels {
+     TRAIT_RADIO
+    }
+   }
+  }
+  SCR_ExtendedCharacterIdentityComponent "{5AEEA3C8B2AA118B}" {
+   m_eIdentityType CHARACTER
+   m_ExtendedIdentity SCR_ExtendedCharacterIdentity "{5AEEA3C8BF06C593}" {
+   }
+  }
+  SCR_GadgetManagerComponent "{520EA1D2DB118DF3}" {
+  }
+  SCR_MeleeComponent "{520EA1D2F659C85E}" {
+  }
+  SCR_PreviewEntityComponent "{55EE4A2A78856F12}" {
+   m_PreviewPrefab "{7B2420C8BC72373A}Prefabs/Characters/Core/Character_Base_Preview.et"
+  }
+  SCR_VoNComponent "{520EA1D2F659C856}" {
+   Filename "{B4C3941EC8B2AD20}Sounds/VON/von.acp"
+  }
+  TagComponent "{5864D980062191CA}" {
+   "Tag categories" 0xc1 0
+   IsDynamic 1
+  }
+  BaseFlattenGrassComponent "{520EA1D2F659CE26}" {
+   ParametersCollection {
+    FlattenGrassParametersObject "{520EA1D2F659CE2C}" {
+     SizeX 1.2
+     SizeZ 0.8
+     Shape "Ellipse"
+     Flatten 0
+    }
+    FlattenGrassParametersObject "{520EA1D2F659CE28}" {
+     SizeX 0.8
+     SizeZ 0.9
+     Shape "Ellipse"
+     Flatten 0
+    }
+    FlattenGrassParametersObject "{520EA1D2F659CE27}" {
+     SizeX 1
+     SizeZ 2
+     Shape "Ellipse"
+    }
+   }
+  }
+  SCR_CharacterPerceivableComponent "{566CCE2397E28600}" {
+   "Additional aim points" {
+    AimPoint "{54D0A72DBE3FF822}" {
+     AimPointPosition AttachPoint "{520EA1D2F659C809}" {
+      Bone "Spine5"
+      Offset 0 0.2 0
+     }
+     AimpointChecked 1
+     VsibilityChecked 1
+     Dimension 0.5
+    }
+    AimPoint "{54D0A72DBE3FF84A}" {
+     AimPointPosition AttachPoint "{520EA1D2F659C809}" {
+      Bone "Head"
+      Offset 0 0.12 0
+     }
+     AimpointChecked 1
+     VsibilityChecked 1
+     Dimension 0.25
+     AimPointType Weak
+    }
+    AimPoint "{5A1EF5F9AB26B70A}" {
+     AimPointPosition AttachPoint "{5A1EF5F9A71AA60E}" {
+      Bone "Hips"
+     }
+     AimpointChecked 1
+     VsibilityChecked 1
+     Dimension 0.4
+     AimPointType Incapacitate
+    }
+   }
+   IlluminationLvPerLight 4
+   UnitType Infantry
+   VisualFactorStance_Prone 0.2
+   VisualFactorStance_Crouch 0.4
+   SoundPowerMaxDb 42
+  }
+  CharacterGrenadeSlotComponent "{520EA1D2F659CE6E}" {
+   isThrowable 1
+   WeaponType None
+   AttachType InventoryStorageSlot "{416B67397BB4F7EE}" {
+    PivotID "LeftArmVolume"
+    Enabled 0
+   }
+   WeaponSlotType "grenade"
+   WeaponSlotIndex 3
+  }
+  CharacterGrenadeSlotComponent "{5A6CDA0CCF43068E}" {
+   isThrowable 1
+   WeaponType None
+   AttachType InventoryStorageSlot throwable {
+    PivotID "LeftArmVolume"
+    Enabled 0
+   }
+   WeaponSlotType "throwable"
+   WeaponSlotIndex 4
+  }
+  CharacterHandWeaponSlotComponent "{5C9CA35B6F6B604C}" {
+   AttachType InventoryStorageSlot a {
+    Enabled 0
+   }
+   WeaponSlotType "primary"
+   WeaponSlotIndex 3
+  }
+  CharacterWeaponSlotComponent "{520EA1D2F659CFAB}" {
+   WeaponType None
+   AttachType InventoryStorageSlot "{0C3DA650B52E120B}" {
+    PivotID "RightShoulderBlade"
+    Offset 0.05 -0.3 0.05
+    Angles 90 90 90
+    Enabled 0
+   }
+   WeaponSlotType "primary"
+   HolsteredIndex 1
+  }
+  CharacterWeaponSlotComponent "{520EA1D2F659CFB7}" {
+   WeaponType None
+   AttachType InventoryStorageSlot "{0C3DA650B52E127A}" {
+    PivotID "LeftShoulderBlade"
+    Offset 0.03 -0.3 -0.05
+    Angles 90 -90 90
+    Enabled 0
+   }
+   WeaponSlotType "primary"
+   WeaponSlotIndex 1
+  }
+  CharacterWeaponSlotComponent "{520EA1D2F659CFDC}" {
+   WeaponType None
+   AttachType InventoryStorageSlot "{9113A68B4D97E2E6}" {
+    PivotID "leftshoulderblade"
+    Offset 0.1 -0.2 -0.1
+    Angles 90 -90 90
+    Enabled 0
+   }
+   WeaponSlotType "secondary"
+   WeaponSlotIndex 2
+   HolsteredHidden 1
+  }
+  SCR_CharacterIdentityComponent "{5584CBC63E092DBC}" {
+   Identity Identity "{5584CBC6363C648B}" {
+    VisualIdentity VisualIdentity "{56E6D9456009D1C4}" {
+     Head "{24644218743CDFBD}Prefabs/Characters/Heads/Head_White_09.et"
+     Body "{0023F898C0FF18AA}Prefabs/Characters/Basebody/CharacterBasebody.et"
+     BodyMeshesConfig MeshConfig "{56E6D9455DF31562}" : "{C7798D607F176107}Configs/Identities/BaseBodyMeshConfig.conf" {
+     }
+    }
+    SoundIdentity SoundIdentity "{56E6D945D8F79290}" {
+     VoiceID 100
+    }
+   }
+  }
+  BaseLoadoutManagerComponent "{520EA1D2DB11821E}" {
+   Slots {
+    LoadoutSlotInfo Hat {
+     ActivatePhysicsOnDetaching 1
+     AreaType LoadoutHeadCoverArea "{5A68E3333F00B23A}" {
+     }
+    }
+    LoadoutSlotInfo Jacket {
+     AreaType LoadoutJacketArea "{5A68E333332C7F22}" {
+     }
+     MeshesToHide {
+      "Torso" "Arm_L" "Arm_R" "ArmUpper_L" "ArmUpper_R"
+     }
+    }
+    LoadoutSlotInfo ArmoredVest {
+     DisablePhysicsInteraction 0
+     InheritParentSkeleton 1
+     AreaType LoadoutArmoredVestSlotArea "{5D60D81D741B88ED}" {
+     }
+    }
+    LoadoutSlotInfo Pants {
+     AreaType LoadoutPantsArea "{5A68E33331D80EED}" {
+     }
+     MeshesToHide {
+      "Leg_L" "Leg_R" "Groin" "Calf_L" "Calf_R"
+     }
+    }
+    SCR_FeetLoadoutSlotInfo Boots {
+     AreaType LoadoutBootsArea "{5A68E333351BE638}" {
+     }
+    }
+    LoadoutSlotInfo Back {
+     PivotID "scene_root"
+     AreaType LoadoutBackpackArea "{5A68E3332875E6B7}" {
+     }
+    }
+    LoadoutSlotInfo Vest {
+     AreaType LoadoutVestArea "{5A68E3332ED8203F}" {
+     }
+    }
+    LoadoutSlotInfo HandWear {
+     AreaType LoadoutHandwearSlotArea "{5E38A40DE3C30495}" {
+     }
+    }
+   }
+  }
+  SCR_InventoryStorageManagerComponent "{520EA1D2DB118DE5}" {
+  }
+  ActionsManagerComponent "{520EA1D2F659CE02}" {
+   ActionContexts {
+    UserActionContext "{520EA1D2F659CE17}" {
+     ContextName "default"
+     Position PointInfo "{520EA1D2F659CE14}" {
+      PivotID "spine3"
+     }
+     Radius 0.4
+    }
+    UserActionContext "{5A26F8E7B44B5FB6}" {
+     ContextName "Head"
+     Position PointInfo "{5A26F8E7C6902D3E}" {
+      PivotID "Head"
+     }
+     Radius 0.35
+     LineOfSightCheck 1
+    }
+    UserActionContext "{5A26F8E7D24ECC4F}" {
+     ContextName "Chest"
+     Position PointInfo "{5A26F8E7EF55078D}" {
+      PivotID "Spine5"
+      Offset 0 0.2 0
+     }
+     Radius 0.35
+     LineOfSightCheck 1
+    }
+    UserActionContext "{5A26F8E3CB279E0C}" {
+     ContextName "LeftLeg"
+     Position PointInfo "{5A26F8E3D249D2D4}" {
+      PivotID "LeftKnee"
+     }
+     Radius 0.35
+     LineOfSightCheck 1
+    }
+    UserActionContext "{5A26F8E3C4CFD585}" {
+     ContextName "RightLeg"
+     Position PointInfo "{5A26F8E3EBC6A345}" {
+      PivotID "RightKnee"
+     }
+     Radius 0.35
+     LineOfSightCheck 1
+    }
+    UserActionContext "{5A26F8E368562032}" {
+     ContextName "LowerTorso"
+     Position PointInfo "{5A26F8E3EBC6A345}" {
+      PivotID "Spine4"
+     }
+     Radius 0.35
+     LineOfSightCheck 1
+    }
+    UserActionContext "{5A26F8E352327705}" {
+     ContextName "LeftArm"
+     Position PointInfo "{5A26F8E3EBC6A345}" {
+      PivotID "LeftForeArmTwist"
+     }
+     Radius 0.35
+     LineOfSightCheck 1
+    }
+    UserActionContext "{5A26F8E3537DEC6C}" {
+     ContextName "RightArm"
+     Position PointInfo "{5A26F8E3EBC6A345}" {
+      PivotID "RightForeArmTwist"
+     }
+     Radius 0.35
+     LineOfSightCheck 1
+    }
+   }
+   additionalActions {
+    SCR_BandageUserAction "{520EA1D2F659CE03}" {
+     ParentContextList {
+      "Head"
+     }
+     UIInfo SCR_ActionUIInfo "{520EA1D2F659CE00}" {
+      Name "#AR-BandageAction"
+      m_sIconName "medical"
+     }
+     m_eHitZoneGroup HEAD
+     m_eConsumableType BANDAGE
+    }
+    SCR_BandageUserAction "{5A26F8E67741AC1E}" {
+     ParentContextList {
+      "Chest"
+     }
+     UIInfo SCR_ActionUIInfo "{5A26F8E5870EFCC8}" {
+      Name "#AR-BandageAction"
+      m_sIconName "medical"
+     }
+     m_eHitZoneGroup UPPERTORSO
+     m_eConsumableType BANDAGE
+    }
+    SCR_BandageUserAction "{5A26F8E460F2D5F7}" {
+     ParentContextList {
+      "LeftLeg"
+     }
+     UIInfo SCR_ActionUIInfo "{5A26F8E5870EFCC8}" {
+      Name "#AR-BandageAction"
+      m_sIconName "medical"
+     }
+     m_eHitZoneGroup LEFTLEG
+     m_eConsumableType BANDAGE
+    }
+    SCR_BandageUserAction "{5A26F8E47D6EE240}" {
+     ParentContextList {
+      "RightLeg"
+     }
+     UIInfo SCR_ActionUIInfo "{5A26F8E5870EFCC8}" {
+      Name "#AR-BandageAction"
+      m_sIconName "medical"
+     }
+     m_eHitZoneGroup RIGHTLEG
+     m_eConsumableType BANDAGE
+    }
+    SCR_LootDeadBodyAction "{529A9D939CD27B4C}" {
+     ParentContextList {
+      "LowerTorso"
+     }
+     UIInfo UIInfo "{529A9D9399F23C21}" {
+      Name "#AR-UserAction_Loot"
+     }
+     CanAggregate 1
+     "Sort Priority" 999
+    }
+    SCR_BandageUserAction "{5A26F8E203EF1E0C}" {
+     ParentContextList {
+      "LeftArm"
+     }
+     UIInfo SCR_ActionUIInfo "{5A26F8E5870EFCC8}" {
+      Name "#AR-BandageAction"
+      m_sIconName "medical"
+     }
+     m_eHitZoneGroup LEFTARM
+     m_eConsumableType BANDAGE
+    }
+    SCR_BandageUserAction "{5A26F8E21E230D0D}" {
+     ParentContextList {
+      "RightArm"
+     }
+     UIInfo SCR_ActionUIInfo "{5A26F8E5870EFCC8}" {
+      Name "#AR-BandageAction"
+      m_sIconName "medical"
+     }
+     m_eHitZoneGroup RIGHTARM
+     m_eConsumableType BANDAGE
+    }
+    SCR_BandageUserAction "{5A26F8E218841208}" {
+     ParentContextList {
+      "LowerTorso"
+     }
+     UIInfo SCR_ActionUIInfo "{5A26F8E5870EFCC8}" {
+      Name "#AR-BandageAction"
+      m_sIconName "medical"
+     }
+     m_eHitZoneGroup LOWERTORSO
+     m_eConsumableType BANDAGE
+    }
+    SCR_MorphineUserAction "{5A5CCAE2AF3D6445}" {
+     ParentContextList {
+      "LeftArm" "RightArm"
+     }
+     UIInfo SCR_ActionUIInfo "{5A5CCAE2BF554957}" {
+      Name "#AR-MorphineInjectionAction"
+      m_sIconName "medical"
+     }
+     m_eConsumableType MORPHINE
+    }
+    SCR_SalineBagUserAction "{5A5CCAE248697020}" {
+     ParentContextList {
+      "LeftArm" "RightArm"
+     }
+     UIInfo SCR_ActionUIInfo "{5A5CCAE25BF08D86}" {
+      Name "#AR-SalineBagAction"
+      m_sIconName "medical"
+     }
+     m_eConsumableType SALINE
+    }
+    SCR_TourniquetUserAction "{5C68A05F8836889D}" {
+     ParentContextList {
+      "RightLeg"
+     }
+     UIInfo SCR_ActionUIInfo "{5C68A05F9AB47F24}" {
+      Name "#AR-TourniquetAction"
+      m_sIconName "medical"
+     }
+     m_eHitZoneGroup RIGHTLEG
+     m_eConsumableType TOURNIQUET
+    }
+    SCR_TourniquetUserAction "{5C68FB4586880C5E}" {
+     ParentContextList {
+      "LeftLeg"
+     }
+     UIInfo SCR_ActionUIInfo "{5C68FB4597F6E228}" {
+      Name "#AR-TourniquetAction"
+      m_sIconName "medical"
+     }
+     m_eHitZoneGroup LEFTLEG
+     m_eConsumableType TOURNIQUET
+    }
+    SCR_TourniquetUserAction "{5C68FB458180EF70}" {
+     ParentContextList {
+      "RightArm"
+     }
+     UIInfo SCR_ActionUIInfo "{5C68FB45A6769C40}" {
+      Name "#AR-TourniquetAction"
+      m_sIconName "medical"
+     }
+     m_eHitZoneGroup RIGHTARM
+     m_eConsumableType TOURNIQUET
+    }
+    SCR_TourniquetUserAction "{5C68FB459CB30804}" {
+     ParentContextList {
+      "LeftArm"
+     }
+     UIInfo SCR_ActionUIInfo "{5C68FB45BC7B6A22}" {
+      Name "#AR-TourniquetAction"
+      m_sIconName "medical"
+     }
+     m_eHitZoneGroup LEFTARM
+     m_eConsumableType TOURNIQUET
+    }
+    SCR_InspectCasualtyUserAction "{5D8CD8E6AA772324}" {
+     ParentContextList {
+      "LowerTorso"
+     }
+     UIInfo UIInfo "{5D8CD8E6B5E1FE92}" {
+      Name "#AR-UserAction_InspectCasualty"
+     }
+     VisibilityRange 2
+     Duration 1.25
+     CanAggregate 1
+     "Sort Priority" 10
+    }
+    SCR_HealSupportStationAction "{5E14966CF282A3BA}" {
+     ParentContextList {
+      "Head"
+     }
+     UIInfo SCR_ActionUIInfo "{5E14966C0D73CD5C}" {
+      Name "#AR-SupportStation_Heal_ActionName"
+      m_sIconName "medical"
+     }
+     Duration -3
+     PerformPerFrame 1
+     m_iGadgetAnimationCommand 2
+     m_DamageIntensityHolder SCR_DamageIntensityHolder "{5E20C753DC70B41D}" : "{C9F04678B440BC1E}Configs/HitZones/CharacterDamageIntensityInfo.conf" {
+     }
+     m_eHitZoneGroup HEAD
+    }
+    SCR_HealSupportStationAction "{5E14966CF597F6B3}" {
+     ParentContextList {
+      "Chest"
+     }
+     UIInfo SCR_ActionUIInfo "{5E14966C2BD9BCF7}" {
+      Name "#AR-SupportStation_Heal_ActionName"
+      m_sIconName "medical"
+     }
+     Duration -3
+     PerformPerFrame 1
+     "Sort Priority" 100
+     m_iGadgetAnimationCommand 2
+     m_DamageIntensityHolder SCR_DamageIntensityHolder "{5E20C753BFBC8180}" : "{C9F04678B440BC1E}Configs/HitZones/CharacterDamageIntensityInfo.conf" {
+     }
+     m_eHitZoneGroup UPPERTORSO
+    }
+    SCR_HealSupportStationAction "{5E14966C08522B0C}" {
+     ParentContextList {
+      "LeftLeg"
+     }
+     UIInfo SCR_ActionUIInfo "{5E14966FBECEC4CE}" {
+      Name "#AR-SupportStation_Heal_ActionName"
+      m_sIconName "medical"
+     }
+     Duration -3
+     PerformPerFrame 1
+     m_iGadgetAnimationCommand 2
+     m_DamageIntensityHolder SCR_DamageIntensityHolder "{5E20C753B36748F4}" : "{C9F04678B440BC1E}Configs/HitZones/CharacterDamageIntensityInfo.conf" {
+     }
+     m_eHitZoneGroup LEFTLEG
+    }
+    SCR_HealSupportStationAction "{5E14966FAD3FC9A6}" {
+     ParentContextList {
+      "RightLeg"
+     }
+     UIInfo SCR_ActionUIInfo "{5E14966F3A5303BB}" {
+      Name "#AR-SupportStation_Heal_ActionName"
+      m_sIconName "medical"
+     }
+     Duration -3
+     PerformPerFrame 1
+     m_iGadgetAnimationCommand 2
+     m_DamageIntensityHolder SCR_DamageIntensityHolder "{5E20C753B6A34DD3}" : "{C9F04678B440BC1E}Configs/HitZones/CharacterDamageIntensityInfo.conf" {
+     }
+     m_eHitZoneGroup RIGHTLEG
+    }
+    SCR_HealSupportStationAction "{5E14966FAFF46C89}" {
+     ParentContextList {
+      "LeftArm"
+     }
+     UIInfo SCR_ActionUIInfo "{5E14966F315076CC}" {
+      Name "#AR-SupportStation_Heal_ActionName"
+      m_sIconName "medical"
+     }
+     Duration -3
+     PerformPerFrame 1
+     m_iGadgetAnimationCommand 2
+     m_DamageIntensityHolder SCR_DamageIntensityHolder "{5E20C753CA671F34}" : "{C9F04678B440BC1E}Configs/HitZones/CharacterDamageIntensityInfo.conf" {
+     }
+     m_eHitZoneGroup LEFTARM
+    }
+    SCR_HealSupportStationAction "{5E14966FA1ED9E23}" {
+     ParentContextList {
+      "RightArm"
+     }
+     UIInfo SCR_ActionUIInfo "{5E14966F3441FED6}" {
+      Name "#AR-SupportStation_Heal_ActionName"
+      m_sIconName "medical"
+     }
+     Duration -3
+     PerformPerFrame 1
+     m_iGadgetAnimationCommand 2
+     m_DamageIntensityHolder SCR_DamageIntensityHolder "{5E20C753CD1E45F3}" : "{C9F04678B440BC1E}Configs/HitZones/CharacterDamageIntensityInfo.conf" {
+     }
+     m_eHitZoneGroup RIGHTARM
+    }
+    SCR_HealSupportStationAction "{5E14966FA41B012C}" {
+     ParentContextList {
+      "LowerTorso"
+     }
+     UIInfo SCR_ActionUIInfo "{5E14966F4F500868}" {
+      Name "#AR-SupportStation_Heal_ActionName"
+      m_sIconName "medical"
+     }
+     Duration -3
+     PerformPerFrame 1
+     m_iGadgetAnimationCommand 2
+     m_DamageIntensityHolder SCR_DamageIntensityHolder "{5E20C753CF985B88}" : "{C9F04678B440BC1E}Configs/HitZones/CharacterDamageIntensityInfo.conf" {
+     }
+     m_eHitZoneGroup LOWERTORSO
+    }
+    SCR_ResupplyOtherSupportStationAction "{5E24ACE2ED47A29E}" {
+     ParentContextList {
+      "LowerTorso"
+     }
+     UIInfo UIInfo "{5E24ACE2E25F92E5}" {
+      Name "#AR-SupportStation_Resupply_HeldWeaponAmmo_Give_ActionName"
+     }
+     Duration -1.55
+     PerformPerFrame 1
+     "Sort Priority" -10
+     m_iGadgetAnimationCommand 1
+     m_ResupplyData SCR_ResupplyHeldWeaponSupportStationData "{5E24AE21B0C56058}" {
+      m_aMuzzleTypes {
+       MT_BaseMuzzle MT_RPGMuzzle
+      }
+      m_bCheckFaction 1
+     }
+     m_iMaxResupplyCount 10
+     m_eNotificationOnUse SUPPORTSTATION_RESUPPLIED_BY_OTHER_AMMO
+    }
+    SCR_ResupplyOtherSupportStationAction "{5E24ACE21F4EA7CF}" {
+     ParentContextList {
+      "LowerTorso"
+     }
+     UIInfo UIInfo "{5E24ACE2E25F92E5}" {
+      Name "#AR-SupportStation_Resupply_HeldWeaponGrenadeLauncher_Give_ActionName"
+     }
+     Duration -1.55
+     PerformPerFrame 1
+     "Sort Priority" -8
+     m_iGadgetAnimationCommand 1
+     m_ResupplyData SCR_ResupplyHeldWeaponSupportStationData "{5E24AE21CFE80E7F}" {
+      m_aMuzzleTypes {
+       MT_UGLMuzzle
+      }
+      m_bCheckFaction 1
+     }
+     m_iMaxResupplyCount 15
+     m_eNotificationOnUse SUPPORTSTATION_RESUPPLIED_BY_OTHER_UGL
+    }
+    SCR_ResupplyOtherSupportStationAction "{5E24ACE21075F863}" {
+     ParentContextList {
+      "LowerTorso"
+     }
+     UIInfo UIInfo "{5E24ACE2E25F92E5}" {
+      Name "#AR-SupportStation_Resupply_Grenade_Give_ActionName"
+     }
+     Duration -1.55
+     PerformPerFrame 1
+     "Sort Priority" -6
+     m_iGadgetAnimationCommand 1
+     m_ResupplyData SCR_ResupplyCatalogItemSupportStationData "{5E24AE21D6FAEB38}" {
+      m_eResupplyType GRENADE
+     }
+     m_iMaxResupplyCount 5
+     m_eNotificationOnUse SUPPORTSTATION_RESUPPLIED_BY_OTHER_GRENADE
+    }
+    SCR_ResupplyOtherSupportStationAction "{5E24ACE211BE0BC8}" {
+     ParentContextList {
+      "LowerTorso"
+     }
+     UIInfo UIInfo "{5E24ACE2E25F92E5}" {
+      Name "#AR-SupportStation_Resupply_Bandage_Give_ActionName"
+     }
+     Duration -1.55
+     PerformPerFrame 1
+     "Sort Priority" 110
+     m_iGadgetAnimationCommand 1
+     m_ResupplyData SCR_ResupplyCatalogItemSupportStationData "{5E24AE21E4948DCB}" {
+      m_eResupplyType BANDAGE
+     }
+     m_eSupportStationType RESUPPLY_MEDICAL
+     m_iMaxResupplyCount 4
+     m_eNotificationOnUse SUPPORTSTATION_RESUPPLIED_BY_OTHER_BANDAGE
+    }
+    SCR_ResupplyOtherSupportStationAction "{5E24ACE213258F65}" {
+     ParentContextList {
+      "LowerTorso"
+     }
+     UIInfo UIInfo "{5E24ACE2E25F92E5}" {
+      Name "#AR-SupportStation_Resupply_Morphine_Give_ActionName"
+     }
+     Duration -1.55
+     PerformPerFrame 1
+     "Sort Priority" 111
+     m_iGadgetAnimationCommand 1
+     m_ResupplyData SCR_ResupplyCatalogItemSupportStationData "{5E24AE21F31A8289}" {
+      m_eResupplyType MORPHINE
+     }
+     m_eSupportStationType RESUPPLY_MEDICAL
+     m_iMaxResupplyCount 2
+     m_eNotificationOnUse SUPPORTSTATION_RESUPPLIED_BY_OTHER_MORPHINE
+     m_bPlayerOnly 1
+    }
+    SCR_LoadCasualtySupportStationUserAction "{5E4AB1E0975F4DCD}" {
+     ParentContextList {
+      "LowerTorso"
+     }
+     UIInfo UIInfo "{5E4AB1E0AF696747}" {
+      Name "#AR-UserAction_LoadCasualtyInAmbulance"
+     }
+     Duration 2
+     "Sort Priority" 100
+     m_eShownInVehicleState NOT_IN_VEHICLE
+     m_bSameVehicleOnly 0
+     m_sInvalidRangeActionReason "#AR-UserAction_LoadCasualty_NoneInRange"
+     m_bShowSupplyCostOnAction 0
+     m_bDoesGadgetAnimationLoop 0
+    }
+   }
+   AllowCrossHierarchy 1
+  }
+  SCR_CharacterAnimationComponent "{520EA1D2F659C994}" {
+   components {
+    SCR_CharacterBuoyancyComponent "{5EDCE7B429F7D056}" {
+    }
+    SCR_CharacterCommandHandlerComponent "{520EA1D2F659C99A}" {
+     "Static Layer" 0x2 0
+     "Vehicles Layers" 0x3000000 0
+     "Ladders Layers" 0x10000 0
+     LadderDetectMaxDist 1.7
+     "Body Offset Reference Point" PointInfo "{520EA1D2F659C86E}" {
+      PivotID "RightShoulder"
+      Offset 0 -0.144 -0.04
+     }
+     ObstructionLayers 0x20 0
+     MoveSettings ScriptCharacterCommandMoveSettings "{520EA1D2F659C99B}" {
+      MovementFilterMaxChange 8
+      SlopeSlowdownCurve {
+       0 1 0.258 0.908 0.578 0.71 0.823 0.393 1 0.128
+      }
+      SlopeSpeedupCurve {
+       0.006 0 1 0.595
+      }
+      SlopeStaminaPenaltyCurve {
+       0.003 0 0.601 0.197 1 0.502
+      }
+      SlopeStaminaBonusCurve {
+       0.003 0.003 1 0.398
+      }
+      MaxSprintAngle 0.8
+      OnTurnSpeedReducFactor 0.2
+      OnTurnNoReducAngle 1.57
+      BankingAngleCurve {
+       0 0 0.075 0 1 1
+      }
+      AdjustedStanceChangeTime 0.025
+      AdjustedStanceChangeMaxSpeed 4
+      WeaponDeploymentAdjustedStanceChangeTime 0.373
+      AdjustedStanceTraceLength 1
+      AdjustedStanceUpperThreshold 1.4
+      AdjustedStanceLowerThreshold 0.7
+      DetectLadders 0
+      MaxEnterLadderAngle 55
+      MaxLadderTangentAngle 110
+      m_fSpeed_Erect_Slow_Strafe 1
+      m_fSpeed_Erect_Normal_Strafe 2.5
+      m_fSpeed_Erect_Fast_Strafe 3.6
+      m_fSpeed_Crouch_Slow_Strafe 0.8
+      m_fSpeed_Crouch_Normal_Strafe 1.8
+      m_fSpeed_Crouch_Fast_Forward 4
+      m_fSpeed_Crouch_Fast_Strafe 2.6
+      m_fSpeed_Prone_Normal_Forward 0.9
+      m_fSpeed_Prone_Normal_Strafe 0.9
+      m_fSpeed_Prone_Fast_Forward 1.1
+      m_fSpeed_Prone_Fast_Strafe 1
+      SlopeLocomotion 1
+      InnertiaCurve {
+       0 1 0.25 1 0.497 0.691 0.754 0.658 1 0.497
+      }
+      HeadingAdjustmentSpeedReduction {
+       0 0.597 0.353 0.552 0.507 0.503 0.804 0 1 0
+      }
+      OverrideIdleTurnsLimitsInProne 1
+      ProneInitiateTurnMinimalAngleThreshold 40
+      ProneInitiateTurnNonIdleAngleThreshold 45
+      ProneMaxAllowedTurnsAngleOffset 45
+      ClimbingAnimationsThresholds {
+       90 140 170 250
+      }
+     }
+    }
+   }
+   AnimGraph "{DFFC0A34A77ADCB4}anims/workspaces/player/player_main.agr"
+   AnimInstance "{32965FEFBB738E5A}anims/workspaces/player/player_main.asi"
+   StartNode "MasterControl"
+   "Collision bone" "collision"
+   DefaultShapeLayer 0x80000 0
+   FreshwaterLayer 0x400000 0
+   LayerPreset "Character"
+   UnarmedIkPose "{A1A073C1B48F9AEC}anims/anm/player/death/unarmed/p_hands_death.anm"
+   ColliderStand PhysAgentCollisionShapeItem "{5570AA65EEDB5E11}" {
+    Shape Capsule
+    Size 0.75 1.8 0
+    Offset 0.05 0 0.05
+    StepHeight 0.55
+   }
+   ColliderCrouch PhysAgentCollisionShapeItem "{5570AA654A3EFCC7}" {
+    Shape Capsule
+    Size 0.75 1.4 0
+    Offset 0.175 0 0.175
+    DynamicOffset 0 0 0.25
+    StepHeight 0.4
+   }
+   ColliderProne PhysAgentCollisionShapeItem "{5570AA6572F30FD1}" {
+    Size 0.6 0.4 1.8
+    StepHeight 0.25
+   }
+   ColliderJump PhysAgentCollisionShapeItem "{5584FB07EE429335}" {
+    Shape Capsule
+    Size 0.9 1.8 0
+    Offset 0.05 0 0.15
+    DynamicOffset 0 0 0.35
+    StepHeight 0.65
+   }
+   ColliderSwim PhysAgentCollisionShapeItem "{5570AA64C9BCF4F0}" {
+    Shape Box
+    Size 0.75 1.7 0.75
+    Offset 0 0.1 0
+    StepHeight 1
+   }
+   ColliderLadder PhysAgentCollisionShapeItem "{5570AA64E5170D06}" {
+    Shape Capsule
+    Size 0.4 1.8 0.4
+    StepHeight 1
+   }
+   ColliderVehicle PhysAgentCollisionShapeItem "{5570AA64926A7260}" {
+    Size 0.4 0.85 0.4
+    StepHeight 0.25
+   }
+   ColliderWeaponDeploymentStand PhysAgentCollisionShapeItem "{5D070C07B67EA8D7}" {
+    Shape Capsule
+    Size 0.75 1.8 0
+    Offset 0.05 0 0.05
+    StepHeight 0.55
+   }
+   ColliderWeaponDeploymentCrouch PhysAgentCollisionShapeItem "{5D070C07B5FB7AFA}" {
+    Shape Capsule
+    Size 0.75 1.4 0
+    Offset 0.05 0 0.05
+    StepHeight 0.4
+   }
+   ColliderWeaponDeploymentProne PhysAgentCollisionShapeItem "{5D070C07BB3E75CF}" {
+    Shape Box
+    Size 0.6 0.4 1.8
+    StepHeight 0.25
+   }
+   RagdollLayer 0x400 0
+   Definition "{55BA23D026D8F0F8}Prefabs/Characters/character.ragdoll"
+   RagdollHipsMaxSpeed 15
+   SpecialHandlingLayer 0x20000000 0
+   LinkingObjects LinkingObjectArray "{649C9A0C1A1B1AFF}" {
+    LinkingObjects {
+     LinkingObject "{649C9A0C19A63D73}" {
+      Prefab "{5A7E3ECE4599214B}Prefabs/Vehicles/Wheeled/M923A1/VehParts/M923A1_cargo.et"
+      LinkingColliderConfig {
+       LinkingColliderConfig "{649C9A0C2A03B5E5}" {
+        Collider "UBX_VC_cargo05"
+        LinkingConfig "{20D6C9A48069F770}Configs/CharacterLinking/TruckCargo.conf"
+       }
+       LinkingColliderConfig "{64B6E7AD71C7D27A}" {
+        Collider "UBX_VC_cargo01"
+        LinkingConfig "{20D6C9A48069F770}Configs/CharacterLinking/TruckCargo.conf"
+       }
+      }
+     }
+     LinkingObject "{64A6ACAE924D6DEA}" {
+      Prefab "{58B3FB7F102A8B1B}Prefabs/Vehicles/Wheeled/Ural4320/VehParts/Ural4320_cargo.et"
+      LinkingColliderConfig {
+       LinkingColliderConfig "{64A6ACAEA3F6A1F5}" {
+        Collider "UBX_VC_uralcargo00"
+        LinkingConfig "{20D6C9A48069F770}Configs/CharacterLinking/TruckCargo.conf"
+       }
+       LinkingColliderConfig "{64B6E7AE8BBB825E}" {
+        Collider "UBX_VC_uralcargo01"
+        LinkingConfig "{20D6C9A48069F770}Configs/CharacterLinking/TruckCargo.conf"
+       }
+      }
+     }
+     LinkingObject "{64B895E033E644F5}" {
+      Prefab "{5674FAEB9AB7BDD0}Prefabs/Vehicles/Wheeled/M998/M998_uncovered.et"
+      LinkingColliderConfig {
+       LinkingColliderConfig "{64B895E04511E5BA}" {
+        Collider "UBX_VEH_Base_vehicle_11"
+        LinkingConfig "{20D6C9A48069F770}Configs/CharacterLinking/TruckCargo.conf"
+       }
+       LinkingColliderConfig "{64B895E051CEFC85}" {
+        Collider "UBX_VEH_Base_vehicle_012"
+        LinkingConfig "{20D6C9A48069F770}Configs/CharacterLinking/TruckCargo.conf"
+       }
+       LinkingColliderConfig "{64B895E05D555910}" {
+        Collider "UBX_VEH_Base_vehicle_013"
+        LinkingConfig "{20D6C9A48069F770}Configs/CharacterLinking/TruckCargo.conf"
+       }
+       LinkingColliderConfig "{64B895E065BCE21F}" {
+        Collider "UCX_VEH_Base_vehicle_012"
+        LinkingConfig "{20D6C9A48069F770}Configs/CharacterLinking/TruckCargo.conf"
+       }
+      }
+     }
+     LinkingObject "{7C130A0000000001}" {
+      Prefab "{9BF2099EE33D7D15}Prefabs/Vehicles/FixedWing/R3D_C130/R3D_C130.et"
+      LinkingColliderConfig {
+       LinkingColliderConfig "{7C130A0000000002}" {
+        Collider "UBX_Vehicle_Hull_Floor"
+        LinkingConfig "{35F4DECE4A4057CC}Configs/CharacterLinking/R3D_AircraftCargo.conf"
+       }
+       LinkingColliderConfig "{7C130A0000000003}" {
+        Collider "UCX_Ramp_Main"
+        LinkingConfig "{35F4DECE4A4057CC}Configs/CharacterLinking/R3D_AircraftCargo.conf"
+       }
+       LinkingColliderConfig "{7C130A0000000004}" {
+        Collider "UCX_Ramp_Rear"
+        LinkingConfig "{35F4DECE4A4057CC}Configs/CharacterLinking/R3D_AircraftCargo.conf"
+       }
+       LinkingColliderConfig "{7C130A0000000005}" {
+        Collider "UCX_RampPart"
+        LinkingConfig "{35F4DECE4A4057CC}Configs/CharacterLinking/R3D_AircraftCargo.conf"
+       }
+       LinkingColliderConfig "{7C130A0000000006}" {
+        Collider "UCX_IT_Ramp"
+        LinkingConfig "{35F4DECE4A4057CC}Configs/CharacterLinking/R3D_AircraftCargo.conf"
+       }
+      }
+     }
+    }
+   }
+   LinkingDefault LinkingConfig "{649C9A0C1004D08E}" {
+    MaxVelocityErect 30
+    MaxVelocityCrouch 30
+    MaxVelocityProne 30
+    UnlinkingActionMaxVelocity UnlinkingAction "{64C8F8A7A652F6A1}" {
+    }
+    MaxAccelerationHorizontalErect 3
+    MaxAccelerationHorizontalCrouch 4
+    MaxAccelerationHorizontalProne 5
+    UnlinkingActionMaxAccelerationHorizontal UnlinkingAction "{64C8F8A7AB5B25EF}" {
+     UpSpeedWhenUnlinking 1
+    }
+    MaxAccelerationUpErect 5
+    MaxAccelerationUpCrouch 6
+    MaxAccelerationUpProne 7
+    UnlinkingActionMaxAccelerationUp UnlinkingAction "{64C8F8A7AA40F045}" {
+     UpSpeedWhenUnlinking 1
+    }
+    MaxAccelerationDownErect 3
+    MaxAccelerationDownCrouch 4
+    MaxAccelerationDownProne 5
+    UnlinkingActionMaxAccelerationDown UnlinkingAction "{64C8F8A7A9459BD5}" {
+     UpSpeedWhenUnlinking 1
+    }
+    MaxParentAngleErect 35
+    MaxParentAngleCrouch 35
+    MaxParentAngleProne 35
+    UnlinkingActionMaxParentAngle UnlinkingAction "{64C8F8A7A89A3B43}" {
+    }
+    WeaponDeploymentConfig "{4C48EB8ABC74B08D}Configs/CharacterLinking/WeaponDeploymentDefault.conf"
+    IgnoreUpvector 1
+   }
+   "Forbidden linking" {
+    "{37578B1666981FCE}Prefabs/Characters/Core/Character_Base.et"
+   }
+   AnimVariablesFloat {
+    AnimationVariable "{6626809B896F8902}" {
+     VariableName "VO"
+     SignalName "VoiceAmplitude"
+    }
+    AnimationVariable "{6626809B885A54DC}" {
+     VariableName "VO_VON"
+     SignalName "VONAmplitude"
+    }
+   }
+  }
+  SCR_CharacterCameraHandlerComponent "{520EA1D2F659C98D}" {
+   "Camera entity prefab" "{2DF95AB3CCDF4FA5}Prefabs/Characters/Core/DefaultPlayerCamera.et"
+   "CameraSet name" "CharacterCameraSet"
+  }
+  RplComponent "{5238B6A9F3442EE7}" {
+   "Rpl State Override" Runtime
+   "Parent Node From Parent Entity" 0
+  }
+  Hierarchy "{520EA1D2F659C818}" {
+  }
+ }
+ coords 1205.956 51 1339.381
+ m_cFoliageHeightSlowCurve {
+  0 1 0.04 1 0.18 0.7 0.4 0.5 0.8 0.45 1 0.599
+ }
+}
