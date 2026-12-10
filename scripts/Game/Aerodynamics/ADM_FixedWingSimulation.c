@@ -38,6 +38,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected ADM_AirplaneControllerComponent m_AirplaneController = null;
 	protected SignalsManagerComponent m_SignalsManager;
 	protected RplComponent m_RplComponent;
+	protected VehicleWheeledSimulation m_WheelSim;
 	private SCR_VehicleDamageManagerComponent m_DamageManager = null;
 	protected int m_iRPMSignal = -1;
 	protected int m_iThrustLeverSignal = -1;	// throttle input -1..1 (reverse below 0) as 0..1
@@ -402,6 +403,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				float signal = (1 - m_fGearStates[i]) * gear.m_fRotationAngle;
 				m_SignalsManager.SetSignalValue(gear.m_iSignalIndex, signal);
 			}
+
+			UpdateGearWheels(owner, gear, m_fGearStates[i]);
 			
 			if (m_bGearDeployed[i] && m_fGearStates[i] < 1 && !(gear.m_fRotationRate <= 0 || gear.m_fRotationAngle == 0))
 			{
@@ -431,6 +434,53 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		}		
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	//! A retracting gear stops carrying the vehicle: its wheels' radius shrinks with the gear state (1 down, 0 up), so
+	//! raising the gear on the ground lets the vehicle settle onto its belly. Fully down, the wheels get their radius back.
+	protected void UpdateGearWheels(IEntity owner, ADM_LandingGear gear, float state)
+	{
+		if (gear.m_fWheelPickRadius <= 0)
+			return;
+
+		if (!m_WheelSim)
+			m_WheelSim = VehicleWheeledSimulation.Cast(owner.FindComponent(VehicleWheeledSimulation));
+		if (!m_WheelSim)
+			return;
+
+		if (!gear.m_aWheelIdx)
+		{
+			if (m_WheelSim.WheelCount() == 0)
+				return;	// the wheel simulation is not set up yet: match the wheels on a later tick
+			gear.m_aWheelIdx = {};
+			gear.m_aWheelRadius = {};
+			vector gearPos = gear.m_vPosition.GetModelTransformAxis(3);
+			for (int w = 0; w < m_WheelSim.WheelCount(); w++)
+			{
+				// WheelGetPosition is not in model space (offset towards the centre of mass, ~3 m lower on the C-130):
+				// match horizontally, where gear legs are apart
+				vector wp = m_WheelSim.WheelGetPosition(w);
+				if (Math.Sqrt((wp[0] - gearPos[0]) * (wp[0] - gearPos[0]) + (wp[2] - gearPos[2]) * (wp[2] - gearPos[2])) > gear.m_fWheelPickRadius)
+					continue;
+				gear.m_aWheelIdx.Insert(w);
+				gear.m_aWheelRadius.Insert(m_WheelSim.WheelGetRadius(w));
+			}
+		}
+
+		if (state >= 0.999)
+		{
+			if (!gear.m_bWheelsShrunk)
+				return;
+			gear.m_bWheelsShrunk = false;
+			foreach (int k, int idx : gear.m_aWheelIdx)
+				m_WheelSim.WheelSetRadiusState(idx, gear.m_aWheelRadius[k]);
+			return;
+		}
+
+		gear.m_bWheelsShrunk = true;
+		foreach (int k2, int idx2 : gear.m_aWheelIdx)
+			m_WheelSim.WheelSetRadiusState(idx2, Math.Max(gear.m_aWheelRadius[k2] * state, 0.01));
+	}
+
 	//------------------------------------------------------------------------------------------------
 	void CalculatePanels()
 	{
