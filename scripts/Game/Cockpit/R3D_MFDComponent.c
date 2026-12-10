@@ -106,6 +106,8 @@ class R3D_MFDScreen
 	RTTextureWidget m_wRT;
 	IEntity m_Screen;
 	ref array<TextWidget> m_aTextWidgets = {};	// of the current page, in line order
+	ref array<ref R3D_FlightText> m_aParsed = {};	// the current page's line texts, parsed once at BindPage
+	float m_fNextText;	// time of this screen's next text update (screens take turns, see EOnFrame)
 	ref array<TextWidget> m_aAllText = {};		// every text widget of the layout (cleared on page change)
 }
 
@@ -117,24 +119,30 @@ class R3D_MFDComponentClass : ScriptComponentClass
 //! Draws a UI layout onto each MFD screen part of the aircraft (screen material BCRMap "$rendertarget") and keeps its
 //! text current from the aircraft's flight data, engines and signals. Visual only: nothing runs on a dedicated server.
 //! Screens draw while the aircraft has electrical power (signal AircraftIsPowerOn) and the camera is within
-//! m_fDrawDistance (RTTextureWidget.SetRenderTarget / RemoveRenderTarget); with power off they show black.
+//! m_fDrawDistance of the screens (RTTextureWidget.SetRenderTarget / RemoveRenderTarget); with power off they show black.
+//! Each screen's text updates m_fUpdateRate times a second, the screens staggered so that no one frame refills them all.
 class R3D_MFDComponent : ScriptComponent
 {
 	[Attribute("", UIWidgets.Object, "Screens")]
 	protected ref array<ref R3D_MFDScreen> m_aScreens;
 
-	[Attribute("8", UIWidgets.Slider, "Text updates per second", "1 30 1")]
+	[Attribute("8", UIWidgets.Slider, "Text updates per second, per screen", "1 30 1")]
 	protected float m_fUpdateRate;
 
-	[Attribute("25", UIWidgets.Slider, "Screens draw only while the camera is this close to the aircraft (m)", "1 200 1")]
+	[Attribute("4", UIWidgets.Slider, "Screens draw only while the camera is this close to the middle of the screens (m): in or at the cockpit", "1 200 0.5")]
 	protected float m_fDrawDistance;
+
+	[Attribute("30", UIWidgets.Slider, "Gauge (needle, tape, horizon) updates per second; each move redraws the screen", "10 120 1")]
+	protected float m_fGaugeRate;
 
 	[Attribute("0", UIWidgets.CheckBox, "Draw without electrical power (for testing)")]
 	protected bool m_bIgnorePower;
 
 	protected ref R3D_AircraftFlightData m_Data;
-	protected float m_fNextUpdate;
+	protected float m_fNextGauges;
 	protected float m_fTime;
+	protected vector m_vScreensCentre;	// model space, middle of the bound screens (the draw distance is measured from it)
+	protected bool m_bHasCentre;
 	protected bool m_bBound;
 	protected bool m_bDrawing;
 	protected bool m_bAttached;	// render targets attached for the current m_bDrawing
@@ -203,7 +211,7 @@ class R3D_MFDComponent : ScriptComponent
 			return;
 		s.m_iPage = page;
 		BindPage(s);
-		m_fNextUpdate = 0;
+		s.m_fNextText = 0;
 	}
 
 	//! Shows the next page of screen `screen`, wrapping round
@@ -219,7 +227,10 @@ class R3D_MFDComponent : ScriptComponent
 	{
 		vector cam[4];
 		GetOwner().GetWorld().GetCurrentCamera(cam);
-		string s = string.Format("bound %1, drawing %2, power %3, camera %4 m away, screens:", m_bBound, m_bDrawing, m_Data && m_Data.HasPower(), vector.Distance(cam[3], GetOwner().GetOrigin()));
+		vector centre = GetOwner().GetOrigin();
+		if (m_bHasCentre)
+			centre = GetOwner().CoordToParent(m_vScreensCentre);
+		string s = string.Format("bound %1, drawing %2, power %3, camera %4 m from the screens, screens:", m_bBound, m_bDrawing, m_Data && m_Data.HasPower(), vector.Distance(cam[3], centre));
 		foreach (R3D_MFDScreen sc : m_aScreens)
 			s += string.Format(" %1[entity %2 layout %3 rt %4 texts %5 page %6]", sc.m_sSlot, sc.m_Screen != null, sc.m_wRoot != null, sc.m_wRT != null, sc.m_aAllText.Count(), sc.m_iPage);
 		return s;
@@ -277,6 +288,22 @@ class R3D_MFDComponent : ScriptComponent
 			m_bAttached = false;	// attach the new screen's render target below
 		}
 		m_bBound = all;
+
+		vector sum;
+		int n;
+		foreach (R3D_MFDScreen sc : m_aScreens)
+		{
+			if (!sc.m_Screen)
+				continue;
+			// the middle of the screen mesh: a screen part's origin may be the aircraft's, not the panel's
+			vector mins, maxs;
+			sc.m_Screen.GetWorldBounds(mins, maxs);
+			sum += owner.CoordToLocal((mins + maxs) * 0.5);
+			n++;
+		}
+		m_bHasCentre = n > 0;
+		if (m_bHasCentre)
+			m_vScreensCentre = sum / n;
 	}
 
 	protected void CollectText(Widget w, array<TextWidget> into)
@@ -299,6 +326,7 @@ class R3D_MFDComponent : ScriptComponent
 		foreach (TextWidget t : s.m_aAllText)
 			t.SetText("");
 		s.m_aTextWidgets.Clear();
+		s.m_aParsed.Clear();
 		if (!s.m_aPages || !s.m_aPages.IsIndexValid(s.m_iPage))
 			return;
 		// page only widgets: hide every other page's, show this one's
@@ -308,7 +336,10 @@ class R3D_MFDComponent : ScriptComponent
 		ShowWidgets(s.m_wRoot, page.m_sShow, true);
 
 		foreach (R3D_MFDLine line : page.m_aLines)
+		{
 			s.m_aTextWidgets.Insert(TextWidget.Cast(s.m_wRoot.FindAnyWidget(line.m_sWidget)));
+			s.m_aParsed.Insert(R3D_FlightText.Parse(line.m_sText));
+		}
 		if (!page.m_aGauges)
 			return;
 		foreach (R3D_MFDGauge g : page.m_aGauges)
@@ -402,11 +433,13 @@ class R3D_MFDComponent : ScriptComponent
 		// render target and the text flickers in and out
 		if (draw != m_bDrawing || !m_bAttached)
 		{
-			if (draw != m_bDrawing)
-				m_fNextUpdate = 0;
 			m_bDrawing = draw;
-			foreach (R3D_MFDScreen s : m_aScreens)
+			int n = m_aScreens.Count();
+			float period = 1 / Math.Max(m_fUpdateRate, 1);
+			foreach (int si, R3D_MFDScreen s : m_aScreens)
 			{
+				// stagger the screens' text updates evenly over one update period
+				s.m_fNextText = m_fTime + period * si / Math.Max(n, 1);
 				if (!s.m_wRT || !s.m_Screen)
 					continue;
 				// draw the layout onto the screen part's "$rendertarget" material only while someone can see it
@@ -416,70 +449,103 @@ class R3D_MFDComponent : ScriptComponent
 					s.m_wRT.RemoveRenderTarget(s.m_Screen);
 			}
 			m_bAttached = true;
+			m_fNextGauges = 0;
+			m_fBrightness = -1;
+			m_bPowered = !(m_bIgnorePower || m_Data.HasPower());	// apply the power state below
 		}
 		if (!m_bDrawing)
 			return;
-		// gauges move every frame (smooth needles and horizon), text at the update rate
-		if (m_bPowered)
+
+		// power: content shown or hidden on every screen the moment it changes
+		bool powered = m_bIgnorePower || m_Data.HasPower();
+		if (powered != m_bPowered)
 		{
+			m_bPowered = powered;
+			foreach (R3D_MFDScreen ps : m_aScreens)
+			{
+				if (ps.m_wContent)
+					ps.m_wContent.SetVisible(powered);
+				ps.m_fNextText = 0;
+			}
+		}
+
+		// gauges move smoothly (needles, tapes and horizon), at most m_fGaugeRate times a second
+		if (m_bPowered && m_fTime >= m_fNextGauges)
+		{
+			m_fNextGauges = m_fTime + 1 / Math.Max(m_fGaugeRate, 1);
 			foreach (R3D_MFDScreen gs : m_aScreens)
 			{
 				if (gs.m_wRoot && gs.m_aPages && gs.m_aPages.IsIndexValid(gs.m_iPage))
 					UpdateGauges(owner, gs);
 			}
 		}
-		if (m_fTime < m_fNextUpdate)
-			return;
-		m_fNextUpdate = m_fTime + 1 / Math.Max(m_fUpdateRate, 1);
 
-		bool powered = m_bIgnorePower || m_Data.HasPower();
-		m_bPowered = powered;
+		// text: each screen on its own turn, so the screens' refills (and their redraws) fall in different frames
+		bool brightnessChecked;
 		bool blinkOn = Math.Mod(m_fTime, 1.0) < 0.6;
-		// the panel lighting control dims the text, and so the screens' glow (their emission follows the image)
-		float brightness = R3D_MFDBrightnessAction.GetBrightness(m_Data.GetSignals());
-		bool newBrightness = brightness != m_fBrightness;
-		m_fBrightness = brightness;
+		float textPeriod = 1 / Math.Max(m_fUpdateRate, 1);
 		foreach (R3D_MFDScreen s : m_aScreens)
 		{
-			if (!s.m_wRoot)
+			if (!s.m_wRoot || m_fTime < s.m_fNextText)
 				continue;
-			if (s.m_wContent && s.m_wContent.IsVisible() != powered)
-				s.m_wContent.SetVisible(powered);
-			if (newBrightness)
+			s.m_fNextText = Math.Max(s.m_fNextText + textPeriod, m_fTime);
+			if (!brightnessChecked)
 			{
-				// perceptual: the glow is tone mapped, a linear dim barely shows
-				float level = Math.Pow(brightness, 2.2);
-				if (s.m_wDimmer)
-					s.m_wDimmer.SetOpacity(1 - level);	// darkens the finished picture
-				else if (s.m_wContent)
-					s.m_wContent.SetOpacity(level);
+				brightnessChecked = true;
+				UpdateBrightness();
 			}
-			if (!powered || !s.m_aPages || !s.m_aPages.IsIndexValid(s.m_iPage))
-				continue;
-			foreach (int i, R3D_MFDLine line : s.m_aPages[s.m_iPage].m_aLines)
-			{
-				TextWidget t = s.m_aTextWidgets[i];
-				if (!t)
-					continue;
-				string text = line.m_sText;
-				if (text.StartsWith("!"))
-				{
-					text = text.Substring(1, text.Length() - 1);
-					if (t.IsVisible() != blinkOn)
-						t.SetVisible(blinkOn);
-				}
-				// only touch the widget when the text changes, so the render target is not redrawn needlessly
-				string filled = m_Data.Fill(text);
-				if (t.GetText() != filled)
-					t.SetText(filled);
-			}
+			if (powered)
+				UpdateText(s, blinkOn);
 		}
 	}
 
+	//------------------------------------------------------------------------------------------------
+	//! The panel lighting control dims the text, and so the screens' glow (their emission follows the image)
+	protected void UpdateBrightness()
+	{
+		float brightness = R3D_MFDBrightnessAction.GetBrightness(m_Data.GetSignals());
+		if (brightness == m_fBrightness)
+			return;
+		m_fBrightness = brightness;
+		// perceptual: the glow is tone mapped, a linear dim barely shows
+		float level = Math.Pow(brightness, 2.2);
+		foreach (R3D_MFDScreen s : m_aScreens)
+		{
+			if (s.m_wDimmer)
+				s.m_wDimmer.SetOpacity(1 - level);	// darkens the finished picture
+			else if (s.m_wContent)
+				s.m_wContent.SetOpacity(level);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void UpdateText(R3D_MFDScreen s, bool blinkOn)
+	{
+		if (!s.m_aPages || !s.m_aPages.IsIndexValid(s.m_iPage))
+			return;
+		foreach (int i, R3D_FlightText parsed : s.m_aParsed)
+		{
+			TextWidget t = s.m_aTextWidgets[i];
+			if (!t)
+				continue;
+			if (parsed.m_bBlink && t.IsVisible() != blinkOn)
+				t.SetVisible(blinkOn);
+			// only touch the widget when the text changes, so the render target is not redrawn needlessly
+			string filled = m_Data.FillParsed(parsed);
+			if (t.GetText() != filled)
+				t.SetText(filled);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! The camera is within m_fDrawDistance of the middle of the screens (of the aircraft until they are bound)
 	protected bool CameraNear(IEntity owner)
 	{
 		vector cam[4];
 		owner.GetWorld().GetCurrentCamera(cam);
-		return vector.DistanceSq(cam[3], owner.GetOrigin()) < m_fDrawDistance * m_fDrawDistance;
+		vector centre = owner.GetOrigin();
+		if (m_bHasCentre)
+			centre = owner.CoordToParent(m_vScreensCentre);
+		return vector.DistanceSq(cam[3], centre) < m_fDrawDistance * m_fDrawDistance;
 	}
 }

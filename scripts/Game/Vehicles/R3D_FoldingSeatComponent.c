@@ -26,6 +26,10 @@ class R3D_FoldingSeatComponent : ScriptComponent
 	protected int m_iSignal = -1;
 	protected bool m_bLowered;
 	protected bool m_bBound;
+	protected bool m_bVisual;	// not on a dedicated server: the meshes are only loaded and swapped where they are seen
+	protected float m_fCheckTimer;
+	protected ref array<BaseCompartmentSlot> m_aSlots = {};
+	protected const float CHECK_INTERVAL = 0.1;	// occupancy and signal checked 10 times a second, not every frame
 
 	//------------------------------------------------------------------------------------------------
 	string GetSignalName()
@@ -45,9 +49,9 @@ class R3D_FoldingSeatComponent : ScriptComponent
 	{
 		if (!m_Compartments)
 			return false;
-		array<BaseCompartmentSlot> slots = {};
-		m_Compartments.GetCompartments(slots);
-		foreach (BaseCompartmentSlot slot : slots)
+		m_aSlots.Clear();
+		m_Compartments.GetCompartments(m_aSlots);
+		foreach (BaseCompartmentSlot slot : m_aSlots)
 		{
 			// reserved: a character is getting in, so the seat comes down as they start to sit
 			if (slot.IsOccupied() || slot.IsReserved())
@@ -97,6 +101,9 @@ class R3D_FoldingSeatComponent : ScriptComponent
 		m_bBound = true;
 		m_Signals = SignalsManagerComponent.Cast(owner.GetRootParent().FindComponent(SignalsManagerComponent));
 		m_Compartments = BaseCompartmentManagerComponent.Cast(owner.FindComponent(BaseCompartmentManagerComponent));
+		m_bVisual = !System.IsConsoleApp();
+		if (!m_bVisual)
+			return;
 		VObject folded = owner.GetVObject();
 		if (folded)
 		{
@@ -117,14 +124,18 @@ class R3D_FoldingSeatComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	protected void Apply()
 	{
-		bool lowered = IsLowered();
+		ApplyState(IsLowered());
+	}
+
+	protected void ApplyState(bool lowered)
+	{
 		if (lowered == m_bLowered)
 			return;
 		m_bLowered = lowered;
 		VObject obj = m_FoldedObject;
 		if (lowered)
 			obj = m_LoweredObject;
-		if (obj)
+		if (obj && m_bVisual)
 			GetOwner().SetObject(obj, "");
 	}
 
@@ -133,10 +144,16 @@ class R3D_FoldingSeatComponent : ScriptComponent
 	{
 		if (!m_bBound)
 			Bind(owner);
+		m_fCheckTimer -= timeSlice;
+		if (m_fCheckTimer > 0)
+			return;
+		m_fCheckTimer = CHECK_INTERVAL;
+		bool occupied = IsOccupied();
+		bool signalled = SignalLowered();
 		// someone sat down: keep the seats down for everyone after they get up again
-		if (Replication.IsServer() && IsOccupied() && !SignalLowered())
+		if (occupied && !signalled && Replication.IsServer())
 			SetLoweredServer(true);
-		Apply();
+		ApplyState(occupied || SignalLowered());
 	}
 
 	//------------------------------------------------------------------------------------------------

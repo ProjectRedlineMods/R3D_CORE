@@ -92,32 +92,47 @@ class R3D_AircraftFlightData
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! The text with every {FIELD} or {FIELD:decimals} replaced by its live value
+	//! The text with every {FIELD} or {FIELD:decimals} replaced by its live value. Parses the text on every call: for
+	//! text filled repeatedly, parse it once with R3D_FlightText.Parse and fill that instead
 	string Fill(string text)
 	{
-		int open = text.IndexOf("{");
-		if (open == -1)
-			return text;
+		R3D_FlightText parsed = R3D_FlightText.Parse(text);
+		if (parsed.m_bBlink)
+			return "!" + FillParsed(parsed);	// as given: the blink mark is the caller's
+		return FillParsed(parsed);
+	}
+
+	//! A parsed text (R3D_FlightText.Parse) with its fields replaced by their live values
+	string FillParsed(R3D_FlightText t)
+	{
+		int n = t.m_aField.Count();
+		if (n == 0)
+			return t.m_sTail;
 		string result;
-		while (open != -1)
+		for (int i = 0; i < n; i++)
 		{
-			int close = text.IndexOfFrom(open, "}");
-			if (close == -1)
-				break;
-			result += text.Substring(0, open);
-			string field = text.Substring(open + 1, close - open - 1);
-			int decimals = -1;
-			int colon = field.IndexOf(":");
-			if (colon != -1)
-			{
-				decimals = field.Substring(colon + 1, field.Length() - colon - 1).ToInt();
-				field = field.Substring(0, colon);
-			}
-			result += Field(field, decimals);
-			text = text.Substring(close + 1, text.Length() - close - 1);
-			open = text.IndexOf("{");
+			result += t.m_aLiteral[i];
+			if (t.m_aStep[i] > 0)
+				result += Tape(t.m_aField[i], t.m_aStep[i], t.m_aAdd[i], t.m_aDecimals[i]);
+			else
+				result += Field(t.m_aField[i], t.m_aDecimals[i]);
 		}
-		return result + text;
+		return result + t.m_sTail;
+	}
+
+	//! Tape label: the field's value rounded down to a step, plus an offset
+	string Tape(string f, float step, float add, int decimals)
+	{
+		bool okTape;
+		float tv = FieldValue(f, okTape);
+		if (!okTape)
+			return "?" + f;
+		float label = Math.Floor(tv / step) * step + add;
+		if (label < 0 && (f == "IAS" || f == "GS" || f == "RALT"))
+			return "";
+		if (f == "HDG")
+			label = Math.Mod(Math.Mod(label, 360) + 360, 360);
+		return Num(label, decimals, 0);
 	}
 
 	static string Num(float v, int decimals, int defDecimals)
@@ -148,28 +163,9 @@ class R3D_AircraftFlightData
 		int at = f.IndexOf("@");
 		if (at != -1)
 		{
-			string spec = f.Substring(at + 1, f.Length() - at - 1);
-			f = f.Substring(0, at);
-			float add;
-			int sign = spec.IndexOf("+");
-			if (sign == -1)
-				sign = spec.IndexOf("-");
-			if (sign != -1)
-			{
-				add = spec.Substring(sign, spec.Length() - sign).ToFloat();
-				spec = spec.Substring(0, sign);
-			}
-			float step = Math.Max(spec.ToFloat(), 0.001);
-			bool okTape;
-			float tv = FieldValue(f, okTape);
-			if (!okTape)
-				return "?" + f;
-			float label = Math.Floor(tv / step) * step + add;
-			if (label < 0 && (f == "IAS" || f == "GS" || f == "RALT"))
-				return "";
-			if (f == "HDG")
-				label = Math.Mod(Math.Mod(label, 360) + 360, 360);
-			return Num(label, decimals, 0);
+			float step, add;
+			string name = R3D_FlightText.SplitTape(f, at, step, add);
+			return Tape(name, step, add, decimals);
 		}
 
 		if (f == "TIME")
@@ -302,13 +298,91 @@ class R3D_AircraftFlightData
 		return "OFF";
 	}
 
+	//! Value of a vehicle signal by name, 0 while it does not exist. Found signals are remembered by name, so the
+	//! name lookup runs once per signal (missing ones are looked up again, as they may be created later)
 	float SignalValue(string name)
 	{
 		if (!m_Signals)
 			return 0;
-		int i = m_Signals.FindSignal(name);
-		if (i == -1)
-			return 0;
+		int i;
+		if (!m_mSignalIndex.Find(name, i))
+		{
+			i = m_Signals.FindSignal(name);
+			if (i == -1)
+				return 0;
+			m_mSignalIndex.Insert(name, i);
+		}
 		return m_Signals.GetSignalValue(i);
+	}
+	protected ref map<string, int> m_mSignalIndex = new map<string, int>();
+}
+
+//------------------------------------------------------------------------------------------------
+//! A display text split into its literal parts and its {fields} once (see R3D_AircraftFlightData), so filling it
+//! with live values does no parsing: R3D_AircraftFlightData.FillParsed. A leading "!" marks a blinking line.
+class R3D_FlightText
+{
+	ref array<string> m_aLiteral = {};	//!< text before each field
+	ref array<string> m_aField = {};	//!< field names, without decimals or tape spec
+	ref array<int> m_aDecimals = {};	//!< -1: the field's default
+	ref array<float> m_aStep = {};		//!< tape step, 0 when the field is not a tape label
+	ref array<float> m_aAdd = {};		//!< tape offset
+	string m_sTail;						//!< text after the last field
+	bool m_bBlink;						//!< the text started with "!"
+
+	//------------------------------------------------------------------------------------------------
+	static R3D_FlightText Parse(string text)
+	{
+		R3D_FlightText t = new R3D_FlightText();
+		if (text.StartsWith("!"))
+		{
+			t.m_bBlink = true;
+			text = text.Substring(1, text.Length() - 1);
+		}
+		int open = text.IndexOf("{");
+		while (open != -1)
+		{
+			int close = text.IndexOfFrom(open, "}");
+			if (close == -1)
+				break;
+			string field = text.Substring(open + 1, close - open - 1);
+			int decimals = -1;
+			int colon = field.IndexOf(":");
+			if (colon != -1)
+			{
+				decimals = field.Substring(colon + 1, field.Length() - colon - 1).ToInt();
+				field = field.Substring(0, colon);
+			}
+			float step, add;
+			int at = field.IndexOf("@");
+			if (at != -1)
+				field = SplitTape(field, at, step, add);
+			t.m_aLiteral.Insert(text.Substring(0, open));
+			t.m_aField.Insert(field);
+			t.m_aDecimals.Insert(decimals);
+			t.m_aStep.Insert(step);
+			t.m_aAdd.Insert(add);
+			text = text.Substring(close + 1, text.Length() - close - 1);
+			open = text.IndexOf("{");
+		}
+		t.m_sTail = text;
+		return t;
+	}
+
+	//! Splits a tape field "IAS@10+20" at its "@" (index at) into the field name, step (at least 0.001) and offset
+	static string SplitTape(string f, int at, out float step, out float add)
+	{
+		string spec = f.Substring(at + 1, f.Length() - at - 1);
+		add = 0;
+		int sign = spec.IndexOf("+");
+		if (sign == -1)
+			sign = spec.IndexOf("-");
+		if (sign != -1)
+		{
+			add = spec.Substring(sign, spec.Length() - sign).ToFloat();
+			spec = spec.Substring(0, sign);
+		}
+		step = Math.Max(spec.ToFloat(), 0.001);
+		return f.Substring(0, at);
 	}
 }
