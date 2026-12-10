@@ -27,6 +27,9 @@ class R3D_HUDUnit
 	[Attribute("0", UIWidgets.EditBox, "Yaw of the symbology and its field of view from the aircraft's nose, degrees (negative: left). For a seat whose eye is not in line with the glass: turns the boresight onto the glass centre, so the symbols are no longer conformal by this angle")]
 	float m_fSymbolYaw;
 
+	[Attribute("0", UIWidgets.EditBox, "Pitch of the symbology and its field of view from the aircraft's nose, degrees (negative: down). For a seat whose eye sits high or low on the glass: moves the whole display up or down on it, so the symbols are no longer conformal by this angle")]
+	float m_fSymbolPitch;
+
 	[Attribute("", UIWidgets.EditBox, "Vehicle signal that stows the combiner (0 deployed, 1 stowed; see R3D_SignalToggleAction). The display is off unless it is 0")]
 	string m_sStowSignal;
 
@@ -319,6 +322,7 @@ class R3D_HUDComponent : ScriptComponent
 		d.m_vCamPos = cam[3];
 		d.m_vCamDir = cam[2];
 		d.m_fYaw = m_ActiveUnit.m_fSymbolYaw;
+		d.m_fPitch = m_ActiveUnit.m_fSymbolPitch;
 		d.m_bGlassTurn = GetGlassPose(m_ActiveUnit, owner, d.m_aGlass);
 		// the canvas draws in native screen pixels, whatever its unit size
 		d.m_fPPU = 1;

@@ -146,7 +146,9 @@ class ADM_EngineComponent : ScriptComponent
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
 		m_DamageManager = SCR_VehicleDamageManagerComponent.Cast(owner.FindComponent(SCR_VehicleDamageManagerComponent));
 		m_FuelManager = FuelManagerComponent.Cast(owner.FindComponent(FuelManagerComponent));
-		
+		// engines take their fuel in turn, a quarter interval apart (see BurnFuel)
+		m_fFuelTimer = Math.Mod(Math.Max(m_EngIndex - 1, 0), 4) * FUEL_INTERVAL / 4;
+
 		if (m_SignalManager) {
 			m_iRotationSignal = m_SignalManager.AddOrFindMPSignal(string.Format("IntakeRotation%1", m_EngIndex), 1, 30, 0, SignalCompressionFunc.RotDEG);
 
@@ -235,11 +237,12 @@ class ADM_EngineComponent : ScriptComponent
 		}
 		
 		bool authority = !m_RplComponent || m_RplComponent.IsMaster();
-		if (m_bIsEngineOn && authority)
-			BurnFuel(timeSlice);
+		bool outOfFuel;
+		if (authority)
+			outOfFuel = BurnFuel(timeSlice);
 
 		// a failed engine, or one out of fuel, shuts down (on the authority; m_bIsEngineOn replicates) and winds down
-		if (m_bIsEngineOn && authority && (IsFailed() || !HasFuel()))
+		if (m_bIsEngineOn && authority && (IsFailed() || outOfFuel))
 		{
 			m_bIsEngineOn = false;
 			Replication.BumpMe();
@@ -501,12 +504,33 @@ class ADM_EngineComponent : ScriptComponent
 		return m_fFuelBurnIdle + (m_fFuelBurnMax - m_fFuelBurnIdle) * power;
 	}
 
-	//! Takes this frame's fuel from every tank that still has some, in proportion to what each holds
-	protected void BurnFuel(float timeSlice)
+	//! Adds up the fuel this engine burns and takes it from the tanks every FUEL_INTERVAL seconds (and when the engine
+	//! stops), not every frame: each take changes every tank and fires its events. The engines take turns (offset by
+	//! engine index). True when it took fuel and the tanks are now dry.
+	protected bool BurnFuel(float timeSlice)
 	{
-		float litres = GetFuelFlow() * SCR_FuelConsumptionComponent.GetGlobalFuelConsumptionScale() * timeSlice / 3600;
-		if (litres <= 0)
-			return;
+		if (!UsesFuel())
+			return false;
+		if (m_bIsEngineOn)
+			m_fFuelPending += GetFuelFlow() * SCR_FuelConsumptionComponent.GetGlobalFuelConsumptionScale() * timeSlice / 3600;
+		m_fFuelTimer += timeSlice;
+		if (m_bIsEngineOn && m_fFuelTimer < FUEL_INTERVAL)
+			return false;
+		m_fFuelTimer = 0;	// next take one interval from now
+		if (m_fFuelPending <= 0)
+			return false;
+		float litres = m_fFuelPending;
+		m_fFuelPending = 0;
+		TakeFuel(litres);
+		return !HasFuel();
+	}
+	protected const float FUEL_INTERVAL = 0.5;
+	protected float m_fFuelPending;		// litres burned since the last take
+	protected float m_fFuelTimer;
+
+	//! Takes litres from every tank that still has some, in proportion to what each holds
+	protected void TakeFuel(float litres)
+	{
 		m_aFuelNodes.Clear();
 		m_FuelManager.GetFuelNodesList(m_aFuelNodes);
 		float total;

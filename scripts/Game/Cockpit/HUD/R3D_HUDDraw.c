@@ -25,6 +25,7 @@ class R3D_HUDDraw
 	vector m_vUp;				//!< screen direction of the glass's up (unit vector)
 	vector m_vFwdH;				//!< aircraft forward, horizontal, world
 	float m_fYaw;				//!< symbology yaw from the nose, degrees right (R3D_HUDUnit.m_fSymbolYaw)
+	float m_fPitch;				//!< symbology pitch from the nose, degrees up (R3D_HUDUnit.m_fSymbolPitch)
 	bool m_bGlassTurn;			//!< the glass bone's pose below applies (R3D_HUDUnit.m_sGlassBone)
 	vector m_aGlass[4];			//!< glass bone, model space: turned model axes and the pivot
 	ref array<float> m_aClip = {};	//!< visible window: convex polygon x0,y0,x1,y1,... in units
@@ -55,6 +56,8 @@ class R3D_HUDDraw
 	{
 		if (m_fYaw != 0)
 			dir = Yawed(dir);
+		if (m_fPitch != 0)
+			dir = Pitched(dir);
 		if (m_bGlassTurn)
 			dir = m_Owner.VectorToParent(GlassVector(m_Owner.VectorToLocal(dir)));
 		if (vector.Dot(dir, m_vCamDir) < 0.1)
@@ -71,6 +74,15 @@ class R3D_HUDDraw
 		float c = Math.Cos(m_fYaw * Math.DEG2RAD);
 		float s = Math.Sin(m_fYaw * Math.DEG2RAD);
 		return m_Owner.VectorToParent(Vector(l[0] * c + l[2] * s, l[1], l[2] * c - l[0] * s));
+	}
+
+	//! World direction turned m_fPitch degrees up about the aircraft's lateral axis
+	vector Pitched(vector dir)
+	{
+		vector l = m_Owner.VectorToLocal(dir);
+		float c = Math.Cos(m_fPitch * Math.DEG2RAD);
+		float s = Math.Sin(m_fPitch * Math.DEG2RAD);
+		return m_Owner.VectorToParent(Vector(l[0], l[1] * c + l[2] * s, l[2] * c - l[1] * s));
 	}
 
 	//! Model-space direction turned with the glass (identity when it is deployed)
