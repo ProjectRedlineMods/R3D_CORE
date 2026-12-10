@@ -9,6 +9,12 @@ class R3D_RampState
 	
 	[Attribute()]
 	bool CanSetInFlight;
+
+	[Attribute("", desc: "Optional second signal set along with this state, e.g. the upper cargo door opening when the ramp goes down")]
+	string LinkedSignal;
+
+	[Attribute("0", desc: "Value LinkedSignal is set to")]
+	float LinkedValue;
 }
 
 class R3D_ToggleAircraftRampAction : ScriptedUserAction
@@ -108,6 +114,8 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 		if (Replication.IsServer())
 		{
 			m_AirplaneController.Rpc_Server_SetSignalValue(m_sSignal, m_RampStates[idx].RampAngle);
+			if (!m_RampStates[idx].LinkedSignal.IsEmpty())
+				m_AirplaneController.Rpc_Server_SetSignalValue(m_RampStates[idx].LinkedSignal, m_RampStates[idx].LinkedValue);
 		}
 	}
 	
