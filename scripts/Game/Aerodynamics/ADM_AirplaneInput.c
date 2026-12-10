@@ -64,11 +64,16 @@ class ADM_AirplaneInput : ScriptComponent
 	static const float SHARE_INTERVAL = 0.2;	// s between publishes
 
 	protected ADM_AirplaneControllerComponent m_AirplaneController;
+	protected R3D_TerrainAwarenessComponent m_TerrainAwareness;
 	protected RplComponent m_RplComponent;
 	protected VehicleWheeledSimulation m_WheeledSim;
 	
 	float GetInput(ADM_InputType type)
 	{
+		// the terrain awareness system's automatic fly-up has the stick and pedals while it recovers
+		if (m_TerrainAwareness && m_TerrainAwareness.OverridesInput(type))
+			return Math.Clamp(m_TerrainAwareness.GetFlyUpInput(type), -1, 1);
+
 		float input = 0;
 		switch (type) {
 			case ADM_InputType.Flap:
@@ -411,6 +416,7 @@ class ADM_AirplaneInput : ScriptComponent
 		#endif
 				
 		m_AirplaneController = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
+		m_TerrainAwareness = R3D_TerrainAwarenessComponent.Cast(owner.FindComponent(R3D_TerrainAwarenessComponent));
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
 		m_WheeledSim = VehicleWheeledSimulation.Cast(owner.FindComponent(VehicleWheeledSimulation));
 		m_StoresFire = new R3D_StoresFire(owner, this);

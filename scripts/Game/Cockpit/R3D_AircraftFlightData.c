@@ -4,6 +4,8 @@
 //!   {TIME} hh:mm:ss  {IAS} {GS} kt  {ALT} {RALT} ft  {VS} ft/min  {HDG} 000-359  {PITCH} {ROLL} deg  {G} load factor
 //!   {RPMn} % of max RPM  {NPn} prop RPM  {BLADEn} blade angle deg  {LOADn} prop load %  {ENGn} RUN/OFF  (n = engine 1..)
 //!   {GEAR} DOWN/UP  {FLAPS} flap deflection deg  {PWR} {APU} ON/OFF  {SIG_Name} any vehicle signal
+//!   {TAWS} terrain warning text (PULL UP, TERRAIN, SINK RATE, FLY UP or empty; R3D_TerrainAwarenessComponent)
+//!   {RALT} uses the terrain awareness system's down ray when the aircraft has one
 //! A field takes a decimal count after a colon, e.g. {VS:1}.
 //! A tape label rounds down to a step and adds an offset, e.g. {IAS@10+20} (IAS 137: 150) or {ALT@100-200}.
 //! Call Update() once a frame for the values that need history (G).
@@ -188,6 +190,13 @@ class R3D_AircraftFlightData
 				return "UP";
 			return "DOWN";
 		}
+		if (f == "TAWS")
+		{
+			if (!HasSignal("TAWSState"))
+				return "";
+			int st = Math.Round(SignalValue("TAWSState"));
+			return R3D_TerrainAwarenessComponent.StateText(st);
+		}
 		if (f == "PWR")
 			return OnOff(m_Controller && m_Controller.GetPowerStatus());
 		if (f == "APU")
@@ -255,6 +264,13 @@ class R3D_AircraftFlightData
 			return m_Owner.GetOrigin()[1] * 3.28084;
 		if (f == "RALT")
 		{
+			// the terrain awareness system's down ray: height above trees and buildings too
+			if (HasSignal("RadarAltitude"))
+			{
+				float ra = SignalValue("RadarAltitude");
+				if (ra >= 0)
+					return ra * 3.28084;
+			}
 			vector o = m_Owner.GetOrigin();
 			return (o[1] - m_Owner.GetWorld().GetSurfaceY(o[0], o[2])) * 3.28084;
 		}
@@ -315,6 +331,20 @@ class R3D_AircraftFlightData
 		return m_Signals.GetSignalValue(i);
 	}
 	protected ref map<string, int> m_mSignalIndex = new map<string, int>();
+
+	//! True when the vehicle has this signal now
+	bool HasSignal(string name)
+	{
+		if (!m_Signals)
+			return false;
+		if (m_mSignalIndex.Contains(name))
+			return true;
+		int i = m_Signals.FindSignal(name);
+		if (i == -1)
+			return false;
+		m_mSignalIndex.Insert(name, i);
+		return true;
+	}
 }
 
 //------------------------------------------------------------------------------------------------
