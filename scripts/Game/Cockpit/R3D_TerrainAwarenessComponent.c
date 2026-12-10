@@ -1,0 +1,620 @@
+//------------------------------------------------------------------------------------------------
+//! Terrain awareness and warning state, published in the vehicle signal TAWSState
+enum R3D_ETAWSState
+{
+	NONE,		//!< nothing ahead
+	SINK_RATE,	//!< caution: descending fast close to the ground
+	TERRAIN,	//!< caution: the present flight path reaches the ground ahead
+	PULL_UP,	//!< warning: pull up now or the escape manoeuvre will not clear the ground
+	FLY_UP,		//!< the automatic fly-up has the controls
+	INHIBITED	//!< no power, on the ground, too slow or switched off
+}
+
+[ComponentEditorProps(category: "R3D/Aircraft", description: "Terrain awareness and warning (TAWS) with an automatic fly-up, from ray traces down and ahead")]
+class R3D_TerrainAwarenessComponentClass : ScriptComponentClass
+{
+}
+
+//------------------------------------------------------------------------------------------------
+//! Terrain awareness and warning system (TAWS) with an automatic ground collision avoidance fly-up for ADM aircraft.
+//!
+//! Sensing, a few times a second: one ray straight down gives the height above whatever is below (ground, trees,
+//! buildings; vehicle signal RadarAltitude, metres), and a fan of rays ahead along the ground track, at several angles
+//! from above the horizon to steeply below it and a few degrees either side, finds points of the landscape ahead. Each
+//! hit is a terrain point at a distance along the track and a height.
+//!
+//! Prediction, against those points:
+//!  - the present flight path, straight on (TERRAIN caution when it comes within the clearance in m_fCautionTime),
+//!  - the escape manoeuvre: after a reaction time, roll wings level, then pull at m_fRecoveryG until climbing at
+//!    m_fClimbAngle. PULL UP when, with the pilot's reaction time, it would no longer clear the ground by m_fClearance;
+//!    the automatic fly-up takes the controls when, with the system's own short reaction time, it would no longer clear
+//!    it by m_fFlyUpBuffer, and gives them back once the aircraft climbs clear.
+//!  - descent rate against height (SINK RATE caution), with the gear up.
+//! With the gear down the warnings only cover a hard impact (landing is not a terrain conflict).
+//!
+//! Every machine with a player computes the warnings from its own view of the aircraft (local signals TAWSState,
+//! TAWSTime, RadarAltitude; nothing is replicated); the fly-up acts where the aircraft is simulated (the pilot's machine).
+//! The fly-up is switched off while the vehicle signal TAWSAutoOff is 1 (e.g. R3D_SignalToggleAction in the cockpit).
+class R3D_TerrainAwarenessComponent : ScriptComponent
+{
+	[Attribute("1", UIWidgets.CheckBox, "Automatic fly-up: take the controls when the escape manoeuvre is about to stop clearing the ground")]
+	protected bool m_bAutoFlyUp;
+
+	[Attribute("5", UIWidgets.Slider, "Sensor and prediction updates per second", "1 20 1")]
+	protected float m_fUpdateRate;
+
+	[Attribute("30", UIWidgets.Slider, "Look-ahead time along the flight path, seconds", "5 60 1")]
+	protected float m_fLookAheadTime;
+
+	[Attribute("1000", UIWidgets.EditBox, "Shortest forward ray length, metres")]
+	protected float m_fMinRange;
+
+	[Attribute("6000", UIWidgets.EditBox, "Longest forward ray length, metres")]
+	protected float m_fMaxRange;
+
+	[Attribute("3000", UIWidgets.EditBox, "Down ray length (radar altimeter range), metres")]
+	protected float m_fDownRange;
+
+	[Attribute("", UIWidgets.EditBox, "Forward ray angles above (+) and below (-) the horizon, degrees (empty: 15 8 3 0 -2 -4 -7 -11 -16 -24 -35 -50)")]
+	protected ref array<float> m_aRayElevations;
+
+	[Attribute("12", UIWidgets.EditBox, "Side rays: degrees either side of the ground track (0: none)")]
+	protected float m_fSideAzimuth;
+
+	[Attribute("", UIWidgets.EditBox, "Side ray angles above (+) and below (-) the horizon, degrees (empty: 3 0 -4 -11 -24)")]
+	protected ref array<float> m_aSideElevations;
+
+	[Attribute("45", UIWidgets.EditBox, "Clearance the escape manoeuvre must keep over the ground (PULL UP below it) and the flight path must keep (TERRAIN), metres")]
+	protected float m_fClearance;
+
+	[Attribute("20", UIWidgets.EditBox, "Clearance under which the automatic fly-up takes the controls, metres")]
+	protected float m_fFlyUpBuffer;
+
+	[Attribute("25", UIWidgets.EditBox, "TERRAIN caution when the flight path straight on comes within the clearance in this time, seconds")]
+	protected float m_fCautionTime;
+
+	[Attribute("2", UIWidgets.EditBox, "Pilot reaction time assumed for the PULL UP warning, seconds")]
+	protected float m_fPilotDelay;
+
+	[Attribute("0.3", UIWidgets.EditBox, "Fly-up reaction time, seconds")]
+	protected float m_fAutoDelay;
+
+	[Attribute("2", UIWidgets.EditBox, "Load factor of the escape pull-up, g")]
+	protected float m_fRecoveryG;
+
+	[Attribute("30", UIWidgets.EditBox, "Roll rate to wings level in the escape manoeuvre, degrees a second")]
+	protected float m_fRollRate;
+
+	[Attribute("8", UIWidgets.EditBox, "Climb angle the escape pull-up ends at, degrees")]
+	protected float m_fClimbAngle;
+
+	[Attribute("35", UIWidgets.EditBox, "Inhibited below this speed, m/s")]
+	protected float m_fMinSpeed;
+
+	[Attribute("6", UIWidgets.EditBox, "Gear down: warn only for an impact faster than this descent rate, m/s")]
+	protected float m_fGearDownSink;
+
+	[Attribute("1", UIWidgets.ComboBox, "Elevator input that raises the nose: 1 or -1", "", ParamEnumArray.FromEnum(R3D_ETAWSSign))]
+	protected int m_iPullSign;
+
+	[Attribute("1", UIWidgets.ComboBox, "Aileron input that rolls right: 1 or -1", "", ParamEnumArray.FromEnum(R3D_ETAWSSign))]
+	protected int m_iRollRightSign;
+
+	[Attribute("10", UIWidgets.EditBox, "No automatic fly-up for this long after leaving the ground, seconds")]
+	protected float m_fTakeoffInhibit;
+
+	[Attribute("0.5", UIWidgets.EditBox, "Fly-up: elevator per g of load factor error")]
+	protected float m_fFlyUpGain;
+
+	[Attribute("", UIWidgets.EditBox, "SoundComponent event played (repeatedly) for the PULL UP warning and the fly-up; empty for none")]
+	protected string m_sWarningSound;
+
+	[Attribute("", UIWidgets.EditBox, "SoundComponent event played (repeatedly) for the TERRAIN and SINK RATE cautions; empty for none")]
+	protected string m_sCautionSound;
+
+	[Attribute("1.5", UIWidgets.EditBox, "Seconds between repeats of the warning or caution sound")]
+	protected float m_fSoundRepeat;
+
+	[Attribute("0", UIWidgets.CheckBox, "Draw the rays, hits and predicted paths (diag builds)")]
+	protected bool m_bDebugDraw;
+
+	protected R3D_ETAWSState m_eState = R3D_ETAWSState.INHIBITED;
+	protected float m_fRadarAlt = -1;
+	protected float m_fTimeToConflict = -1;
+	protected float m_fPilotClearance = 1e9;
+	protected float m_fAutoClearance = 1e9;
+	protected bool m_bFlyingUp;
+	protected float m_fFlyUpClearSince = -1;
+	protected float m_fFlyUpElevator;
+	protected float m_fFlyUpAileron;
+	protected float m_fElevTrim;
+	protected float m_fLastRoll;
+	protected float m_fLastGroundTime = -1e9;
+	protected float m_fNextUpdate;
+	protected float m_fNextSound;
+	protected float m_fBoundRadius = 20;
+	protected bool m_bSimulating;
+
+	protected SignalsManagerComponent m_Signals;
+	protected ADM_AirplaneControllerComponent m_Controller;
+	protected VehicleWheeledSimulation m_Wheels;
+	protected RplComponent m_Rpl;
+	protected SoundComponent m_Sound;
+	protected ref R3D_AircraftFlightData m_Data;
+	protected int m_iStateSignal = -1;
+	protected int m_iTimeSignal = -1;
+	protected int m_iRadarSignal = -1;
+
+	// terrain points ahead from the last update: distance along the ground track, height (world y)
+	protected ref array<float> m_aHitDist = {};
+	protected ref array<float> m_aHitY = {};
+	protected ref array<ref Shape> m_aDebug = {};
+
+	//------------------------------------------------------------------------------------------------
+	override void OnPostInit(IEntity owner)
+	{
+		super.OnPostInit(owner);
+		m_Signals = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));
+		m_Controller = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
+		m_Wheels = VehicleWheeledSimulation.Cast(owner.FindComponent(VehicleWheeledSimulation));
+		m_Rpl = RplComponent.Cast(owner.FindComponent(RplComponent));
+		m_Sound = SoundComponent.Cast(owner.FindComponent(SoundComponent));
+		vector mins, maxs;
+		owner.GetBounds(mins, maxs);
+		m_fBoundRadius = Math.Max(vector.Distance(mins, maxs) * 0.5 + 2, 5);
+		if (!m_aRayElevations || m_aRayElevations.IsEmpty())
+			m_aRayElevations = {15, 8, 3, 0, -2, -4, -7, -11, -16, -24, -35, -50};
+		if (!m_aSideElevations || m_aSideElevations.IsEmpty())
+			m_aSideElevations = {3, 0, -4, -11, -24};
+		SetEventMask(owner, EntityEvent.FRAME);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Present warning state
+	R3D_ETAWSState GetState()
+	{
+		return m_eState;
+	}
+
+	//! Height above whatever is below (ground, trees, buildings), metres; -1 beyond the down ray
+	float GetRadarAltitude()
+	{
+		return m_fRadarAlt;
+	}
+
+	//! Seconds until the flight path straight on reaches the clearance; -1 when it does not within the look-ahead
+	float GetTimeToConflict()
+	{
+		return m_fTimeToConflict;
+	}
+
+	//! Lowest clearance the escape manoeuvre keeps with the pilot's reaction time, metres
+	float GetEscapeClearance()
+	{
+		return m_fPilotClearance;
+	}
+
+	//! The automatic fly-up has the controls
+	bool IsFlyingUp()
+	{
+		return m_bFlyingUp;
+	}
+
+	//! Control input the fly-up commands for this input type (only while IsFlyingUp)
+	float GetFlyUpInput(ADM_InputType type)
+	{
+		if (type == ADM_InputType.Elevator)
+			return m_fFlyUpElevator;
+		if (type == ADM_InputType.Aileron)
+			return m_fFlyUpAileron;
+		return 0;
+	}
+
+	//! True while the fly-up overrides this input type
+	bool OverridesInput(ADM_InputType type)
+	{
+		return m_bFlyingUp && (type == ADM_InputType.Elevator || type == ADM_InputType.Aileron || type == ADM_InputType.Rudder);
+	}
+
+	//! Short text of the state for displays: "PULL UP", "TERRAIN", "SINK RATE", "FLY UP" or empty
+	static string StateText(R3D_ETAWSState state)
+	{
+		switch (state)
+		{
+			case R3D_ETAWSState.SINK_RATE: return "SINK RATE";
+			case R3D_ETAWSState.TERRAIN: return "TERRAIN";
+			case R3D_ETAWSState.PULL_UP: return "PULL UP";
+			case R3D_ETAWSState.FLY_UP: return "FLY UP";
+		}
+		return "";
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override void EOnFrame(IEntity owner, float timeSlice)
+	{
+		m_bSimulating = !m_Rpl || m_Rpl.IsOwner();
+		// a dedicated server shows nothing; it only works here when it simulates the aircraft
+		if (System.IsConsoleApp() && !m_bSimulating)
+			return;
+
+		if (!m_Data)
+			m_Data = new R3D_AircraftFlightData(owner);
+		m_Data.Update(timeSlice);	// load factor, for the fly-up
+
+		float now = owner.GetWorld().GetWorldTime() / 1000.0;
+		if (now >= m_fNextUpdate)
+		{
+			m_fNextUpdate = now + 1 / Math.Max(m_fUpdateRate, 1);
+			UpdateState(owner, now);
+			PublishSignals();
+			PlaySounds(now);
+		}
+		if (m_bFlyingUp)
+			FlyUp(owner, timeSlice);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void UpdateState(IEntity owner, float now)
+	{
+		Physics ph = owner.GetPhysics();
+		m_aDebug.Clear();
+		vector pos = owner.GetOrigin();
+		m_fRadarAlt = TraceDown(owner, pos);
+
+		vector vel;
+		if (ph)
+			vel = ph.GetVelocity();
+		float speed = vel.Length();
+		bool powered = m_Data.HasPower();
+		bool onGround = AnyWheelContact();
+		bool destroyed = !ph || !ph.IsDynamic();
+		if (onGround)
+			m_fLastGroundTime = now;
+		if (!powered || onGround || speed < m_fMinSpeed || destroyed)
+		{
+			m_eState = R3D_ETAWSState.INHIBITED;
+			m_bFlyingUp = false;
+			m_fTimeToConflict = -1;
+			return;
+		}
+
+		vector track = Vector(vel[0], 0, vel[2]);
+		float groundSpeed = track.Length();
+		if (groundSpeed < 1)
+			track = owner.VectorToParent(vector.Forward);
+		track[1] = 0;
+		track.Normalize();
+		groundSpeed = Math.Max(groundSpeed, 1);
+		float gamma = Math.Atan2(vel[1], groundSpeed);	// flight path angle, radians
+		float roll = owner.GetYawPitchRoll()[2];
+
+		SenseAhead(owner, pos, track, Math.Clamp(speed * m_fLookAheadTime, m_fMinRange, m_fMaxRange));
+
+		bool gearDown = m_Controller && m_Controller.IsGearDeployed();
+		float clearance = m_fClearance;
+		if (gearDown)
+			clearance = 0;
+
+		// present flight path straight on: when it comes within the clearance, and when it would hit
+		m_fTimeToConflict = -1;
+		float timeToImpact = -1;
+		float tanG = Math.Tan(gamma);
+		for (int i = 0; i < m_aHitDist.Count(); i++)
+		{
+			float d = m_aHitDist[i];
+			if (d <= 0)
+				continue;
+			float pathY = pos[1] + d * tanG;
+			float t = d / groundSpeed;
+			if (pathY - m_aHitY[i] < clearance && (m_fTimeToConflict < 0 || t < m_fTimeToConflict))
+				m_fTimeToConflict = t;
+			if (pathY - m_aHitY[i] < 0 && (timeToImpact < 0 || t < timeToImpact))
+				timeToImpact = t;
+		}
+		// the warnings and the fly-up are for a flight path that leads into the ground: not for climbing out over
+		// trees just after takeoff, where only the escape model (a fixed climb angle) would call it marginal
+		// a straight path that comes within the clearance counts too: a turning aircraft flies into terrain the straight
+		// line only skims
+		bool headingIn = (timeToImpact >= 0 && timeToImpact < m_fLookAheadTime) || (m_fTimeToConflict >= 0 && m_fTimeToConflict < m_fLookAheadTime);
+		bool justAirborne = now - m_fLastGroundTime < m_fTakeoffInhibit;
+
+		// escape manoeuvre with the pilot's and with the fly-up's reaction time
+		m_fPilotClearance = EscapeClearance(pos[1], speed, gamma, roll, m_fPilotDelay);
+		m_fAutoClearance = EscapeClearance(pos[1], speed, gamma, roll, m_fAutoDelay);
+
+		bool autoOff = !m_bAutoFlyUp || SignalValue("TAWSAutoOff") > 0.5;
+		float sink = -vel[1];
+		if (gearDown)
+		{
+			// landing: only a hard impact counts
+			bool hard = sink > m_fGearDownSink && m_fTimeToConflict >= 0 && m_fTimeToConflict < m_fCautionTime;
+			if (hard && m_fPilotClearance < 0)
+				m_eState = R3D_ETAWSState.PULL_UP;
+			else if (hard)
+				m_eState = R3D_ETAWSState.SINK_RATE;
+			else
+				m_eState = R3D_ETAWSState.NONE;
+			m_bFlyingUp = false;
+			return;
+		}
+
+		// automatic fly-up: engage when the escape no longer keeps the buffer, release once climbing clear for a second
+		if (!autoOff && m_bSimulating)
+		{
+			if (!m_bFlyingUp && m_fAutoClearance < m_fFlyUpBuffer && headingIn && !justAirborne)
+			{
+				m_bFlyingUp = true;
+				m_fFlyUpClearSince = -1;
+				m_fElevTrim = 0;
+				Print(string.Format("R3D TAWS: automatic fly-up, escape clearance %1 m, radar altitude %2 m", m_fAutoClearance.ToString(-1, 0), m_fRadarAlt.ToString(-1, 0)), LogLevel.NORMAL);
+			}
+			else if (m_bFlyingUp)
+			{
+				bool clear = gamma * Math.RAD2DEG > m_fClimbAngle * 0.5 && EscapeClearance(pos[1], speed, gamma, roll, 0) > m_fClearance * 1.5 && (m_fTimeToConflict < 0 || m_fTimeToConflict > m_fCautionTime);
+				if (!clear)
+					m_fFlyUpClearSince = -1;
+				else if (m_fFlyUpClearSince < 0)
+					m_fFlyUpClearSince = now;
+				else if (now - m_fFlyUpClearSince > 1)
+				{
+					m_bFlyingUp = false;
+					Print("R3D TAWS: fly-up complete, controls back to the pilot", LogLevel.NORMAL);
+				}
+			}
+		}
+		else
+			m_bFlyingUp = false;
+
+		float sinkLimit = 4 + Math.Max(m_fRadarAlt, 0) * 0.05;
+		bool sinking = m_fRadarAlt >= 0 && m_fRadarAlt < 600 && sink > sinkLimit;
+		if (m_bFlyingUp)
+			m_eState = R3D_ETAWSState.FLY_UP;
+		else if ((m_fPilotClearance < m_fClearance && headingIn) || (sinking && sink > sinkLimit * 1.6))
+			m_eState = R3D_ETAWSState.PULL_UP;
+		else if (m_fTimeToConflict >= 0 && m_fTimeToConflict < m_fCautionTime)
+			m_eState = R3D_ETAWSState.TERRAIN;
+		else if (sinking)
+			m_eState = R3D_ETAWSState.SINK_RATE;
+		else
+			m_eState = R3D_ETAWSState.NONE;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Height above the first thing straight below, metres; -1 when nothing within the down range
+	protected float TraceDown(IEntity owner, vector pos)
+	{
+		vector start = pos - Vector(0, m_fBoundRadius * 0.5, 0);
+		float frac = Trace(owner, start, start - Vector(0, m_fDownRange, 0));
+		if (frac >= 1)
+			return -1;
+		vector hit = start - Vector(0, m_fDownRange * frac, 0);
+		AddDebugLine(start, hit, 0xff00ffff);
+		return pos[1] - hit[1];
+	}
+
+	//! Fan of rays ahead along the ground track; fills the terrain points
+	protected void SenseAhead(IEntity owner, vector pos, vector track, float range)
+	{
+		m_aHitDist.Clear();
+		m_aHitY.Clear();
+		foreach (float el : m_aRayElevations)
+			CastAhead(owner, pos, track, 0, el, range);
+		if (m_fSideAzimuth > 0 && m_aSideElevations)
+		{
+			foreach (float sel : m_aSideElevations)
+			{
+				CastAhead(owner, pos, track, -m_fSideAzimuth, sel, range);
+				CastAhead(owner, pos, track, m_fSideAzimuth, sel, range);
+			}
+		}
+		// the radar altimeter hit counts as ground at the aircraft
+		if (m_fRadarAlt >= 0)
+		{
+			m_aHitDist.Insert(0.01);
+			m_aHitY.Insert(pos[1] - m_fRadarAlt);
+		}
+	}
+
+	protected void CastAhead(IEntity owner, vector pos, vector track, float azimuth, float elevation, float range)
+	{
+		float ca = Math.Cos(azimuth * Math.DEG2RAD);
+		float sa = Math.Sin(azimuth * Math.DEG2RAD);
+		vector h = Vector(track[0] * ca + track[2] * sa, 0, track[2] * ca - track[0] * sa);
+		float ce = Math.Cos(elevation * Math.DEG2RAD);
+		vector dir = h * ce + Vector(0, Math.Sin(elevation * Math.DEG2RAD), 0);
+		vector start = pos + dir * m_fBoundRadius;
+		vector end = pos + dir * range;
+		float frac = Trace(owner, start, end);
+		if (frac >= 1)
+		{
+			AddDebugLine(start, end, 0x4000ff00);
+			return;
+		}
+		vector hit = start + (end - start) * frac;
+		AddDebugLine(start, hit, 0xffff8000);
+		// distance along the ground track (side rays project onto it) and the height of the point
+		m_aHitDist.Insert(vector.Dot(hit - pos, track));
+		m_aHitY.Insert(hit[1]);
+	}
+
+	//! Fraction of the segment before the first hit (terrain, objects, sea surface), 1 for none
+	protected float Trace(IEntity owner, vector start, vector end)
+	{
+		TraceParam tp = new TraceParam();
+		tp.Start = start;
+		tp.End = end;
+		tp.Flags = TraceFlags.WORLD | TraceFlags.ENTS | TraceFlags.OCEAN;
+		tp.LayerMask = EPhysicsLayerPresets.Projectile;
+		tp.Exclude = owner;
+		return owner.GetWorld().TraceMove(tp, null);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Lowest clearance over the terrain points of the escape manoeuvre: straight on for the reaction time, roll wings
+	//! level, then pull at m_fRecoveryG until climbing at m_fClimbAngle, then straight on. In the vertical plane along
+	//! the ground track (the turn while rolling out is ignored). 1e9 when there are no terrain points.
+	protected float EscapeClearance(float y0, float speed, float gamma, float rollDeg, float delay)
+	{
+		if (m_aHitDist.IsEmpty())
+			return 1e9;
+		float maxDist;
+		foreach (float hd : m_aHitDist)
+			maxDist = Math.Max(maxDist, hd);
+
+		// path samples: distance along the track and height
+		array<float> px = {0};
+		array<float> py = {y0};
+		float x = 0;
+		float y = y0;
+		float g = gamma;
+		// an aircraft already climbing steeper than the escape climb keeps its climb: no nuisance warning in a steep climb-out
+		float climb = Math.Max(m_fClimbAngle * Math.DEG2RAD, gamma);
+		float rollTime = Math.AbsFloat(rollDeg) / Math.Max(m_fRollRate, 1);
+		float v = Math.Max(speed, 1);
+		const float DT = 0.25;
+		float t = 0;
+		while (x < maxDist && t < 120)
+		{
+			t += DT;
+			if (t > delay + rollTime && g < climb)
+				g = Math.Min(g + 9.81 * (m_fRecoveryG - Math.Cos(g)) / v * DT, climb);
+			x += v * Math.Cos(g) * DT;
+			y += v * Math.Sin(g) * DT;
+			px.Insert(x);
+			py.Insert(y);
+		}
+
+		float worst = 1e9;
+		int n = px.Count();
+		for (int i = 0; i < m_aHitDist.Count(); i++)
+		{
+			float d = m_aHitDist[i];
+			if (d < 0)
+				continue;
+			// path height at d, linear between samples
+			float pathY = py[n - 1];
+			for (int k = 1; k < n; k++)
+			{
+				if (px[k] < d)
+					continue;
+				float span = px[k] - px[k - 1];
+				float f = 0;
+				if (span > 0.001)
+					f = (d - px[k - 1]) / span;
+				pathY = py[k - 1] + (py[k] - py[k - 1]) * f;
+				break;
+			}
+			worst = Math.Min(worst, pathY - m_aHitY[i]);
+		}
+		return worst;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Fly-up: wings level, then hold the recovery load factor (elevator from the g error, with a slow trim term)
+	protected void FlyUp(IEntity owner, float timeSlice)
+	{
+		float roll = owner.GetYawPitchRoll()[2];
+		float dt = Math.Max(timeSlice, 0.001);
+		float rollRate = (roll - m_fLastRoll) / dt;
+		if (Math.AbsFloat(rollRate) > 360)
+			rollRate = 0;	// wrapped past 180, or the first frame
+		m_fLastRoll = roll;
+		m_fFlyUpAileron = Math.Clamp(-roll * 0.04 - rollRate * 0.03, -1, 1) * m_iRollRightSign;
+
+		float gNow = 1;
+		if (m_Data)
+			gNow = m_Data.GetG();
+		// pull only once the wings are nearly level, so the lift points up
+		float wantG = 1;
+		if (Math.AbsFloat(roll) < 45)
+			wantG = m_fRecoveryG;
+		float err = wantG - gNow;
+		m_fElevTrim = Math.Clamp(m_fElevTrim + err * 0.3 * timeSlice, -0.5, 0.8);
+		m_fFlyUpElevator = Math.Clamp(m_fElevTrim + err * m_fFlyUpGain, -0.4, 1) * m_iPullSign;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected bool AnyWheelContact()
+	{
+		if (!m_Wheels)
+			return false;
+		for (int i = 0, n = m_Wheels.WheelCount(); i < n; i++)
+		{
+			if (m_Wheels.WheelHasContact(i))
+				return true;
+		}
+		return false;
+	}
+
+	protected float SignalValue(string name)
+	{
+		if (!m_Signals)
+			return 0;
+		int i = m_Signals.FindSignal(name);
+		if (i == -1)
+			return 0;
+		return m_Signals.GetSignalValue(i);
+	}
+
+	protected void PublishSignals()
+	{
+		if (!m_Signals)
+			return;
+		if (m_iStateSignal == -1)
+			m_iStateSignal = m_Signals.AddOrFindSignal("TAWSState");
+		if (m_iTimeSignal == -1)
+			m_iTimeSignal = m_Signals.AddOrFindSignal("TAWSTime");
+		if (m_iRadarSignal == -1)
+			m_iRadarSignal = m_Signals.AddOrFindSignal("RadarAltitude");
+		m_Signals.SetSignalValue(m_iStateSignal, m_eState);
+		m_Signals.SetSignalValue(m_iTimeSignal, m_fTimeToConflict);
+		m_Signals.SetSignalValue(m_iRadarSignal, m_fRadarAlt);
+	}
+
+	protected void PlaySounds(float now)
+	{
+		if (!m_Sound || now < m_fNextSound)
+			return;
+		string ev;
+		if (m_eState == R3D_ETAWSState.PULL_UP || m_eState == R3D_ETAWSState.FLY_UP)
+			ev = m_sWarningSound;
+		else if (m_eState == R3D_ETAWSState.TERRAIN || m_eState == R3D_ETAWSState.SINK_RATE)
+			ev = m_sCautionSound;
+		if (ev.IsEmpty())
+			return;
+		m_Sound.SoundEvent(ev);
+		m_fNextSound = now + m_fSoundRepeat;
+	}
+
+	protected void AddDebugLine(vector a, vector b, int color)
+	{
+#ifdef ENABLE_DIAG
+		if (!m_bDebugDraw)
+			return;
+		vector pts[2];
+		pts[0] = a;
+		pts[1] = b;
+		m_aDebug.Insert(Shape.CreateLines(color, ShapeFlags.NOZBUFFER, pts, 2));
+#endif
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Switches the debug drawing of rays (for tests)
+	void SetDebugDraw(bool on)
+	{
+		m_bDebugDraw = on;
+	}
+
+	//! One line about the state (for tests and debugging)
+	string DebugState()
+	{
+		return string.Format("%1, radar alt %2 m, conflict in %3 s, escape clearance pilot %4 m / auto %5 m, %6 terrain points, fly-up %7 (elev %8 ail %9)",
+			typename.EnumToString(R3D_ETAWSState, m_eState), m_fRadarAlt.ToString(-1, 0), m_fTimeToConflict.ToString(-1, 1), m_fPilotClearance.ToString(-1, 0), m_fAutoClearance.ToString(-1, 0), m_aHitDist.Count(), m_bFlyingUp, m_fFlyUpElevator.ToString(-1, 2), m_fFlyUpAileron.ToString(-1, 2));
+	}
+}
+
+enum R3D_ETAWSSign
+{
+	MINUS_ONE = -1,
+	PLUS_ONE = 1
+}

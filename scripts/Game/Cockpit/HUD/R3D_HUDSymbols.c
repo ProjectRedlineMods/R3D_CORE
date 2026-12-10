@@ -363,6 +363,55 @@ class R3D_HUDReadout : R3D_HUDSymbol
 	}
 }
 
+//------------------------------------------------------------------------------------------------
+//! Terrain warning from R3D_TerrainAwarenessComponent (vehicle signal TAWSState): PULL UP blinking under a large X
+//! across the boresight (the break-away cue), FLY UP the same while the automatic fly-up flies, TERRAIN or SINK RATE as
+//! a steady caution. Nothing when the aircraft has no terrain awareness system.
+[BaseContainerProps(), BaseContainerCustomStringTitleField("Terrain warning")]
+class R3D_HUDTerrainWarning : R3D_HUDSymbol
+{
+	[Attribute("0 -3.5 0", UIWidgets.Coords, "Position of the text on the glass: degrees right of and above the boresight")]
+	vector m_vPos;
+
+	[Attribute("1.6", UIWidgets.EditBox, "Warning text height, degrees")]
+	float m_fTextSize;
+
+	[Attribute("1.1", UIWidgets.EditBox, "Caution text height, degrees")]
+	float m_fCautionSize;
+
+	[Attribute("5", UIWidgets.EditBox, "Half size of the break-away X, degrees (0: none)")]
+	float m_fCross;
+
+	[Attribute("2", UIWidgets.EditBox, "Blinks a second")]
+	float m_fBlinkRate;
+
+	override void Draw(R3D_HUDDraw d)
+	{
+		if (!d.m_Data.HasSignal("TAWSState"))
+			return;
+		R3D_ETAWSState state = Math.Round(d.m_Data.SignalValue("TAWSState"));
+		string text = R3D_TerrainAwarenessComponent.StateText(state);
+		if (text.IsEmpty())
+			return;
+		vector at = d.Off(d.m_vBore, m_vPos[0], m_vPos[1]);
+		if (state == R3D_ETAWSState.TERRAIN || state == R3D_ETAWSState.SINK_RATE)
+		{
+			d.Text(text, at, m_fCautionSize);
+			return;
+		}
+		if (m_fCross > 0)
+		{
+			vector c = d.m_vBore;
+			d.Seg(d.Off(c, -m_fCross, -m_fCross), d.Off(c, m_fCross, m_fCross));
+			d.Seg(d.Off(c, -m_fCross, m_fCross), d.Off(c, m_fCross, -m_fCross));
+		}
+		float t = d.m_World.GetWorldTime() / 1000.0;
+		if (state == R3D_ETAWSState.PULL_UP && Math.Mod(t * m_fBlinkRate, 1) > 0.6)
+			return;
+		d.Text(text, at, m_fTextSize);
+	}
+}
+
 enum R3D_EHUDAlign
 {
 	LEFT,
