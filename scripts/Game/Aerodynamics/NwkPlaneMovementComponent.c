@@ -30,6 +30,78 @@ class NwkPlaneMovementComponent : ScriptGameComponent
 		curStateTime = System.GetTickCount();
 		
 		SetEventMask(owner, EntityEvent.POSTFRAME);	
+		if (Replication.IsServer() && m_RplComponent && GetGame().GetCallqueue())
+			GetGame().GetCallqueue().CallLater(KeepAboardStreamed, 1000, true);
+	}
+	
+	//------------------------------------------------------------------------------------------------
+	// Players aboard keep the aircraft: streamed by distance, a fast aircraft flown by the server (AI, autopilot)
+	// dropped out of a seated player's streaming within seconds, seat and all, leaving them falling on their machine
+	// while the server still had them aboard. Server: every player seated aboard has the aircraft always sent to their
+	// connection; one who leaves gets the normal streaming back.
+	protected ref array<int> m_aStreamedTo = {};
+	
+	protected void KeepAboardStreamed()
+	{
+		if (!m_Owner || !m_RplComponent)
+			return;
+		// by player, not by seat list: a seat on a child part counts however its compartments are registered
+		array<int> aboard = {};
+		PlayerManager players = GetGame().GetPlayerManager();
+		if (players)
+		{
+			array<int> ids = {};
+			players.GetPlayers(ids);
+			foreach (int pid : ids)
+			{
+				ChimeraCharacter who = ChimeraCharacter.Cast(players.GetPlayerControlledEntity(pid));
+				if (!who || !who.GetCompartmentAccessComponent())
+					continue;
+				BaseCompartmentSlot seat = who.GetCompartmentAccessComponent().GetCompartment();
+				if (seat && seat.GetOwner() && seat.GetOwner().GetRootParent() == m_Owner)
+					aboard.Insert(pid);
+			}
+		}
+		foreach (int id : aboard)
+		{
+			if (m_aStreamedTo.Contains(id))
+				continue;
+			PlayerController pc = players.GetPlayerController(id);
+			if (!pc)
+				continue;
+			m_RplComponent.EnableStreamingConNode(pc.GetRplIdentity(), false);
+			m_aStreamedTo.Insert(id);
+		}
+		for (int i = m_aStreamedTo.Count() - 1; i >= 0; i--)
+		{
+			int id = m_aStreamedTo[i];
+			if (aboard.Contains(id))
+				continue;
+			PlayerController pc = players.GetPlayerController(id);
+			if (pc)
+				m_RplComponent.EnableStreamingConNode(pc.GetRplIdentity(), true);
+			m_aStreamedTo.Remove(i);
+		}
+	}
+	
+	override protected void OnDelete(IEntity owner)
+	{
+		if (GetGame() && GetGame().GetCallqueue())
+			GetGame().GetCallqueue().Remove(KeepAboardStreamed);
+		PlayerManager players;
+		if (GetGame())
+			players = GetGame().GetPlayerManager();
+		if (players && m_RplComponent)
+		{
+			foreach (int id : m_aStreamedTo)
+			{
+				PlayerController pc = players.GetPlayerController(id);
+				if (pc)
+					m_RplComponent.EnableStreamingConNode(pc.GetRplIdentity(), true);
+			}
+		}
+		m_aStreamedTo.Clear();
+		super.OnDelete(owner);
 	}
 	
 	override event protected bool OnTicksOnRemoteProxy() { return true; };

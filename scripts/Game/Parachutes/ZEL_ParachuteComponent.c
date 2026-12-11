@@ -647,6 +647,14 @@ class ZEL_ParachuteComponent : ScriptComponent
 		// jumper on their own machine: get into the seat once the canopy is theirs
 		if (m_bJumper && !m_bBoarded && !m_bLanded && !m_bLandSent)
 			Board();
+		// a canopy given to the jumper's machine can arrive with its physics asleep there; the simulate step (which
+		// starts it) is not called for a sleeping body, so it is woken here, every frame it is found asleep in flight
+		if (m_bJumper && !m_bLanded && !m_bLandSent && Simulates())
+		{
+			Physics own = GetOwner().GetPhysics();
+			if (own && !own.IsActive())
+				own.SetActive(ActiveState.ACTIVE);
+		}
 		// landed: the jumper's machine keeps trying until they are out (getting out can be refused for a moment)
 		if (m_bLandSent || m_bLanded)
 		{
