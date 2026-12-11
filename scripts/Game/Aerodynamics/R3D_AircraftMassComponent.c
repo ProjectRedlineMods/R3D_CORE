@@ -109,14 +109,15 @@ class R3D_AircraftMassComponent : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! Vehicles hanging in the hierarchy below the aircraft (cargo slots), not counting the vehicles inside them twice
+	//! Vehicles and loadable cargo (pallets) hanging in the hierarchy below the aircraft (cargo slots), not counting the
+	//! vehicles inside them twice
 	protected float AttachedVehicleMass(IEntity parent)
 	{
 		float total = 0;
 		IEntity child = parent.GetChildren();
 		while (child)
 		{
-			if (Vehicle.Cast(child) && child.GetPhysics())
+			if ((Vehicle.Cast(child) || child.FindComponent(R3D_LoadableCargoComponent)) && child.GetPhysics())
 				total += child.GetPhysics().GetMass();
 			else
 				total += AttachedVehicleMass(child);
@@ -160,6 +161,12 @@ class R3D_AircraftMassComponent : ScriptComponent
 	float GetPayload()
 	{
 		return m_fSupplyKg + m_fCargoKg + m_fPeopleKg + m_fExtraPayload;
+	}
+
+	//! Vehicles and pallets in the cargo slots, kg (part of the payload)
+	float GetCargoMass()
+	{
+		return m_fCargoKg;
 	}
 
 	float GetFuelMass()

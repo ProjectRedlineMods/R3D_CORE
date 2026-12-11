@@ -1,0 +1,11 @@
+AnimSrcGraph {
+ AnimSetTemplate "{C9445B266548AC23}Assets/ZEL_Parachutes/Parachute/workspace/Parachute.ast"
+ ControlTemplate AnimSrcGCT "{5CE52EAC615F838A}" {
+ }
+ Debug AnimSrcGD "{5CE52EAC615F83A3}" {
+ }
+ GraphFilesResourceNames {
+  "{F4B8239CCC2E11E0}Assets/ZEL_Parachutes/Parachute/workspace/Parachute.agf"
+ }
+ DefaultRunNode "MasterControl"
+}

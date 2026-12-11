@@ -1,0 +1,92 @@
+GenericEntity {
+ ID "112139066941AE2C"
+ components {
+  MeshObject "{DF040830AD401E26}" {
+   Object "{91CB4D67B467EEAC}Assets/ZEL_Parachutes/Parachute/Parachute.xob"
+  }
+  RigidBody "{9D68F552E568713E}" {
+   Mass 15
+   CenterOfMass 0 4 0
+   ModelGeometry 1
+  }
+  Hierarchy "{D99A9D6C3792A38C}" {
+  }
+  RplComponent "{D8B302C37FECD4B1}" {
+   "Rpl State Override" Runtime
+  }
+  NwkPlaneMovementComponent "{1D8A0A67EF59A336}" {
+   m_bInterpolate 1
+  }
+  ZEL_ParachuteComponent "{FB0A024DDF34472D}" {
+   m_fDragCoefficient 1
+   m_fArea 75
+   m_vCanopyCentre 0 6 0
+   m_fOpenTime 3.2
+   m_sCollapseBone "body"
+  }
+  ControllersManagerComponent "{6A1E2C0D4B7F9E31}" {
+  }
+  SCR_BaseCompartmentManagerComponent "{B184C8950E75587D}" {
+   DoorInfoList {
+    CompartmentDoorInfo "{B184C8950E755890}" {
+     EntryPositionInfo PointInfo "{B184C8950E755891}" {
+      PivotID "Scene_Root"
+     }
+     FakeDoor 1
+    }
+   }
+   CompartmentSlots {
+    CargoCompartmentSlot jumper {
+     CompartmentUniqueName "ZEL_Parachute_Jumper"
+     GetOutAction SCR_GetOutAction "{B184C8950E755883}" {
+      ParentContextList {
+       "Default"
+      }
+      Duration 0.1
+     }
+     JumpOutAction SCR_JumpOutAction "{B184C8950E755887}" {
+      ParentContextList {
+       "Default"
+      }
+      Duration 0.1
+     }
+     PassengerPositionInfo EntitySlotInfo JumperPos {
+     }
+     ForcedFreeLook 1
+     DoorInfoList {
+      0
+     }
+     OverrideExitPositionInfo PointInfo "{B184C8950E755892}" {
+     }
+     CanOccupantEquipGadget 0
+    }
+   }
+  }
+  SCR_VehicleCameraDataComponent "{B184C8950E755893}" {
+   m_fHeight 0.5
+   m_fBobScale 0
+   m_3rdPersonRollFactor 1
+   m_fAngleFirstPerson 12
+  }
+  ActionsManagerComponent "{11E240567B690997}" {
+   ActionContexts {
+    UserActionContext "{11E240567B690998}" {
+     ContextName "Default"
+     Position PointInfo "{11E240567B690999}" {
+     }
+    }
+   }
+   AllowCrossHierarchy 1
+  }
+  BaseItemAnimationComponent "{B184C8950E755894}" {
+   AnimGraph "{DBB63D26528D78D0}Assets/ZEL_Parachutes/Parachute/workspace/Parachute.agr"
+   AnimInstance "{0A77E80F56454AC0}Assets/ZEL_Parachutes/Parachute/workspace/Parachute_Vehicle.asi"
+   StartNode "MasterControl"
+   AnimInjection AnimationAttachmentInfo "{B184C8950E755895}" {
+    AnimGraph "{DBB63D26528D78D0}Assets/ZEL_Parachutes/Parachute/workspace/Parachute.agr"
+    AnimInstance "{1CB71EA6959DA2F4}Assets/ZEL_Parachutes/Parachute/workspace/Parachute_Player.asi"
+    BindingName "Vehicle"
+   }
+  }
+ }
+}

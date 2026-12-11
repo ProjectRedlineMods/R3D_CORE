@@ -53,6 +53,14 @@ class NwkPlaneMovementComponent : ScriptGameComponent
 		auto physics = owner.GetPhysics();
 		if (!physics)
 			return;
+		// riding on something (a pallet in a cargo slot): the parent carries it, so nothing is streamed or replayed,
+		// and the first update after it is let go starts the interpolation afresh
+		if (owner.GetParent())
+		{
+			m_bNoRemoteState = true;
+			curStateTime = prevStateTime;
+			return;
+		}
 
 		float curTime = System.GetTickCount();
 		if (m_RplComponent.IsOwner())
@@ -131,7 +139,7 @@ class NwkPlaneMovementComponent : ScriptGameComponent
 			return;
 		
 		auto physics = GetOwner().GetPhysics();
-		if (!physics)
+		if (!physics || GetOwner().GetParent())
 			return;
 
 		physics.SetVelocity(velocity);
@@ -172,7 +180,8 @@ class NwkPlaneMovementComponent : ScriptGameComponent
 		Rpc(Rpc_Broadcast_ReceiveNewStates, mat, velocity, angularVelocity);
 	}
 	
-	[RplRpc(RplChannel.Unreliable, RplRcver.Broadcast)]
+	// not back to the owner, which sent it (and would discard it): one stream fewer per client-owned aircraft
+	[RplRpc(RplChannel.Unreliable, RplRcver.Broadcast, RplCondition.NoOwner)]
 	void Rpc_Broadcast_ReceiveNewStates(vector mat[4], vector velocity, vector angularVelocity)
 	{
 		UpdateStateInformation(mat, velocity, angularVelocity);

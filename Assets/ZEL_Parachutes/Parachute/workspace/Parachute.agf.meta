@@ -1,0 +1,15 @@
+MetaFileClass {
+ Name "{F4B8239CCC2E11E0}Assets/ZEL_Parachutes/Parachute/workspace/Parachute.agf"
+ Configurations {
+  AnimGraphFileResourceClass PC {
+  }
+  AnimGraphFileResourceClass XBOX_ONE : PC {
+  }
+  AnimGraphFileResourceClass XBOX_SERIES : PC {
+  }
+  AnimGraphFileResourceClass PS4 : PC {
+  }
+  AnimGraphFileResourceClass HEADLESS : PC {
+  }
+ }
+}

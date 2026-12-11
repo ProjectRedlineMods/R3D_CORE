@@ -49,6 +49,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected int m_iStallWarningSignal = -1;	// 1 while a wing section is within m_fStallWarnMargin of its stall
 	protected float m_fStallMargin = 30;
 	protected int m_iStallSection = -1;		// wing * 100 + section nearest its stall
+	protected float m_fWingStallMargin = 30;	// main wing, pitch-up side only
 	protected bool m_bIsDestroyed = false;
 	
 	protected vector m_vAerodynamicCenter = vector.Zero;
@@ -190,6 +191,13 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		return m_fStallMargin;
 	}
 
+	//! Degrees of angle of attack left before the main wing stalls nose up (the tailplane and the negative side left
+	//! out): what stall protection eases the nose down for. Machine simulating the aircraft.
+	float GetWingStallMargin()
+	{
+		return m_fWingStallMargin;
+	}
+
 	//! Wing index * 100 + section index nearest its stall, -1 for none
 	int GetStallSection()
 	{
@@ -292,6 +300,12 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		float stallMargin = 30;
 		int stallSection = -1;
 		bool flying = flowVelocity.LengthSq() > 400;
+		// the main wing's pitch-up stall only: wings of at least 3/4 of the largest wing's area, positive side. The
+		// tailplane and a negative angle of attack (pushing over) are left out: easing the nose down does not help them.
+		float wingStallMargin = 30;
+		float mainArea = 0;
+		foreach (ADM_Wing w : m_Wings)
+			mainArea = Math.Max(mainArea, w.GetSurfaceArea());
 
 		for (int i = 0; i < m_Wings.Count(); i++)
 		{
@@ -348,6 +362,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 						stallMargin = margin;
 						stallSection = i * 100 + j;
 					}
+					// 3/4, not 1/2: the C-130's tailplane (42 m2) is more than half of one wing half (76 m2)
+				if (m_Wings[i].GetSurfaceArea() >= 0.75 * mainArea)
+						wingStallMargin = Math.Min(wingStallMargin, curSection.m_fStallAoA - angleOfAttack);
 				}
 
 				//float dist = (angleOfAttack + 90) / 180;
@@ -395,6 +412,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 
 		m_fStallMargin = stallMargin;
 		m_iStallSection = stallSection;
+		m_fWingStallMargin = wingStallMargin;
 		if (m_SignalsManager && m_iStallMarginSignal != -1)
 		{
 			m_SignalsManager.SetSignalValue(m_iStallMarginSignal, Math.Clamp(stallMargin, -30, 30));

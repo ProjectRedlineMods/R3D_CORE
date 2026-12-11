@@ -1,0 +1,4 @@
+MatPBRBasic {
+ BCRMap "{68D22593B3238948}Assets/ZEL_Parachutes/463L_Master_Pallet/Data/463L_Master_Pallet_BCR.edds"
+ NMOMap "{500A9E016A54DBD6}Assets/ZEL_Parachutes/463L_Master_Pallet/Data/463L_Master_Pallet_NMO.edds"
+}

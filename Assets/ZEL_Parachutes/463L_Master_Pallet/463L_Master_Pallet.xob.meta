@@ -1,0 +1,50 @@
+MetaFileClass {
+ Name "{8D7A342B80C48150}Assets/ZEL_Parachutes/463L_Master_Pallet/463L_Master_Pallet.xob"
+ Configurations {
+  FBXResourceClass PC {
+   ExportSceneHierarchy 1
+   MaterialAssigns {
+    MaterialAssignClass "{658D6A32D5D63E3E}" {
+     SourceMaterial "463L_Master_Pallet"
+     AssignedMaterial "{C052959EC90738A6}Assets/ZEL_Parachutes/463L_Master_Pallet/Data/463L_Master_Pallet.emat"
+    }
+   }
+   MeshParams {
+    MeshParam "463L_Master_Pallet" {
+    }
+   }
+   GeometryParams {
+    GeometryParam UBX_Pallet {
+     LayerPreset "PropFireView"
+     SurfaceProperties {
+      "{CE9253778DD8FBDE}Common/Materials/Game/metal.gamemat"
+     }
+     Mass 1300
+     Margin 0
+    }
+   }
+   Common TXOCommonClass "{658D6A32D5FB06DD}" : "{0877E7C4BB2B2C9A}Configs/System/ResourceTypes/PC/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_ONE : PC {
+   Common TXOCommonClass "{658D6A32D5FB136F}" : "{9D5B6207F7628CE2}Configs/System/ResourceTypes/XBOX_ONE/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_SERIES : PC {
+   Common TXOCommonClass "{658D6A32D5FB13FB}" : "{DD9F02115C764647}Configs/System/ResourceTypes/XBOX_SERIES/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS4 : PC {
+   Common TXOCommonClass "{658D6A32D5FB145B}" : "{53EC476BC921D99A}Configs/System/ResourceTypes/PS4/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS5 : PC {
+   Common TXOCommonClass "{658D6A32D5FB1432}" : "{F62AA8E7B8EA9D26}configs/ResourceTypes/PS5/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass HEADLESS : PC {
+   Common TXOCommonClass "{658D6A32D5FB14F3}" : "{3A5B3356978039E8}Configs/System/ResourceTypes/HEADLESS/MeshObjectCommon.conf" {
+   }
+  }
+ }
+}

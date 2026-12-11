@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{C052959EC90738A6}Assets/ZEL_Parachutes/463L_Master_Pallet/Data/463L_Master_Pallet.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

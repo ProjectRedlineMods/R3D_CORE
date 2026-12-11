@@ -1,5 +1,19 @@
 class R3D_LoadableCargoSlot : EntitySlotInfo {};
 
+class R3D_LoadableCargoComponentClass : ScriptComponentClass {}
+
+//! Marks something that is not a vehicle (a 463L pallet) as cargo an aircraft can load, and airdrop
+class R3D_LoadableCargoComponent : ScriptComponent
+{
+	[Attribute("Pallet", desc: "Name shown in the load action")]
+	protected string m_sDisplayName;
+
+	string GetDisplayName()
+	{
+		return m_sDisplayName;
+	}
+}
+
 class R3D_LoadAircraftCargoAction : ScriptedUserAction
 {
 	ADM_AirplaneControllerComponent m_AirplaneController;
@@ -47,7 +61,9 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 	ref array<IEntity> targets = {};
 	bool QueryCallback(IEntity e)
 	{
-		if (e != GetOwner() && e.Type().IsInherited(BaseVehicle))
+		if (e == GetOwner() || e.GetParent())
+			return true;
+		if (e.Type().IsInherited(BaseVehicle) || e.FindComponent(R3D_LoadableCargoComponent))
 			targets.Insert(e);
 		return true;
 	}
@@ -84,7 +100,7 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 	
 	//------------------------------------------------------------------------------------------------
 	//! The cargo slot (found once)
-	protected R3D_LoadableCargoSlot GetCargoSlot()
+	R3D_LoadableCargoSlot GetCargoSlot()
 	{
 		if (m_TargetSlot || !m_SlotManager)
 			return m_TargetSlot;
@@ -100,7 +116,7 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 
 	//! What is in the cargo slot now. Read from the slot itself, not remembered by this action, so every machine
 	//! (and a player who joins later) sees the same thing as the server.
-	protected IEntity GetCurrentCargo()
+	IEntity GetCurrentCargo()
 	{
 		R3D_LoadableCargoSlot slot = GetCargoSlot();
 		if (!slot)
@@ -113,6 +129,10 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 	//! player's menu showed only exists on the player's machine.
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
+		// the server moves the cargo; the slot's attachment reaches every machine (run everywhere, a machine that
+		// saw the slot differently could load where the server unloads)
+		if (!Replication.IsServer())
+			return;
 		R3D_LoadableCargoSlot slot = GetCargoSlot();
 		if (!slot || !slot.IsEnabled()) return;
 		
@@ -159,8 +179,11 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		outName = "Load Vehicle (None)";
 		if (loadTarget) {
 			SCR_EditableVehicleComponent editinfo = SCR_EditableVehicleComponent.Cast(loadTarget.FindComponent(SCR_EditableVehicleComponent));
+			R3D_LoadableCargoComponent cargo = R3D_LoadableCargoComponent.Cast(loadTarget.FindComponent(R3D_LoadableCargoComponent));
 			if (editinfo)
 				outName = string.Format("Load Vehicle (%1)", editinfo.GetDisplayName());
+			else if (cargo)
+				outName = string.Format("Load Cargo (%1)", cargo.GetDisplayName());
 			else
 				outName = "Load Vehicle (Unknown)";
 		}
@@ -193,6 +216,10 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		override bool CanBeShownScript(IEntity user)
 	{
 		// TODO: Check for JM/Pilot role to prevent people from trolling and throwing cargo out, lol
+		// in flight the cargo leaves under a canopy (R3D_AirdropCargoAction), not by letting go of it
+		R3D_ParatroopDropComponent drop = R3D_ParatroopDropComponent.Cast(GetOwner().GetRootParent().FindComponent(R3D_ParatroopDropComponent));
+		if (GetCurrentCargo() && drop && drop.IsAirborne())
+			return false;
 		return true;
 	}
 }
