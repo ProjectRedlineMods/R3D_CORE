@@ -17,6 +17,7 @@ class NwkPlaneMovementComponent : ScriptGameComponent
 	protected vector curVelocity;
 	protected vector curAngularVelocity;
 	protected float curStateTime;
+	protected bool m_bNoRemoteState;	// simulated here until now: the next remote update starts the interpolation afresh
 	
 	override void OnPostInit(IEntity owner)
 	{
@@ -35,20 +36,55 @@ class NwkPlaneMovementComponent : ScriptGameComponent
 	
 	private float m_fLastSendTime = -float.MAX;
 	private float m_fUpdateDelay = 50;
+	private float m_fRestDelay = 2000;		// ms between updates while at rest
+	private int m_iRestSends;				// updates sent since it came to rest
+	static const int REST_FINAL_SENDS = 3;	// the resting state is sent this many times at the normal rate
+
+	//! Not moving: no physics, asleep, or slower than about 0.1 m/s and 0.6 deg/s
+	protected bool IsResting(Physics physics)
+	{
+		if (!physics || !physics.IsActive())
+			return true;
+		return physics.GetVelocity().LengthSq() < 0.01 && physics.GetAngularVelocity().LengthSq() < 0.0001;
+	}
 	override event protected void EOnPostFrame(IEntity owner, float timeSlice)
 	{
 		super.EOnPostFrame(owner, timeSlice);
 		auto physics = owner.GetPhysics();
-		
+		if (!physics)
+			return;
+
 		float curTime = System.GetTickCount();
 		if (m_RplComponent.IsOwner())
 		{
-			float dtSend = curTime - m_fLastSendTime;
-			if (dtSend > m_fUpdateDelay)
+			// a parked or stopped aircraft does not stream its position: after it comes to rest it sends the final
+			// state a few times, then only a slow heartbeat (lost packets, players who join later)
+			// no stored remote states while it simulates here: if ownership moves away, nothing stale is replayed
+			// before the new owner's first update
+			prevStateTime = curStateTime;
+			m_bNoRemoteState = true;
+			float delay = m_fUpdateDelay;
+			bool resting = IsResting(physics);
+			if (resting)
 			{
+				if (m_iRestSends >= REST_FINAL_SENDS)
+					delay = m_fRestDelay;
+			}
+			else
+				m_iRestSends = 0;
+			float dtSend = curTime - m_fLastSendTime;
+			if (dtSend > delay)
+			{
+				if (resting)
+					m_iRestSends++;
 				vector mat[4];
 				owner.GetTransform(mat);
-				Rpc(Rpc_Server_ReceiveNewStates, mat, physics.GetVelocity(), physics.GetAngularVelocity());
+				// the server, when it simulates the aircraft (AI, autopilot, empty), broadcasts directly instead of
+				// sending an RPC to itself; a client owner sends to the server, which applies it and broadcasts
+				if (Replication.IsServer())
+					Rpc(Rpc_Broadcast_ReceiveNewStates, mat, physics.GetVelocity(), physics.GetAngularVelocity());
+				else
+					Rpc(Rpc_Server_ReceiveNewStates, mat, physics.GetVelocity(), physics.GetAngularVelocity());
 				m_fLastSendTime = curTime;
 			}
 		} else {
@@ -95,7 +131,9 @@ class NwkPlaneMovementComponent : ScriptGameComponent
 			return;
 		
 		auto physics = GetOwner().GetPhysics();
-		
+		if (!physics)
+			return;
+
 		physics.SetVelocity(velocity);
 		physics.SetAngularVelocity(angularVelocity);
 		
@@ -103,7 +141,16 @@ class NwkPlaneMovementComponent : ScriptGameComponent
 		{
 			m_Owner.SetTransform(mat);
 		} else {
-			if (System.GetTickCount() != curStateTime)
+			if (m_bNoRemoteState)
+			{
+				// first update since it stopped simulating here: start from it, not from an old stored state
+				m_bNoRemoteState = false;
+				prevState = mat;
+				prevVelocity = velocity;
+				prevAngularVelocity = angularVelocity;
+				prevStateTime = System.GetTickCount() - 1;
+			}
+			else if (System.GetTickCount() != curStateTime)
 			{
 				prevState = curState;
 				prevStateTime = curStateTime;

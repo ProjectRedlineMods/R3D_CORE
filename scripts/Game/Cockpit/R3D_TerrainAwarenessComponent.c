@@ -119,6 +119,8 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 	protected bool m_bDebugDraw;
 
 	protected R3D_ETAWSState m_eState = R3D_ETAWSState.INHIBITED;
+	protected bool m_bLocalAboard;			// the local player is in this aircraft (machines that do not fly it)
+	protected float m_fNextAboardCheck;
 	protected float m_fRadarAlt = -1;
 	protected float m_fTimeToConflict = -1;
 	protected float m_fPilotClearance = 1e9;
@@ -236,6 +238,22 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 		// a dedicated server shows nothing; it only works here when it simulates the aircraft
 		if (System.IsConsoleApp() && !m_bSimulating)
 			return;
+		// other players' aircraft: its warnings are only seen and heard inside, so sense the terrain only while the
+		// local player is aboard (checked twice a second)
+		if (!m_bSimulating)
+		{
+			float t = owner.GetWorld().GetWorldTime() / 1000.0;
+			if (t >= m_fNextAboardCheck)
+			{
+				m_fNextAboardCheck = t + 0.5;
+				m_bLocalAboard = LocalPlayerAboard(owner);
+			}
+			if (!m_bLocalAboard)
+			{
+				m_eState = R3D_ETAWSState.INHIBITED;
+				return;
+			}
+		}
 
 		if (!m_Data)
 			m_Data = new R3D_AircraftFlightData(owner);
@@ -251,6 +269,23 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 		}
 		if (m_bFlyingUp)
 			FlyUp(owner, timeSlice);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! The local player's character sits in this aircraft
+	protected static bool LocalPlayerAboard(IEntity owner)
+	{
+		ChimeraCharacter me = ChimeraCharacter.Cast(SCR_PlayerController.GetLocalControlledEntity());
+		if (!me)
+			return false;
+		CompartmentAccessComponent access = me.GetCompartmentAccessComponent();
+		if (!access)
+			return false;
+		BaseCompartmentSlot slot = access.GetCompartment();
+		if (!slot)
+			return false;
+		IEntity vehicle = slot.GetOwner();
+		return vehicle && (vehicle == owner || vehicle.GetRootParent() == owner);
 	}
 
 	//------------------------------------------------------------------------------------------------

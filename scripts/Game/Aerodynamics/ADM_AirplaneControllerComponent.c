@@ -112,7 +112,7 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 					sigs.SetSignalValue(idx, 0);
 			}
 		}
-		if (!m_RplComponent || m_RplComponent.IsMaster())
+		if (!m_RplComponent || !m_RplComponent.IsProxy())
 			Replication.BumpMe();
 	}
 
@@ -217,7 +217,7 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	//! Authority: power, APU and every engine running at this throttle, gear up: an aircraft that starts in the air
 	void HotStart(float throttle, bool gearUp = true)
 	{
-		if (m_RplComponent && !m_RplComponent.IsMaster())
+		if (m_RplComponent && m_RplComponent.IsProxy())
 			return;
 		m_bIsEngineOn = false;
 		foreach (ADM_EngineComponent engine : m_Engines)

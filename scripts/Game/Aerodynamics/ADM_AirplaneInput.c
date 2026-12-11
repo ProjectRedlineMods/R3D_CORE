@@ -103,7 +103,12 @@ class ADM_AirplaneInput : ScriptComponent
 			}
 			case ADM_InputType.Thrust:
 			{
-				input += m_fThrustInput;
+				// where the aircraft is not simulated (the server or other players while a client flies), the
+				// engines follow the pilot's published lever, so fuel burn, RPM, propeller pitch and sound match
+				if (m_RplComponent && !m_RplComponent.IsOwner())
+					input += m_fSharedThrust;
+				else
+					input += m_fThrustInput;
 				break;
 			}
 		}
@@ -664,7 +669,9 @@ class ADM_AirplaneInput : ScriptComponent
 			Rpc(RpcAsk_ShareLevers, m_fThrustInput, m_bParkingBrakeInput, zeros, angles);
 	}
 
-	[RplRpc(RplChannel.Unreliable, RplRcver.Server)]
+	// reliable: it is only sent when a lever moves (at most 5 a second), and a lost last message would leave the
+	// server's engines at an old throttle for good
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_ShareLevers(float thrust, bool parkingBrake, array<float> zeros, array<float> angles)
 	{
 		SetSharedLevers(thrust, parkingBrake, zeros, angles);

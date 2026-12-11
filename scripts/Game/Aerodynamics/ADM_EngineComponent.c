@@ -208,7 +208,7 @@ class ADM_EngineComponent : ScriptComponent
 			m_fRPM = 0;
 			m_fPower = 0;
 			m_fThrottle = 0;
-			if (m_bIsEngineOn && (!m_RplComponent || m_RplComponent.IsMaster()))
+			if (m_bIsEngineOn && (!m_RplComponent || !m_RplComponent.IsProxy()))
 			{
 				m_bIsEngineOn = false;
 				Replication.BumpMe();
@@ -236,7 +236,7 @@ class ADM_EngineComponent : ScriptComponent
 				m_SignalManager.SetSignalValue(m_iRotationSignal, m_fRotation);
 		}
 		
-		bool authority = !m_RplComponent || m_RplComponent.IsMaster();
+		bool authority = !m_RplComponent || !m_RplComponent.IsProxy();
 		bool outOfFuel;
 		if (authority)
 			outOfFuel = BurnFuel(timeSlice);
@@ -481,13 +481,17 @@ class ADM_EngineComponent : ScriptComponent
 	//! Authority: the engine went under water (ditching). It stops and never starts again; the engine state replicates.
 	void Flood()
 	{
+		if (m_bFlooded)
+			return;
 		m_bFlooded = true;
+		Replication.BumpMe();
 	}
 
 	bool IsFlooded()
 	{
 		return m_bFlooded;
 	}
+	[RplProp()]
 	protected bool m_bFlooded;
 
 	float GetFailDamage()

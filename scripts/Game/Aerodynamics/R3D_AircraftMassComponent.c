@@ -32,7 +32,7 @@ class R3D_AircraftMassComponent : ScriptComponent
 	[Attribute("1", UIWidgets.EditBox, "How often the weight is worked out, seconds", category: "Weight")]
 	protected float m_fInterval;
 
-	protected Physics m_Physics;
+	protected bool m_bEmptyKnown;
 	protected SCR_ResourceComponent m_Resources;
 	protected FuelManagerComponent m_Fuel;
 	protected BaseCompartmentManagerComponent m_Compartments;
@@ -50,9 +50,12 @@ class R3D_AircraftMassComponent : ScriptComponent
 	override void OnPostInit(IEntity owner)
 	{
 		super.OnPostInit(owner);
-		m_Physics = owner.GetPhysics();
-		if (m_Physics)
-			m_fEmptyMass = m_Physics.GetMass();
+		Physics ph = owner.GetPhysics();
+		if (ph)
+		{
+			m_fEmptyMass = ph.GetMass();
+			m_bEmptyKnown = true;
+		}
 		m_Resources = SCR_ResourceComponent.Cast(owner.FindComponent(SCR_ResourceComponent));
 		m_Fuel = FuelManagerComponent.Cast(owner.FindComponent(FuelManagerComponent));
 		m_Compartments = BaseCompartmentManagerComponent.Cast(owner.FindComponent(BaseCompartmentManagerComponent));
@@ -73,12 +76,14 @@ class R3D_AircraftMassComponent : ScriptComponent
 	//! Work the weight out now and give it to the physics
 	void UpdateMass()
 	{
-		if (!m_Physics)
+		// the physics object is only ever held locally (Enfusion: Physics pointers are not kept in members)
+		Physics ph = GetOwner().GetPhysics();
+		if (!ph)
+			return;
+		if (!m_bEmptyKnown)
 		{
-			m_Physics = GetOwner().GetPhysics();
-			if (!m_Physics)
-				return;
-			m_fEmptyMass = m_Physics.GetMass();
+			m_fEmptyMass = ph.GetMass();
+			m_bEmptyKnown = true;
 		}
 		m_fSupplyKg = SupplyCount() * m_fKgPerSupply;
 		m_fFuelKg = 0;
@@ -88,8 +93,8 @@ class R3D_AircraftMassComponent : ScriptComponent
 		m_fPeopleKg = PeopleOnBoard() * m_fKgPerPerson;
 
 		float mass = GetTotalMass();
-		if (Math.AbsFloat(m_Physics.GetMass() - mass) > 5)
-			m_Physics.SetMass(mass);
+		if (Math.AbsFloat(ph.GetMass() - mass) > 5)
+			ph.SetMass(mass);
 	}
 
 	//------------------------------------------------------------------------------------------------
