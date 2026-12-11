@@ -131,6 +131,8 @@ class R3D_HUDComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	override void OnDelete(IEntity owner)
 	{
+		if (GetGame() && GetGame().GetCallqueue())
+			GetGame().GetCallqueue().Remove(StowAtStart);
 		if (m_wRoot)
 			m_wRoot.RemoveFromHierarchy();
 		m_wRoot = null;
