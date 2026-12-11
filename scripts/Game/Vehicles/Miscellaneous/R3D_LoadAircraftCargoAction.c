@@ -21,8 +21,7 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 	[Attribute("5.0")]
 	float MaxLoadDist;
 	
-	IEntity curPayload = null;
-	IEntity loadTarget = null;
+	IEntity loadTarget = null;	// menu text only (the player's machine)
 	
 	void UpdateRampBoneAngle()
 	{
@@ -83,54 +82,81 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		RampBone = pOwnerEntity.GetAnimation().GetBoneIndex(RampBoneName);
 	}
 	
-	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
+	//------------------------------------------------------------------------------------------------
+	//! The cargo slot (found once)
+	protected R3D_LoadableCargoSlot GetCargoSlot()
 	{
-		ref array<EntitySlotInfo> slots = {};
+		if (m_TargetSlot || !m_SlotManager)
+			return m_TargetSlot;
+		array<EntitySlotInfo> slots = {};
 		m_SlotManager.GetSlotInfos(slots);
 		foreach (EntitySlotInfo s : slots)
 		{
 			if (R3D_LoadableCargoSlot.Cast(s))
 				m_TargetSlot = R3D_LoadableCargoSlot.Cast(s); // This is my slot, it was made for me
 		}
+		return m_TargetSlot;
+	}
+
+	//! What is in the cargo slot now. Read from the slot itself, not remembered by this action, so every machine
+	//! (and a player who joins later) sees the same thing as the server.
+	protected IEntity GetCurrentCargo()
+	{
+		R3D_LoadableCargoSlot slot = GetCargoSlot();
+		if (!slot)
+			return null;
+		return slot.GetAttachedEntity();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Runs on the server. The vehicle to load is chosen here, from where things are on the server: the target the
+	//! player's menu showed only exists on the player's machine.
+	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
+	{
+		R3D_LoadableCargoSlot slot = GetCargoSlot();
+		if (!slot || !slot.IsEnabled()) return;
 		
-		if (!m_TargetSlot || !m_TargetSlot.IsEnabled()) return;
-		
-		IEntity curCargo = m_TargetSlot.GetAttachedEntity();
+		IEntity curCargo = slot.GetAttachedEntity();
 		if (curCargo) {
-			m_TargetSlot.DetachEntity(true);
+			slot.DetachEntity(true);
 			UpdateRampBoneAngle();
 			if (IsRampGrounded()) { // For now, if we have cargo on the ground, just move it out. In flight, leave it be for physics to handle.
 				vector LoadWorldPos = GetOwner().CoordToParent(LoadingPos);
 				curCargo.SetOrigin(LoadWorldPos);
 			}
-			curPayload = null;
 			// Clear mass if we have the component. TODO: This will reset other pylon masses...
 			R3D_DynamicMassComponent mcmp = R3D_DynamicMassComponent.Cast(pOwnerEntity.FindComponent(R3D_DynamicMassComponent));
 			if (mcmp) {
 				mcmp.ResetInitialMassProperties();
 			}
-		} else if (loadTarget) {
-			float mass = loadTarget.GetPhysics().GetMass();
-			R3D_DynamicMassComponent mcmp = R3D_DynamicMassComponent.Cast(pOwnerEntity.FindComponent(R3D_DynamicMassComponent));
-			if (mcmp) {
-				mcmp.AddMass(mass, "0 1.5 0"); // TODO hack for now, get the actual slot pos later
-			}
-			m_TargetSlot.AttachEntity(loadTarget);
-			curPayload = loadTarget;
-			loadTarget = null;
+			return;
 		}
+
+		IEntity target = GetBestTarget();
+		if (!target || !target.GetPhysics())
+			return;
+		float mass = target.GetPhysics().GetMass();
+		R3D_AircraftMassComponent weight = R3D_AircraftMassComponent.Cast(pOwnerEntity.GetRootParent().FindComponent(R3D_AircraftMassComponent));
+		if (weight && !weight.CanCarry(mass))
+			return;
+		R3D_DynamicMassComponent dyn = R3D_DynamicMassComponent.Cast(pOwnerEntity.FindComponent(R3D_DynamicMassComponent));
+		if (dyn) {
+			dyn.AddMass(mass, "0 1.5 0"); // TODO hack for now, get the actual slot pos later
+		}
+		slot.AttachEntity(target);
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	//! Menu text only (the player's machine); the vehicle shown here is chosen again on the server
 	override bool GetActionNameScript(out string outName)
 	{
-		if (curPayload) {
+		if (GetCurrentCargo()) {
 			outName = "Unload Vehicle";
-			loadTarget = null;
 			return true;
 		}
 		
 		loadTarget = GetBestTarget();
-		string loadTargetName = "Load Vehicle (None)";
+		outName = "Load Vehicle (None)";
 		if (loadTarget) {
 			SCR_EditableVehicleComponent editinfo = SCR_EditableVehicleComponent.Cast(loadTarget.FindComponent(SCR_EditableVehicleComponent));
 			if (editinfo)
@@ -142,29 +168,29 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		return true;
 	}
 	
+	//------------------------------------------------------------------------------------------------
 	override bool CanBePerformedScript(IEntity user)
 	{
 		UpdateRampBoneAngle();
 		
-		if (curPayload && IsRampOpen())
-			return true;
+		if (GetCurrentCargo())
+			return IsRampOpen();
 		
-		if (!curPayload && loadTarget && IsRampGrounded())
+		if (!IsRampGrounded())
+			return false;
+		IEntity target = GetBestTarget();
+		if (!target)
+			return false;
+		// within the aircraft's maximum payload
+		R3D_AircraftMassComponent weight = R3D_AircraftMassComponent.Cast(GetOwner().GetRootParent().FindComponent(R3D_AircraftMassComponent));
+		if (weight && target.GetPhysics() && !weight.CanCarry(target.GetPhysics().GetMass()))
 		{
-			// within the aircraft's maximum payload
-			R3D_AircraftMassComponent weight = R3D_AircraftMassComponent.Cast(GetOwner().GetRootParent().FindComponent(R3D_AircraftMassComponent));
-			if (weight && loadTarget.GetPhysics() && !weight.CanCarry(loadTarget.GetPhysics().GetMass()))
-			{
-				SetCannotPerformReason("Over maximum payload");
-				return false;
-			}
-			return true;
+			SetCannotPerformReason("Over maximum payload");
+			return false;
 		}
-
-		return false;
+		return true;
 	}
-	
-	override bool CanBeShownScript(IEntity user)
+		override bool CanBeShownScript(IEntity user)
 	{
 		// TODO: Check for JM/Pilot role to prevent people from trolling and throwing cargo out, lol
 		return true;

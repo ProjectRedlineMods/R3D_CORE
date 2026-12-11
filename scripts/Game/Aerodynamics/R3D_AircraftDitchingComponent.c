@@ -26,6 +26,12 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 	[Attribute("0.3", UIWidgets.EditBox, "Downward push while ditched, as a share of the aircraft's weight")]
 	protected float m_fSinkWeight;
 
+	[Attribute("2.5", UIWidgets.EditBox, "Half width of the cabin, metres to either side of the centreline: people further out (under a wing) are outside")]
+	protected float m_fCabinHalfWidth;
+
+	[Attribute("60", UIWidgets.EditBox, "After the aircraft is lost, keep drowning anyone in the wreck this long, seconds")]
+	protected float m_fWreckCheckTime;
+
 	[Attribute("0.25", UIWidgets.EditBox, "How often the water is checked, seconds")]
 	protected float m_fInterval;
 
@@ -34,9 +40,11 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 	protected BaseCompartmentManagerComponent m_Compartments;
 	protected float m_fNextCheck;
 	protected float m_fDepth;			// water above the origin, m (negative: above the water)
-	protected bool m_bDitched;
+	[RplProp()]
+	protected bool m_bDitched;		// replicated: the sinking push runs where the physics is, which may be a client
 	protected float m_fDitchedAt;
 	protected bool m_bLost;
+	protected float m_fLostAt;
 	protected ref array<IEntity> m_aFound = {};
 
 	//------------------------------------------------------------------------------------------------
@@ -63,7 +71,7 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 		vector pos = owner.GetOrigin();
 		m_fDepth = world.GetOceanHeight(pos[0], pos[2]) - pos[1];
 
-		bool authority = !m_Rpl || m_Rpl.IsMaster();
+		bool authority = !m_Rpl || !m_Rpl.IsProxy();
 		if (!authority)
 			return;
 
@@ -74,7 +82,7 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 
 		if (!m_bLost && (m_fDepth > m_fSubmergedDepth || now - m_fDitchedAt > m_fMaxFloatTime))
 			Lose(owner);
-		if (m_bLost)
+		if (m_bLost && now - m_fLostAt < m_fWreckCheckTime)
 			KillThoseInside(owner);	// also anyone who climbs into the wreck afterwards
 	}
 
@@ -98,6 +106,7 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 	{
 		m_bDitched = true;
 		m_fDitchedAt = now;
+		Replication.BumpMe();
 
 		array<Managed> engines = {};
 		owner.FindComponents(ADM_EngineComponent, engines);
@@ -118,6 +127,7 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 	protected void Lose(IEntity owner)
 	{
 		m_bLost = true;
+		m_fLostAt = owner.GetWorld().GetWorldTime() / 1000.0;
 		if (m_Damage && m_Damage.GetState() != EDamageState.DESTROYED)
 			m_Damage.Kill(Instigator.CreateInstigator(null));
 		Print(string.Format("R3D_AircraftDitchingComponent: %1 sank, water %2 m above the origin", owner, m_fDepth), LogLevel.NORMAL);
@@ -148,7 +158,7 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 		foreach (IEntity found : m_aFound)
 		{
 			vector local = owner.CoordToLocal(found.GetOrigin());
-			bool inside = local[0] > mins[0] && local[0] < maxs[0] && local[1] > mins[1] && local[1] < maxs[1] && local[2] > mins[2] && local[2] < maxs[2];
+			bool inside = Math.AbsFloat(local[0]) < m_fCabinHalfWidth && local[1] > mins[1] && local[1] < maxs[1] && local[2] > mins[2] && local[2] < maxs[2];
 			vector at = found.GetOrigin();
 			if (inside && at[1] < world.GetOceanHeight(at[0], at[2]))
 				Drown(found);
@@ -181,7 +191,7 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! Ditched (in the sea, engines flooded); on clients this follows the engines' replicated state
+	//! Ditched (in the sea, engines flooded); replicated, so the machine simulating the physics keeps pushing it under
 	bool IsDitched()
 	{
 		if (m_bDitched)

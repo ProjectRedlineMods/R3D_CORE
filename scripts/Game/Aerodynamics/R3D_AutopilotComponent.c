@@ -262,6 +262,14 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected float m_fWheelAGL;		// wheels above the ground, metres
 	protected int m_iGoArounds;
 	protected bool m_bLandingAborted;
+	[RplProp()]
+	protected int m_iLandingSeq;		// bumped by every landing command: the simulating owner starts the landing afresh
+	protected int m_iLandingSeqSeen;
+	protected bool m_bStopSent;			// owner (client): told the authority the landing stopped
+	protected int m_iRouteAsked = -1;	// owner (client): asked the authority to move on from this waypoint
+	[RplProp()]
+	protected int m_iRouteSeq;			// bumped by every new route: the simulating owner forgets its waypoint state
+	protected int m_iRouteSeqSeen;
 	protected bool m_bDownwind;			// ENTRY from inside the gate: flying the downwind leg out past it
 	protected float m_fDownwindSide = 1;	// which side of the centreline the downwind leg is on (1 right, -1 left)
 	protected string m_sGoAroundReason;
@@ -337,7 +345,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	//! True where the commands can be given
 	bool IsAuthority()
 	{
-		return !m_Rpl || m_Rpl.IsMaster();
+		return !m_Rpl || !m_Rpl.IsProxy();
 	}
 
 	//! Fly a heading (degrees) at an altitude above sea level (metres) and speed (km/h; 0 for the cruise speed)
@@ -361,6 +369,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_eMode = R3D_EAutopilotMode.ROUTE;
 		m_aRoute.Copy(points);
 		m_iRouteIndex = 0;
+		m_iRouteSeq++;
 		m_bLoop = loop;
 		m_fAltitude = points[0][1];
 		SetSpeed(speedKmh);
@@ -445,12 +454,21 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_fRwyHeading = heading;
 		m_fRwyLength = length;
 		m_fSpeed = (m_fApproachSpeed + m_fApproachExtra) * WeightFactor();
+		m_iLandingSeq++;
+		m_fAltitude = GateAltitude();
+		StartLandingLocal();
+		Replication.BumpMe();
+	}
+
+	//! Landing state is kept where the aircraft is simulated: reset it there for every new landing command
+	protected void StartLandingLocal()
+	{
+		m_iLandingSeqSeen = m_iLandingSeq;
 		m_iGoArounds = 0;
 		m_bLandingAborted = false;
-		m_fAltitude = GateAltitude();
+		m_bStopSent = false;
 		m_sGoAroundReason = "";
 		ResetLanding();
-		Replication.BumpMe();
 	}
 
 	protected void ResetLanding()
@@ -526,6 +544,23 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected void RpcAsk_AbortLanding()
 	{
 		AbortLanding();
+	}
+
+	//! Simulating owner (a client) reached waypoint index: the authority moves on (only if it is still that one)
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_NextRoutePoint(int index)
+	{
+		if (m_eMode == R3D_EAutopilotMode.ROUTE && index == m_iRouteIndex)
+			NextRoutePoint();
+	}
+
+	//! Simulating owner (a client): the landing finished, stopped on the runway
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_LandingStopped()
+	{
+		Print(string.Format("R3D_AutopilotComponent: the simulating client reports the landing stopped (mode here %1)", typename.EnumToString(R3D_EAutopilotMode, m_eMode)), LogLevel.NORMAL);
+		if (m_eMode == R3D_EAutopilotMode.LAND)
+			Disengage();
 	}
 
 	//! Authority: landing called off, circle the airfield at the gate altitude
@@ -934,6 +969,9 @@ class R3D_AutopilotComponent : ScriptComponent
 	//! wheels: the rollout).
 	protected bool UpdateLanding(IEntity owner, vector pos, vector vel, float kmh, float pitch, float roll, float timeSlice, out float wantKmh, out float glideClimb)
 	{
+		// a new landing command (replicated from the authority): start it afresh here
+		if (m_iLandingSeqSeen != m_iLandingSeq)
+			StartLandingLocal();
 		vector dir, right;
 		RunwayAxes(dir, right);
 		vector rel = pos - m_vRwyThreshold;
@@ -987,7 +1025,10 @@ class R3D_AutopilotComponent : ScriptComponent
 			// positive rate of climb and clear of the runway: gear up
 			if (vel[1] > 1.5 && m_fWheelAGL > 10)
 				RetractGear();
-			if (m_fWheelAGL > m_fGoAroundHeight)
+			// done climbing at the go-around height, or lower if the gate itself is lower (a short final): the
+			// commanded altitude is the gate altitude, so the climb would never get higher than that
+			float gateAbove = GateAltitude() - m_vRwyThreshold[1];
+			if (m_fWheelAGL > Math.Min(m_fGoAroundHeight, gateAbove * 0.8))
 			{
 				m_eLandPhase = R3D_ELandPhase.ENTRY;
 				if (m_bLandingAborted)
@@ -1152,6 +1193,12 @@ class R3D_AutopilotComponent : ScriptComponent
 			m_Input.SetPilotBrakes(1, true);
 			if (IsAuthority())
 				Disengage();
+			else if (!m_bStopSent)
+			{
+				m_bStopSent = true;
+				Print("R3D_AutopilotComponent: landing stopped; telling the server", LogLevel.NORMAL);
+				Rpc(RpcAsk_LandingStopped);
+			}
 			return;
 		}
 
@@ -1236,6 +1283,13 @@ class R3D_AutopilotComponent : ScriptComponent
 				flat[1] = 0;
 				// heading turned while flying to this point: a full circle near it means it lies inside the turning
 				// circle, where it can only be circled
+				// a new route (replicated): forget the old one's waypoint state here
+				if (m_iRouteSeqSeen != m_iRouteSeq)
+				{
+					m_iRouteSeqSeen = m_iRouteSeq;
+					m_iRouteAsked = -1;
+					m_iTurnPoint = -1;
+				}
 				if (m_iTurnPoint != m_iRouteIndex)
 				{
 					m_iTurnPoint = m_iRouteIndex;
@@ -1354,8 +1408,16 @@ class R3D_AutopilotComponent : ScriptComponent
 	//! Authority advances the route; other simulating machines follow the replicated index
 	protected void NextRoutePoint()
 	{
+		// the simulating owner may be a client: it asks the authority, once per waypoint
 		if (!IsAuthority())
+		{
+			if (m_iRouteAsked != m_iRouteIndex)
+			{
+				m_iRouteAsked = m_iRouteIndex;
+				Rpc(RpcAsk_NextRoutePoint, m_iRouteIndex);
+			}
 			return;
+		}
 		m_iRouteIndex++;
 		if (m_iRouteIndex >= m_aRoute.Count())
 		{
