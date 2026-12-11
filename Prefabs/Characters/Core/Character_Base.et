@@ -1201,7 +1201,7 @@ SCR_ChimeraCharacter {
       }
      }
      LinkingObject "{7C130A0000000001}" {
-      Prefab "{9BF2099EE33D7D15}Prefabs/Vehicles/FixedWing/R3D_C130/R3D_C130.et"
+      Prefab "{62F416029692CE40}Prefabs/Vehicles/Core/Wheeled_Base.et"
       LinkingColliderConfig {
        LinkingColliderConfig "{7C130A0000000002}" {
         Collider "UBX_Vehicle_Hull_Floor"
@@ -1209,6 +1209,10 @@ SCR_ChimeraCharacter {
        }
        LinkingColliderConfig "{7C130A0000000003}" {
         Collider "UCX_Ramp_Main"
+        LinkingConfig "{35F4DECE4A4057CC}Configs/CharacterLinking/R3D_AircraftCargo.conf"
+       }
+       LinkingColliderConfig "{7C130A000000000D}" {
+        Collider "UBX_Ramp_Main"
         LinkingConfig "{35F4DECE4A4057CC}Configs/CharacterLinking/R3D_AircraftCargo.conf"
        }
        LinkingColliderConfig "{7C130A0000000004}" {
