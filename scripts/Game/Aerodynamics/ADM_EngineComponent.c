@@ -472,11 +472,23 @@ class ADM_EngineComponent : ScriptComponent
 		return m_DamageManager && m_DamageManager.GetState() == EDamageState.DESTROYED;
 	}
 
-	//! True once damage reaches m_fFailDamage: the engine stops and cannot be started
+	//! True once damage reaches m_fFailDamage, or the engine has been flooded: the engine stops and cannot be started
 	bool IsFailed()
 	{
-		return m_HitZone && GetDamage() >= m_fFailDamage;
+		return m_bFlooded || (m_HitZone && GetDamage() >= m_fFailDamage);
 	}
+
+	//! Authority: the engine went under water (ditching). It stops and never starts again; the engine state replicates.
+	void Flood()
+	{
+		m_bFlooded = true;
+	}
+
+	bool IsFlooded()
+	{
+		return m_bFlooded;
+	}
+	protected bool m_bFlooded;
 
 	float GetFailDamage()
 	{
@@ -555,6 +567,21 @@ class ADM_EngineComponent : ScriptComponent
 		return m_HitZone;
 	}
 	
+	//! Authority: the engine is already running at this throttle (an aircraft that starts in the air). Other machines
+	//! spool their propeller up from the replicated engine state.
+	void HotStart(float throttle)
+	{
+		if (IsFailed() || !HasFuel())
+			return;
+		m_bIsEngineOn = true;
+		m_fThrottle = Math.Clamp(throttle, 0, m_fMaxThrottle);
+		m_fPower = m_fThrottle;
+		m_fRPM = m_fMinRPM + (m_fMaxRPM - m_fMinRPM) * m_fPower;
+		if (m_fMaxPitch > m_fIdlePitch)
+			m_fPitch = m_fIdlePitch + (m_fMaxPitch - m_fIdlePitch) * Math.Clamp(m_fPower, 0, 1);
+		Replication.BumpMe();
+	}
+
 	void SetEngineStatus(bool status)
 	{
 		Rpc(Rpc_Owner_SetEngineStatus, status);

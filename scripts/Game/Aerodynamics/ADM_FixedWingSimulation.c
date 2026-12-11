@@ -32,6 +32,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	
 	[Attribute(category: "Fixed Wing Simulation")]
 	protected string m_sHullHitzone;
+
+	[Attribute(defvalue: "3", params: "0 15 0.5", uiwidget: UIWidgets.Slider, category: "Fixed Wing Simulation", desc: "Stall warning (vehicle signal StallWarning) when a wing section comes within this many degrees of its stall angle of attack")]
+	protected float m_fStallWarnMargin;
 	
 	//------------------------------------------------------------------------------------------------
 	protected ADM_FixedWingSimulationSystem m_UpdateSystem = null;
@@ -42,6 +45,10 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	private SCR_VehicleDamageManagerComponent m_DamageManager = null;
 	protected int m_iRPMSignal = -1;
 	protected int m_iThrustLeverSignal = -1;	// throttle input -1..1 (reverse below 0) as 0..1
+	protected int m_iStallMarginSignal = -1;	// degrees of angle of attack left before the nearest wing section stalls
+	protected int m_iStallWarningSignal = -1;	// 1 while a wing section is within m_fStallWarnMargin of its stall
+	protected float m_fStallMargin = 30;
+	protected int m_iStallSection = -1;		// wing * 100 + section nearest its stall
 	protected bool m_bIsDestroyed = false;
 	
 	protected vector m_vAerodynamicCenter = vector.Zero;
@@ -96,6 +103,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		{
 			m_iRPMSignal = m_SignalsManager.AddOrFindMPSignal("RPM", 1, 30, 0, SignalCompressionFunc.Range01);
 			m_iThrustLeverSignal = m_SignalsManager.AddOrFindMPSignal("ThrustLever", 1, 30, 0.5, SignalCompressionFunc.Range01);
+			m_iStallMarginSignal = m_SignalsManager.AddOrFindMPSignal("StallMargin", 0.5, 30, 30, SignalCompressionFunc.None);
+			m_iStallWarningSignal = m_SignalsManager.AddOrFindMPSignal("StallWarning", 1, 30, 0, SignalCompressionFunc.Bool);
 		}
 		
 		if (m_DamageManager)
@@ -173,6 +182,26 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			DisconnectFromSystem();
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	//! Degrees of angle of attack left before the nearest lifting wing section stalls (30 on the ground or slow);
+	//! negative once stalled. Machine simulating the aircraft; others read the StallMargin signal.
+	float GetStallMargin()
+	{
+		return m_fStallMargin;
+	}
+
+	//! Wing index * 100 + section index nearest its stall, -1 for none
+	int GetStallSection()
+	{
+		return m_iStallSection;
+	}
+
+	//! Stall warning margin, degrees
+	float GetStallWarnMargin()
+	{
+		return m_fStallWarnMargin;
+	}
+
 	//------------------------------------------------------------------------------------------------
 	//! Every control surface, wing by wing and section by section (a fixed order)
 	void GetControlSurfaces(notnull array<ADM_ControlSurface> surfaces)
@@ -258,7 +287,12 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		float altitude = GetAltitude();
 		float density = ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.Density); // [kg/m^3]
 		float dynamicPressure = 1/2 * density * flowVelocity.LengthSq(); // [Pa]
-		
+
+		// stall margin: angle of attack left before the nearest lifting section (not a fin) stalls; above 20 m/s only
+		float stallMargin = 30;
+		int stallSection = -1;
+		bool flying = flowVelocity.LengthSq() > 400;
+
 		for (int i = 0; i < m_Wings.Count(); i++)
 		{
 			float aspectRatio = m_Wings[i].GetAspectRatio();	
@@ -305,6 +339,17 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 					}
 				}
 				
+				if (flying && Math.AbsFloat(curSection.m_vSpan[1]) < 0.7 * curSection.m_vSpan.Length())
+				{
+					curSection.FindStallAngles();
+					float margin = Math.Min(curSection.m_fStallAoA - angleOfAttack, angleOfAttack - curSection.m_fStallAoANeg);
+					if (margin < stallMargin)
+					{
+						stallMargin = margin;
+						stallSection = i * 100 + j;
+					}
+				}
+
 				//float dist = (angleOfAttack + 90) / 180;
 				CL += LegacyCurve.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vLiftCurve)[1] * (aspectRatio / (aspectRatio + 2));
 				CD += LegacyCurve.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vDragCurve)[1];
@@ -347,7 +392,15 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				//#endif
 			}
 		}
-		
+
+		m_fStallMargin = stallMargin;
+		m_iStallSection = stallSection;
+		if (m_SignalsManager && m_iStallMarginSignal != -1)
+		{
+			m_SignalsManager.SetSignalValue(m_iStallMarginSignal, Math.Clamp(stallMargin, -30, 30));
+			m_SignalsManager.SetSignalValue(m_iStallWarningSignal, flying && stallMargin < m_fStallWarnMargin);
+		}
+
 		// Fueslage Drag
 		float sideSlipAngle = Math.Atan2(-flowVelocityLocal[0], flowVelocityLocal[2])*Math.RAD2DEG;	// [deg]
 		vector vLongitudinalDrag = dynamicPressure * m_fFrontalDragArea * m_fFrontalDragCoefficient * -owner.VectorToParent(vector.Forward);
