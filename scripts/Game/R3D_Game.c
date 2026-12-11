@@ -37,7 +37,8 @@ modded class ArmaReforgerScripted
 	override bool OnGameStart()
 	{
 		bool success = super.OnGameStart();
-		
+		R3D_Preload.Start();
+
 		return true;
 	}
 }

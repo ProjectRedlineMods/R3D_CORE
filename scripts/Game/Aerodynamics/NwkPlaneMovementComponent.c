@@ -29,7 +29,9 @@ class NwkPlaneMovementComponent : ScriptGameComponent
 		prevStateTime = System.GetTickCount();
 		curStateTime = System.GetTickCount();
 		
-		SetEventMask(owner, EntityEvent.POSTFRAME);	
+		SetEventMask(owner, EntityEvent.POSTFRAME);
+		// where the scheduler placed the node: kept from here, so a move before the first frame is still reported
+		m_vNodePos = owner.GetOrigin();
 		if (Replication.IsServer() && m_RplComponent && GetGame().GetCallqueue())
 			GetGame().GetCallqueue().CallLater(KeepAboardStreamed, 1000, true);
 	}
@@ -119,6 +121,22 @@ class NwkPlaneMovementComponent : ScriptGameComponent
 			return true;
 		return physics.GetVelocity().LengthSq() < 0.01 && physics.GetAngularVelocity().LengthSq() < 0.0001;
 	}
+	//------------------------------------------------------------------------------------------------
+	// Server: the replication scheduler streams an entity to the players near its node, and moves the node only for
+	// the engine's own movement components. This one is a script component, so without telling the scheduler the node
+	// stayed where the aircraft spawned: players on the ground never got an aircraft flying past them.
+	protected vector m_vNodePos;			// where the scheduler has the node (set in OnPostInit)
+	static const float NODE_STEP = 20;	// metres the aircraft moves before its node is moved
+
+	protected void MoveStreamingNode(IEntity owner)
+	{
+		vector pos = owner.GetOrigin();
+		if (vector.DistanceSq(pos, m_vNodePos) < NODE_STEP * NODE_STEP)
+			return;
+		m_RplComponent.ForceNodeMovement(m_vNodePos);
+		m_vNodePos = pos;
+	}
+
 	override event protected void EOnPostFrame(IEntity owner, float timeSlice)
 	{
 		super.EOnPostFrame(owner, timeSlice);
@@ -133,6 +151,9 @@ class NwkPlaneMovementComponent : ScriptGameComponent
 			curStateTime = prevStateTime;
 			return;
 		}
+
+		if (Replication.IsServer())
+			MoveStreamingNode(owner);
 
 		float curTime = System.GetTickCount();
 		if (m_RplComponent.IsOwner())

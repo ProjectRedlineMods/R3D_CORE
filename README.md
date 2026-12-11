@@ -28,6 +28,21 @@ The limits (speed, acceleration, tilt before a soldier is thrown off) are in `Co
 
 For Core maintainers: the entry is the last `LinkingObject` in `Prefabs/Characters/Core/Character_Base.et`, a full copy of vanilla's. After a Reforger update, re-copy vanilla's file and add that entry back.
 
+### Loading an aircraft before play (no hitch when the first one appears)
+
+The first aircraft a game creates loads its meshes and materials in one frame: a C-130 held a client's frame for about 100 ms when it first streamed in. Core's `R3D_Preload` creates each registered prefab once when the game starts, out of sight and not replicated, and deletes it the next frame, so later ones cost a few milliseconds. Register your aircraft's base prefab (not each paint variant: they share its meshes) with a modded class that calls `super`, so the lists of several mods add up:
+
+```c
+modded class R3D_Preload
+{
+	override void CollectPrefabs(notnull array<ResourceName> prefabs)
+	{
+		super.CollectPrefabs(prefabs);
+		prefabs.Insert("{9BF2099EE33D7D15}Prefabs/Vehicles/FixedWing/R3D_C130/R3D_C130.et");
+	}
+}
+```
+
 ## Q&A
 
 
