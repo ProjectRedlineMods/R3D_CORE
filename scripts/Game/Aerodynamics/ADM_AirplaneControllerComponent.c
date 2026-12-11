@@ -214,6 +214,37 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	}
 	
 	//------------------------------------------------------------------------------------------------
+	//! Authority: power, APU and every engine running at this throttle, gear up: an aircraft that starts in the air
+	void HotStart(float throttle, bool gearUp = true)
+	{
+		if (m_RplComponent && !m_RplComponent.IsMaster())
+			return;
+		m_bIsEngineOn = false;
+		foreach (ADM_EngineComponent engine : m_Engines)
+		{
+			engine.HotStart(throttle);
+			m_bIsEngineOn |= engine.GetEngineStatus();
+		}
+		m_bIsPowerOn = true;
+		if (m_bIsEngineOn && !IsEngineOn())
+			ForceStartEngine();
+		SignalsManagerComponent sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		if (sigs)
+		{
+			sigs.SetSignalValue(sigs.AddOrFindMPSignal("AircraftIsEngineOn", 1, 30, 0, SignalCompressionFunc.Bool), m_bIsEngineOn);
+			sigs.SetSignalValue(sigs.AddOrFindMPSignal("AircraftIsPowerOn", 1, 30, 0, SignalCompressionFunc.Bool), true);
+		}
+		if (gearUp == m_bGearDeployed)
+			Rpc_Server_ToggleGear();
+		if (m_AirplaneInput)
+		{
+			m_AirplaneInput.SetPilotThrust(throttle);
+			m_AirplaneInput.SetPilotBrakes(0, false);
+		}
+		Replication.BumpMe();
+	}
+
+	//------------------------------------------------------------------------------------------------
 	void ToggleGear()
 	{
 		Rpc(Rpc_Server_ToggleGear);	

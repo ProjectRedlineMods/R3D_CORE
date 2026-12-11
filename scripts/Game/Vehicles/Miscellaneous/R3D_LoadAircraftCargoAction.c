@@ -150,8 +150,17 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 			return true;
 		
 		if (!curPayload && loadTarget && IsRampGrounded())
+		{
+			// within the aircraft's maximum payload
+			R3D_AircraftMassComponent weight = R3D_AircraftMassComponent.Cast(GetOwner().GetRootParent().FindComponent(R3D_AircraftMassComponent));
+			if (weight && loadTarget.GetPhysics() && !weight.CanCarry(loadTarget.GetPhysics().GetMass()))
+			{
+				SetCannotPerformReason("Over maximum payload");
+				return false;
+			}
 			return true;
-		
+		}
+
 		return false;
 	}
 	

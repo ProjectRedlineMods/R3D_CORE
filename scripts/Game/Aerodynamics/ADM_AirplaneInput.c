@@ -113,6 +113,53 @@ class ADM_AirplaneInput : ScriptComponent
 		return input;
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	// An autopilot or AI pilot (R3D_AutopilotComponent) flies the aircraft through these, on the machine that simulates
+	// it: the server for an AI-flown aircraft in multiplayer, the player's own machine in single player. The player's
+	// input handlers only act for a player in a pilot seat on that machine, so the two never fight while no player
+	// flies. The levers set here are shared like a player's (m_fSharedThrust), so a player taking the seat carries on.
+
+	//! Stick and pedals, -1..1 (the same values the pilot's axes give)
+	void SetPilotControls(float aileron, float elevator, float rudder)
+	{
+		m_fAileronInput = Math.Clamp(aileron, -1, 1);
+		m_fElevatorInput = Math.Clamp(elevator, -1, 1);
+		m_fRudderInput = Math.Clamp(rudder, -1, 1);
+	}
+
+	//! Throttle lever position, ReverseLimit()..1
+	void SetPilotThrust(float thrust)
+	{
+		m_fThrustInput = Math.Clamp(thrust, ReverseLimit(), 1);
+	}
+
+	//! Flap lever -1..1 (the flaps travel toward input * max angle)
+	void SetPilotFlaps(float flap)
+	{
+		m_fFlapInput = Math.Clamp(flap, -1, 1);
+	}
+
+	//! Toe brakes 0..1 and the parking brake
+	void SetPilotBrakes(float wheel, bool parking)
+	{
+		m_fWheelBrakeInput = Math.Clamp(wheel, 0, 1);
+		m_bParkingBrakeInput = parking;
+	}
+
+	//! Nose wheel steering -1..1, applied at once
+	void SetPilotSteer(float steer)
+	{
+		m_fSteeringInput = Math.Clamp(steer, -1, 1);
+		if (m_AirplaneController)
+			m_fSteeringAngle = m_fSteeringInput * m_AirplaneController.m_fMaxSteerAngle;
+	}
+
+	//! Throttle lever position
+	float GetThrustLever()
+	{
+		return m_fThrustInput;
+	}
+
 	bool HasAnyInput()
 	{
 		return m_fAileronInput != 0 

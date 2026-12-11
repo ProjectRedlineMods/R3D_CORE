@@ -34,6 +34,39 @@ class ADM_WingSection
 	vector m_vAerodynamicCenter; // relative to body frame
 	float m_fSurfaceArea;
 	
+	// Stall angles of attack: where the lift curve peaks, above and below zero (degrees)
+	float m_fStallAoA = 15;
+	float m_fStallAoANeg = -15;
+	protected bool m_bStallFound;
+
+	//! Finds the stall angles from the lift curve, once
+	void FindStallAngles()
+	{
+		if (m_bStallFound || !m_vLiftCurve || m_vLiftCurve.IsEmpty())
+			return;
+		m_bStallFound = true;
+		float best = -1e9;
+		for (float a = 0; a <= 45; a += 0.5)
+		{
+			float cl = LegacyCurve.Curve(ECurveType.CurveProperty2D, a, m_vLiftCurve)[1];
+			if (cl > best + 0.0001)
+			{
+				best = cl;
+				m_fStallAoA = a;
+			}
+		}
+		best = 1e9;
+		for (float b = 0; b >= -45; b -= 0.5)
+		{
+			float cln = LegacyCurve.Curve(ECurveType.CurveProperty2D, b, m_vLiftCurve)[1];
+			if (cln < best - 0.0001)
+			{
+				best = cln;
+				m_fStallAoANeg = b;
+			}
+		}
+	}
+
 	void SetNormalVector(vector n) { m_vNormal = n; }
 	void SetSpanVector(vector c) { m_vSpan = c; }
 	void SetChordVector(vector c) { m_vChord = c; }
