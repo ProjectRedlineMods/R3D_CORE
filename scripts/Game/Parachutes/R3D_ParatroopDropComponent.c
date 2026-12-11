@@ -452,29 +452,13 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		return HeightAboveGround() > 5;
 	}
 
-	//! What is in the aircraft's cargo slot (R3D_LoadableCargoSlot)
+	//! What the aircraft has loaded, the same on every machine (R3D_AircraftCargoComponent)
 	IEntity LoadedCargo()
 	{
-		R3D_LoadableCargoSlot slot = CargoSlot();
-		if (!slot)
+		R3D_AircraftCargoComponent cargo = R3D_AircraftCargoComponent.Find(GetOwner());
+		if (!cargo)
 			return null;
-		return slot.GetAttachedEntity();
-	}
-
-	protected R3D_LoadableCargoSlot CargoSlot()
-	{
-		SlotManagerComponent slots = SlotManagerComponent.Cast(GetOwner().FindComponent(SlotManagerComponent));
-		if (!slots)
-			return null;
-		array<EntitySlotInfo> infos = {};
-		slots.GetSlotInfos(infos);
-		foreach (EntitySlotInfo info : infos)
-		{
-			R3D_LoadableCargoSlot cargo = R3D_LoadableCargoSlot.Cast(info);
-			if (cargo)
-				return cargo;
-		}
-		return null;
+		return cargo.GetCargo();
 	}
 
 	protected R3D_ParachuteExit CargoExit()
@@ -554,8 +538,6 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			Print("R3D_ParatroopDropComponent: no airdrop: " + why, LogLevel.NORMAL);
 			return null;
 		}
-		R3D_LoadableCargoSlot slot = CargoSlot();
-		IEntity cargo = slot.GetAttachedEntity();
 		R3D_ParachuteExit exit = CargoExit();
 		IEntity owner = GetOwner();
 		vector at = owner.CoordToParent(exit.m_vCargoOffset);
@@ -565,7 +547,9 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			velocity = ph.GetVelocityAt(at);
 		velocity = velocity - owner.GetTransformAxis(2) * m_fExtractSpeed;
 
-		slot.DetachEntity(true);
+		IEntity cargo = R3D_AircraftCargoComponent.Find(owner).ReleaseCargo();	// on every machine
+		if (!cargo)
+			return null;
 		R3D_DynamicMassComponent dyn = R3D_DynamicMassComponent.Cast(owner.FindComponent(R3D_DynamicMassComponent));
 		if (dyn)
 			dyn.ResetInitialMassProperties();
