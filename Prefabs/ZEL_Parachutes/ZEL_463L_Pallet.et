@@ -1,0 +1,23 @@
+GenericEntity {
+ ID "567D5BBE41CAE5B5"
+ components {
+  MeshObject "{DC72E1C18E21808E}" {
+   Object "{8D7A342B80C48150}Assets/ZEL_Parachutes/463L_Master_Pallet/463L_Master_Pallet.xob"
+  }
+  RigidBody "{56A4B842E765E9EC}" {
+   Mass 1000
+   ResponseIndex "Normal"
+   ModelGeometry 1
+  }
+  Hierarchy "{1FF89D1FC3F2E7DA}" {
+  }
+  RplComponent "{122152460D0ADD75}" {
+  }
+  R3D_LoadableCargoComponent "{6C130E0A1E730001}" {
+   m_sDisplayName "463L pallet"
+  }
+  NwkPlaneMovementComponent "{DD838235D20909D1}" {
+   m_bInterpolate 1
+  }
+ }
+}

@@ -266,6 +266,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected int m_iLandingSeq;		// bumped by every landing command: the simulating owner starts the landing afresh
 	protected int m_iLandingSeqSeen;
 	protected bool m_bStopSent;			// owner (client): told the authority the landing stopped
+	protected float m_fRouteAskedAt;
 	protected int m_iRouteAsked = -1;	// owner (client): asked the authority to move on from this waypoint
 	[RplProp()]
 	protected int m_iRouteSeq;			// bumped by every new route: the simulating owner forgets its waypoint state
@@ -548,16 +549,20 @@ class R3D_AutopilotComponent : ScriptComponent
 
 	//! Simulating owner (a client) reached waypoint index: the authority moves on (only if it is still that one)
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
-	protected void RpcAsk_NextRoutePoint(int index)
+	protected void RpcAsk_NextRoutePoint(int index, int routeSeq)
 	{
-		if (m_eMode == R3D_EAutopilotMode.ROUTE && index == m_iRouteIndex)
+		// a late request from an earlier route does not move the new one on
+		if (m_eMode == R3D_EAutopilotMode.ROUTE && routeSeq == m_iRouteSeq && index == m_iRouteIndex)
 			NextRoutePoint();
 	}
 
 	//! Simulating owner (a client): the landing finished, stopped on the runway
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
-	protected void RpcAsk_LandingStopped()
+	protected void RpcAsk_LandingStopped(int landingSeq)
 	{
+		// a late report from an earlier landing does not end a new one
+		if (landingSeq != m_iLandingSeq)
+			return;
 		Print(string.Format("R3D_AutopilotComponent: the simulating client reports the landing stopped (mode here %1)", typename.EnumToString(R3D_EAutopilotMode, m_eMode)), LogLevel.NORMAL);
 		if (m_eMode == R3D_EAutopilotMode.LAND)
 			Disengage();
@@ -811,7 +816,8 @@ class R3D_AutopilotComponent : ScriptComponent
 		float stallEase = 1;
 		if (m_bStallProtection && m_Sim)
 		{
-			m_fStallMargin = m_Sim.GetStallMargin();
+			// the main wing's pitch-up stall: a tailplane or negative stall is made worse by easing the nose down
+			m_fStallMargin = m_Sim.GetWingStallMargin();
 			float warn = Math.Max(m_Sim.GetStallWarnMargin(), 0.5);
 			if (m_fStallMargin < warn)
 				stallEase = Math.Clamp(m_fStallMargin / warn, 0, 1);
@@ -1197,7 +1203,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			{
 				m_bStopSent = true;
 				Print("R3D_AutopilotComponent: landing stopped; telling the server", LogLevel.NORMAL);
-				Rpc(RpcAsk_LandingStopped);
+				Rpc(RpcAsk_LandingStopped, m_iLandingSeqSeen);
 			}
 			return;
 		}
@@ -1411,10 +1417,14 @@ class R3D_AutopilotComponent : ScriptComponent
 		// the simulating owner may be a client: it asks the authority, once per waypoint
 		if (!IsAuthority())
 		{
-			if (m_iRouteAsked != m_iRouteIndex)
+			// asked again after 3 s on the same waypoint: ownership may have moved away and back meanwhile (the
+			// authority ignores a request for a waypoint it has already left)
+			float askNow = GetOwner().GetWorld().GetWorldTime() / 1000.0;
+			if (m_iRouteAsked != m_iRouteIndex || askNow - m_fRouteAskedAt > 3)
 			{
 				m_iRouteAsked = m_iRouteIndex;
-				Rpc(RpcAsk_NextRoutePoint, m_iRouteIndex);
+				m_fRouteAskedAt = askNow;
+				Rpc(RpcAsk_NextRoutePoint, m_iRouteIndex, m_iRouteSeqSeen);
 			}
 			return;
 		}
