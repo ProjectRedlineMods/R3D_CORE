@@ -1,5 +1,5 @@
 [ComponentEditorProps(category: "R3D/Aircraft", description: "Tyre touchdown effects: a puff of smoke and a tyre chirp where a wheel meets the runway while it still has to spin up")]
-class R3D_TouchdownEffectsComponentClass : ScriptComponentClass
+class R3D_TouchdownEffectsComponentClass : R3D_AircraftFrameComponentClass
 {
 }
 
@@ -10,7 +10,7 @@ class R3D_TouchdownEffectsComponentClass : ScriptComponentClass
 //! contact point and an intensity to everyone (unreliable RPC, at most one per wheel and landing); every machine with a
 //! screen spawns the smoke there and plays the vehicle sound component's skid event for a moment. A dedicated server
 //! only relays.
-class R3D_TouchdownEffectsComponent : ScriptComponent
+class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 {
 	[Attribute("{CB7FF9B17383E587}Particles/Vehicle/R3D_Tyre_Touchdown_Smoke.ptc", UIWidgets.ResourceNamePicker, "Smoke at the tyre's contact point", "ptc")]
 	protected ResourceName m_sSmokeEffect;
@@ -59,6 +59,7 @@ class R3D_TouchdownEffectsComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
+		super.EOnFrame(owner, timeSlice);
 		float now = owner.GetWorld().GetWorldTime() / 1000.0;
 		UpdateChirps(now);
 		if (m_WheelSim && (!m_Rpl || m_Rpl.IsOwner()))

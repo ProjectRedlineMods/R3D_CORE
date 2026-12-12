@@ -78,7 +78,7 @@ class R3D_FoldingSeatComponent : ScriptComponent
 		}
 		else
 		{
-			int idx = m_Signals.AddOrFindMPSignal(m_sSignal, 1, 30, 0, SignalCompressionFunc.None);
+			int idx = m_Signals.AddOrFindMPSignal(m_sSignal, 0, 30, 0, SignalCompressionFunc.None);
 			m_Signals.SetSignalValue(idx, value);
 		}
 		m_iSignal = m_Signals.FindSignal(m_sSignal);

@@ -176,7 +176,7 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		else if (!m_bIsEngineOn && IsEngineOn())
 			ForceStopEngine();
 		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
-		int sig_idx = sigs.AddOrFindMPSignal("AircraftIsEngineOn", 1, 30, 0, SignalCompressionFunc.Bool);
+		int sig_idx = sigs.AddOrFindMPSignal("AircraftIsEngineOn", 0, 30, 0, SignalCompressionFunc.Bool);
 		sigs.SetSignalValue(sig_idx, m_bIsEngineOn);
 		Replication.BumpMe();
 	}
@@ -187,7 +187,7 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	{
 		m_bIsAPUOn = !m_bIsAPUOn;
 		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
-		int sig_idx = sigs.AddOrFindMPSignal("AircraftIsAPUOn", 1, 30, 0, SignalCompressionFunc.Bool);
+		int sig_idx = sigs.AddOrFindMPSignal("AircraftIsAPUOn", 0, 30, 0, SignalCompressionFunc.Bool);
 		sigs.SetSignalValue(sig_idx, m_bIsAPUOn);
 		Replication.BumpMe();
 	}
@@ -198,7 +198,7 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	{
 		m_bIsPowerOn = !m_bIsPowerOn;
 		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
-		int sig_idx = sigs.AddOrFindMPSignal("AircraftIsPowerOn", 1, 30, 0, SignalCompressionFunc.Bool);
+		int sig_idx = sigs.AddOrFindMPSignal("AircraftIsPowerOn", 0, 30, 0, SignalCompressionFunc.Bool);
 		sigs.SetSignalValue(sig_idx, m_bIsPowerOn);
 		Replication.BumpMe();
 	}
@@ -208,7 +208,7 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	void Rpc_Server_SetSignalValue(string name, float value)
 	{
 		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
-		int sig_idx = sigs.AddOrFindMPSignal(name, 1, 30, 0, SignalCompressionFunc.None);
+		int sig_idx = sigs.AddOrFindMPSignal(name, 0, 30, 0, SignalCompressionFunc.None);
 		sigs.SetSignalValue(sig_idx, value);
 		Replication.BumpMe();
 	}
@@ -231,8 +231,8 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		SignalsManagerComponent sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
 		if (sigs)
 		{
-			sigs.SetSignalValue(sigs.AddOrFindMPSignal("AircraftIsEngineOn", 1, 30, 0, SignalCompressionFunc.Bool), m_bIsEngineOn);
-			sigs.SetSignalValue(sigs.AddOrFindMPSignal("AircraftIsPowerOn", 1, 30, 0, SignalCompressionFunc.Bool), true);
+			sigs.SetSignalValue(sigs.AddOrFindMPSignal("AircraftIsEngineOn", 0, 30, 0, SignalCompressionFunc.Bool), m_bIsEngineOn);
+			sigs.SetSignalValue(sigs.AddOrFindMPSignal("AircraftIsPowerOn", 0, 30, 0, SignalCompressionFunc.Bool), true);
 		}
 		if (gearUp == m_bGearDeployed)
 			Rpc_Server_ToggleGear();
@@ -260,6 +260,7 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		{
 			m_FixedWingSim.m_bGearDeployed[i] = m_bGearDeployed;
 		}
+		m_FixedWingSim.SendGearCommand();
 		Replication.BumpMe();
 	}
 }

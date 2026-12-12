@@ -16,6 +16,7 @@ GenericEntity {
   }
   NwkPlaneMovementComponent "{1D8A0A67EF59A336}" {
    m_bInterpolate 1
+   m_fStreamRange 0
   }
   ZEL_ParachuteComponent "{FB0A024DDF34472D}" {
    m_fDragCoefficient 1

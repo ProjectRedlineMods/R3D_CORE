@@ -17,7 +17,7 @@ class R3D_CockpitControlVariable
 }
 
 [ComponentEditorProps(category: "R3D/Aircraft", description: "Moves the seated crew's hands and feet with the cockpit controls")]
-class R3D_CockpitControlsAnimComponentClass : ScriptComponentClass
+class R3D_CockpitControlsAnimComponentClass : R3D_AircraftFrameComponentClass
 {
 }
 
@@ -27,7 +27,7 @@ class R3D_CockpitControlsAnimComponentClass : ScriptComponentClass
 //! The variables are R3D_ ones in player_main.agr, because the engine overwrites the helicopter
 //! cyclic variables for whoever sits in the driver (pilot) seat.
 //! Visual only: runs on every machine from the replicated signals and does nothing on a dedicated server.
-class R3D_CockpitControlsAnimComponent : ScriptComponent
+class R3D_CockpitControlsAnimComponent : R3D_AircraftFrameComponent
 {
 	[Attribute("", UIWidgets.Object, "Character variables and the signals that drive them")]
 	protected ref array<ref R3D_CockpitControlVariable> m_aVariables;
@@ -117,6 +117,7 @@ class R3D_CockpitControlsAnimComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
+		super.EOnFrame(owner, timeSlice);
 		m_fSeatRefresh -= timeSlice;
 		if (m_aSeats.Count() < m_aCompartments.Count() && m_fSeatRefresh <= 0)
 		{

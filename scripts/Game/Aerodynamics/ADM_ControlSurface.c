@@ -28,6 +28,7 @@ class ADM_ControlSurface
 	string m_sSignal;
 	
 	int m_iSignalIndex = -1;
+	bool m_bWritesSignal = true;	// false when a later surface writes the same signal (see ADM_FixedWingSimulation)
 	float m_fCurAngle = 0;
 	float m_fZeroAngle = 0; // zero input angle, trim
 	

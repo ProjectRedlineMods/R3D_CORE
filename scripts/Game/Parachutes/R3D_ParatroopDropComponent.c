@@ -526,6 +526,21 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		return flow.Length();
 	}
 
+	//! Continuous collision for airdropped cargo. A thin load (a 463L pallet is a few centimetres thick) comes down
+	//! under its canopy at 7-8 m/s, about 12 cm a physics step: more than its thickness, so depending on where its last
+	//! step before the ground fell it either stopped or passed through the terrain and fell on forever (seen in about one
+	//! landing in four). With CCD the body is swept between steps, so it stops on the ground whatever its thickness.
+	protected static void EnableTunnelGuard(IEntity cargo, Physics ph)
+	{
+		vector mins, maxs;
+		cargo.GetBounds(mins, maxs);
+		float thinnest = Math.Min(maxs[0] - mins[0], Math.Min(maxs[1] - mins[1], maxs[2] - mins[2]));
+		if (thinnest <= 0)
+			return;
+		// the engine's advice: sweep once a step moves it a little less than its size; the sphere fits inside the body
+		ph.EnableCCD(thinnest * 0.8, thinnest * 0.45);
+	}
+
 	//! Server: the loadmaster airdrops the cargo: out over the ramp's lip at the aircraft's speed, less the extraction,
 	//! under a canopy (a cluster for a heavy load) that opens once it is clear of the tail. Returns the cargo, or null.
 	IEntity DropCargo()
@@ -567,6 +582,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			cp.SetVelocity(velocity);
 			cp.SetAngularVelocity(vector.Zero);
 			mass = cp.GetMass();
+			EnableTunnelGuard(cargo, cp);
 		}
 		IEntity canopy = ZEL_ParachuteComponent.DeployAt(cargo, m_CargoCanopy, m_fCargoChuteDelay, mat, velocity);
 		if (canopy)

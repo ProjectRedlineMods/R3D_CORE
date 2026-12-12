@@ -106,7 +106,11 @@ class R3D_HUDComponent : ScriptComponent
 			GetGame().GetCallqueue().CallLater(StowAtStart, 0, false, owner);
 		if (System.IsConsoleApp())
 			return;
-		SetEventMask(owner, EntityEvent.FRAME);
+		// drawn by R3D_AircraftPresentationSystem after the cameras have moved, so the camera and the aircraft it reads
+		// are of the same frame (in EOnFrame the camera was still a frame behind an aircraft received over the network)
+		R3D_AircraftPresentationSystem presentation = R3D_AircraftPresentationSystem.Get(owner.GetWorld());
+		if (presentation)
+			presentation.RegisterHUD(this);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -123,7 +127,7 @@ class R3D_HUDComponent : ScriptComponent
 			if (!u.m_bStartStowed || u.m_sStowSignal.IsEmpty())
 				continue;
 			// the same settings as ADM_AirplaneControllerComponent.Rpc_Server_SetSignalValue, which the action uses
-			int idx = signals.AddOrFindMPSignal(u.m_sStowSignal, 1, 30, 0, SignalCompressionFunc.None);
+			int idx = signals.AddOrFindMPSignal(u.m_sStowSignal, 0, 30, 0, SignalCompressionFunc.None);
 			signals.SetSignalValue(idx, 1);
 		}
 	}
@@ -133,6 +137,9 @@ class R3D_HUDComponent : ScriptComponent
 	{
 		if (GetGame() && GetGame().GetCallqueue())
 			GetGame().GetCallqueue().Remove(StowAtStart);
+		R3D_AircraftPresentationSystem presentation = R3D_AircraftPresentationSystem.Get(owner.GetWorld());
+		if (presentation)
+			presentation.UnregisterHUD(this);
 		if (m_wRoot)
 			m_wRoot.RemoveFromHierarchy();
 		m_wRoot = null;
@@ -177,8 +184,12 @@ class R3D_HUDComponent : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
-	override void EOnFrame(IEntity owner, float timeSlice)
+	//! R3D_AircraftPresentationSystem, once a frame after the cameras
+	void UpdateHUD(float timeSlice)
 	{
+		IEntity owner = GetOwner();
+		if (!owner || owner.IsDeleted())
+			return;
 		if (!m_Data)
 			m_Data = new R3D_AircraftFlightData(owner);
 		m_Data.Update(timeSlice);

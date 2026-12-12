@@ -688,6 +688,16 @@ class ADM_AirplaneInput : ScriptComponent
 		Replication.BumpMe();
 	}
 
+	//! The angle the machine simulating the aircraft last shared for control surface i (in GetControlSurfaces order);
+	//! false if it has not shared one
+	bool GetSharedSurfaceAngle(int i, out float angle)
+	{
+		if (i < 0 || i >= m_aSharedSurfaceAngle.Count())
+			return false;
+		angle = m_aSharedSurfaceAngle[i];
+		return true;
+	}
+
 	protected void OnSharedLeversReceived()
 	{
 		// echoes of what this machine published are the same values; anything else came from another seat
