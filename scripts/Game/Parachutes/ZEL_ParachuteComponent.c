@@ -16,9 +16,9 @@
 //! - the jumper boards on their own machine, from replicated state (not a one-off message, which could arrive before
 //!   the canopy exists there)
 //! - on landing the simulating machine lets its jumper out and tells the server, which collapses and removes the canopy
-class ZEL_ParachuteComponentClass : ScriptComponentClass {}
+class ZEL_ParachuteComponentClass : ScriptGameComponentClass {}
 
-class ZEL_ParachuteComponent : ScriptComponent
+class ZEL_ParachuteComponent : ScriptGameComponent
 {
 	[Attribute("1.0", UIWidgets.EditBox, "Drag coefficient of the open canopy", category: "Canopy")]
 	protected float m_fDragCoefficient;
@@ -962,6 +962,11 @@ class ZEL_ParachuteComponent : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! The frame update runs on every machine's copy, also where the canopy is a remote proxy: there it puts a cargo
+	//! canopy on top of its load, hides a packed canopy and plays the landing collapse (everything else in it acts only
+	//! where the canopy or the jumper is simulated)
+	override event protected bool OnTicksOnRemoteProxy() { return true; };
+
 	override void OnPostInit(IEntity owner)
 	{
 		m_Rpl = RplComponent.Cast(owner.FindComponent(RplComponent));
