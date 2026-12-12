@@ -527,7 +527,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				}
 
 				//float dist = (angleOfAttack + 90) / 180;
-				CL += LegacyCurve.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vLiftCurve)[1] * (aspectRatio / (aspectRatio + 2));
+				// the section's own lift and what its surfaces add (a flap's lift, per unit of section area) are both 2D
+				// coefficients, so both take the finite-wing factor
+				CL = (CL + LegacyCurve.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vLiftCurve)[1]) * (aspectRatio / (aspectRatio + 2));
 				CD += LegacyCurve.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vDragCurve)[1];
 				
 				// Prandtl-Glauert compressibility factor

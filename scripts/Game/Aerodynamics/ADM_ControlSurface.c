@@ -116,17 +116,29 @@ class ADM_ControlSurfaceDragDevice: ADM_ControlSurface
 }
 
 
+//! A flap adds lift at the same angle of attack (camber; a Fowler flap also adds area), from its lift curve: the
+//! section's maximum lift rises by about that much. Its stall comes only a little earlier: m_fStallDrop shifts the
+//! section's curves by up to that many degrees (adding a little lift before the stall too). The other surfaces turn their
+//! whole deflection into angle of attack; for a flap that made the flapped section stall several degrees sooner than a
+//! clean one (5 deg at half flap on the C-130), so flaps cut the stall margin. The added lift stays past the stall.
 [BaseContainerProps()]
 class ADM_ControlSurfaceFlap: ADM_ControlSurfaceDragDevice
 {
-	[Attribute(uiwidget: UIWidgets.CurveDialog, params: "90 4 0 -2")]
+	[Attribute(uiwidget: UIWidgets.CurveDialog, params: "90 4 0 -2", desc: "Lift added to the section by the flap against its deflection, degrees (a 2D coefficient: the wing's aspect-ratio factor applies to it)")]
 	ref Curve m_vLiftCurve;
-	
+
+	[Attribute("2", desc: "Degrees by which the section stalls earlier at full deflection (in proportion below it)")]
+	float m_fStallDrop;
+
+	override float GetDeltaAoA(ADM_WingSection curSection, float deflectionAngle, float angleOfAttack)
+	{
+		if (m_fMaxAngle <= 0)
+			return 0;
+		return m_fStallDrop * Math.Clamp(deflectionAngle / m_fMaxAngle, 0, 1);
+	}
+
 	override float GetDeltaCL(ADM_WingSection curSection, float deflectionAngle, float angleOfAttack)
 	{
-		//float range = m_fMaxAngle - m_fMinAngle;
-		//float posInRange = m_fMinAngle + deflectionAngle;
-		
 		return LegacyCurve.Curve(ECurveType.CurveProperty2D, deflectionAngle, m_vLiftCurve)[1];
 	}
 }
