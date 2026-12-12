@@ -25,7 +25,7 @@ class R3D_PropBlurEntry
 }
 
 [ComponentEditorProps(category: "R3D/Aircraft", description: "Crossfades propeller blades into a blur disc as the engine RPM rises")]
-class R3D_PropBlurComponentClass : ScriptComponentClass
+class R3D_PropBlurComponentClass : R3D_AircraftFrameComponentClass
 {
 }
 
@@ -35,7 +35,7 @@ class R3D_PropBlurComponentClass : ScriptComponentClass
 //! using the material instance alpha test bias (SetUserAlphaTestParam, 0 = fully shown, 255 = hidden). Both run
 //! from the engine's spooled RPM, so the crossfade follows engine spin-up and spin-down smoothly.
 //! Visual only: runs on every machine from replicated engine state and does nothing on a dedicated server.
-class R3D_PropBlurComponent : ScriptComponent
+class R3D_PropBlurComponent : R3D_AircraftFrameComponent
 {
 	[Attribute("", UIWidgets.Object, "One entry per propeller")]
 	protected ref array<ref R3D_PropBlurEntry> m_aProps;
@@ -200,6 +200,7 @@ class R3D_PropBlurComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
+		super.EOnFrame(owner, timeSlice);
 		// keep resolving until every slot is attached; refresh now and then in case a prop is replaced or destroyed
 		m_fRefreshTimer -= timeSlice;
 		if (!m_bReady || m_fRefreshTimer <= 0)

@@ -481,7 +481,16 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 		tp.Flags = TraceFlags.WORLD | TraceFlags.ENTS | TraceFlags.OCEAN;
 		tp.LayerMask = EPhysicsLayerPresets.Projectile;
 		tp.Exclude = owner;
-		return owner.GetWorld().TraceMove(tp, null);
+		return owner.GetWorld().TraceMove(tp, GroundFilter);
+	}
+
+	//! What the terrain rays see: the ground, the sea and things fixed to it (trees, buildings, masts), not anything
+	//! that moves. Another aircraft ahead (a formation lead at the same height) read as terrain set off the fly-up.
+	protected bool GroundFilter(notnull IEntity ent)
+	{
+		IEntity root = ent.GetRootParent();
+		Physics ph = root.GetPhysics();
+		return !ph || !ph.IsDynamic();
 	}
 
 	//------------------------------------------------------------------------------------------------

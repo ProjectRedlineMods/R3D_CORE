@@ -112,7 +112,7 @@ class R3D_MFDScreen
 }
 
 [ComponentEditorProps(category: "R3D/Aircraft", description: "Live cockpit MFD screens: UI layouts drawn onto screen parts, with text updated from the flight data")]
-class R3D_MFDComponentClass : ScriptComponentClass
+class R3D_MFDComponentClass : R3D_AircraftFrameComponentClass
 {
 }
 
@@ -121,7 +121,7 @@ class R3D_MFDComponentClass : ScriptComponentClass
 //! Screens draw while the aircraft has electrical power (signal AircraftIsPowerOn) and the camera is within
 //! m_fDrawDistance of the screens (RTTextureWidget.SetRenderTarget / RemoveRenderTarget); with power off they show black.
 //! Each screen's text updates m_fUpdateRate times a second, the screens staggered so that no one frame refills them all.
-class R3D_MFDComponent : ScriptComponent
+class R3D_MFDComponent : R3D_AircraftFrameComponent
 {
 	[Attribute("", UIWidgets.Object, "Screens")]
 	protected ref array<ref R3D_MFDScreen> m_aScreens;
@@ -297,13 +297,29 @@ class R3D_MFDComponent : ScriptComponent
 				continue;
 			// the middle of the screen mesh: a screen part's origin may be the aircraft's, not the panel's
 			vector mins, maxs;
-			sc.m_Screen.GetWorldBounds(mins, maxs);
-			sum += owner.CoordToLocal((mins + maxs) * 0.5);
+			sc.m_Screen.GetBounds(mins, maxs);
+			sum += ToModel(sc.m_Screen, owner, (mins + maxs) * 0.5);
 			n++;
 		}
 		m_bHasCentre = n > 0;
 		if (m_bHasCentre)
 			m_vScreensCentre = sum / n;
+	}
+
+	//! A point of a child part (in its own space) in the aircraft's model space, from the local transforms of the
+	//! parts between. (From world bounds it came out metres off on a machine receiving the aircraft in flight: the
+	//! parts' world transforms lagged the moving aircraft, and the screens' draw distance was measured from there.)
+	protected static vector ToModel(IEntity part, IEntity root, vector p)
+	{
+		IEntity e = part;
+		while (e && e != root)
+		{
+			vector mat[4];
+			e.ComputeLocalTransform(mat);
+			p = p.Multiply4(mat);
+			e = e.GetParent();
+		}
+		return p;
 	}
 
 	protected void CollectText(Widget w, array<TextWidget> into)
@@ -422,6 +438,7 @@ class R3D_MFDComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
+		super.EOnFrame(owner, timeSlice);
 		m_fTime += timeSlice;
 		if (!m_bBound)
 			Setup(owner);

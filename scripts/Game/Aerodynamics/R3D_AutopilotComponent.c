@@ -177,6 +177,12 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("0.08", UIWidgets.EditBox, "Elevator per degree a second of pitch rate (damping)", category: "Gains")]
 	protected float m_fPitchDamping;
 
+	[Attribute("0.01", UIWidgets.EditBox, "Elevator trim found per degree of pitch error and second: the steady elevator the attitude needs at this speed, weight and balance, as a pilot trims it", category: "Gains")]
+	protected float m_fElevatorTrimRate;
+
+	[Attribute("0", UIWidgets.EditBox, "Elevator trim it starts flying with (the steady up elevator this aircraft usually needs in level flight); it learns from there", category: "Gains")]
+	protected float m_fElevatorTrimStart;
+
 	[Attribute("0.04", UIWidgets.EditBox, "Aileron per degree of bank error", category: "Gains")]
 	protected float m_fRollGain;
 
@@ -303,12 +309,21 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected float m_fClimbWant;
 	protected float m_fPitchWant;
 	protected float m_fElevator;
+	protected float m_fElevatorTrim;	// steady elevator found for the attitude (integrator)
 	protected float m_fAileron;
+	protected float m_fElevatorHand;	// the smoothed part of the stick (attitude error and trim); the damping goes on top
+	protected float m_fAileronHand;
+	protected static const float RATE_FILTER_TIME = 0.03;	// seconds: the pitch and roll rates' filter
+	protected static const float LOW_BANK_START = 30;	// metres below the wanted height where the bank starts to shallow
+	protected static const float LOW_BANK_SPAN = 120;	// ... over this many metres more
+	protected static const float LOW_BANK_MIN = 15;		// ... down to this bank, degrees
+	protected static const float ENERGY_HEIGHT_MAX = 150;	// metres: most height error the power counts as speed
 	protected float m_fThrottle = 0.5;
 	protected float m_fStallMargin = 30;
 	protected float m_fLastYaw;
 	protected float m_fTurnRate;		// degrees a second, + right
 	protected ADM_FixedWingSimulation m_Sim;
+	protected R3D_TerrainAwarenessComponent m_Taws;
 	protected int m_iTurnPoint = -1;		// route point m_fTurnedOnPoint counts for
 	protected float m_fTurnedOnPoint;	// degrees turned since heading for that point
 	protected bool m_bApproached;		// flew at that point from close by
@@ -322,6 +337,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_Rpl = RplComponent.Cast(owner.FindComponent(RplComponent));
 		m_Damage = SCR_DamageManagerComponent.Cast(owner.FindComponent(SCR_DamageManagerComponent));
 		m_Sim = ADM_FixedWingSimulation.Cast(owner.FindComponent(ADM_FixedWingSimulation));
+		m_Taws = R3D_TerrainAwarenessComponent.Cast(owner.FindComponent(R3D_TerrainAwarenessComponent));
 		if (m_fSpeed <= 0)
 			m_fSpeed = m_fCruiseSpeed;
 		// the landing speeds are for the prefab's empty weight (the physics mass before anything is loaded)
@@ -783,13 +799,24 @@ class R3D_AutopilotComponent : ScriptComponent
 			m_fWantBank = roll;
 			m_fThrottle = m_Input.GetThrustLever();
 			m_fElevator = 0;
+			m_fElevatorTrim = m_fElevatorTrimStart;
 			m_fAileron = 0;
+			m_fElevatorHand = 0;
+			m_fAileronHand = 0;
 			m_fRawFloor = 0;
 			m_fTerrainFloor = 0;
 		}
 		m_bFlying = true;
-		m_fPitchRate = m_fPitchRate * 0.8 + 0.2 * (pitch - m_fLastPitch) / timeSlice;
-		m_fRollRate = m_fRollRate * 0.8 + 0.2 * (roll - m_fLastRoll) / timeSlice;
+		// rates for the damping, lightly filtered over a fixed time (a per-frame factor delays them more at a higher
+		// frame rate, and late damping is what lets the pitch loop swing)
+		float rateK = timeSlice / (RATE_FILTER_TIME + timeSlice);
+		float dRoll = roll - m_fLastRoll;
+		if (dRoll > 180)
+			dRoll -= 360;
+		else if (dRoll < -180)
+			dRoll += 360;
+		m_fPitchRate += ((pitch - m_fLastPitch) / timeSlice - m_fPitchRate) * rateK;
+		m_fRollRate += (dRoll / timeSlice - m_fRollRate) * rateK;
 		float dYaw = yaw - m_fLastYaw;
 		if (dYaw > 180)
 			dYaw -= 360;
@@ -862,6 +889,18 @@ class R3D_AutopilotComponent : ScriptComponent
 			float wf = WeightFactor();
 			bankLimit = Math.Min(bankLimit, m_fMaxBank / Math.Max(wf * wf, 1));
 		}
+		// well below the wanted height: height first, the turn shallow until it is back (in a steep bank the wing has
+		// little lift to spare for the climb, and a heavy aircraft sank hundreds of metres turning to catch up). Held
+		// while climbing back too: let go at the first climb, the steep bank took the climb away again.
+		else
+		{
+			float lowBy = m_fWantAltitude - pos[1];
+			if (lowBy > LOW_BANK_START)
+			{
+				float lowFrac = Math.Clamp((lowBy - LOW_BANK_START) / LOW_BANK_SPAN, 0, 1);
+				bankLimit = Math.Min(bankLimit, m_fMaxBank - (m_fMaxBank - LOW_BANK_MIN) * lowFrac);
+			}
+		}
 		float bankTarget = Math.Clamp(bankFF + hdgErr * m_fHeadingGain, -bankLimit, bankLimit);
 		m_fWantBank = Slew(m_fWantBank, bankTarget, m_fBankSlew * timeSlice);
 
@@ -888,7 +927,10 @@ class R3D_AutopilotComponent : ScriptComponent
 		// in a bank the lift tilts: more pitch for the load factor 1 / cos(bank), so the turn holds its height
 		float bankRad = Math.Min(Math.AbsFloat(roll), 70) * Math.DEG2RAD;
 		float bankComp = (1 / Math.Cos(bankRad) - 1) * m_fBankPitch;
-		m_fPitchTrim = Math.Clamp(m_fPitchTrim + (m_fClimbWant - vs) * m_fPitchTrimRate * timeSlice, -8, 10);
+		// the terrain awareness fly-up has the stick: the trims are not learnt from a pull they did not make
+		bool tawsHasStick = m_Taws && m_Taws.OverridesInput(ADM_InputType.Elevator);
+		if (!tawsHasStick)
+			m_fPitchTrim = Math.Clamp(m_fPitchTrim + (m_fClimbWant - vs) * m_fPitchTrimRate * timeSlice, -8, 10);
 		float maxPitch = m_fMaxPitch;
 		// near the stall the nose may not come up any more, and well into the warning it is eased down; not a fixed
 		// amount below the attitude of the moment, which ratchets the nose down frame after frame into a dive
@@ -926,19 +968,50 @@ class R3D_AutopilotComponent : ScriptComponent
 		}
 		else
 			m_fFlareElevator = 0;
-		float elevator = Math.Clamp((m_fPitchWant - pitch) * pitchGain - m_fPitchRate * m_fPitchDamping + 0.05 + elevatorBoost, -0.6, 1);
-		float aileron = Math.Clamp((m_fWantBank - roll) * m_fRollGain - m_fRollRate * m_fRollDamping, -m_fMaxAileron, m_fMaxAileron);
-		// stick smoothing: a first-order lag, so the surfaces move like a pilot's hands, not a switch
+		// elevator trim: the steady elevator the held attitude needs (a nose-heavy aircraft holds up elevator all the
+		// time). Without it the attitude settles short of the wanted one, the climb loop's pitch trim winds up against
+		// its limit, the aircraft sinks in the turn and the stick swings from pull to push when it overshoots. Not
+		// wound further into a stop the elevator is already at. Held through the flare (its own integrator pulls there)
+		// and while the terrain awareness fly-up has the stick.
+		float pitchErr = m_fPitchWant - pitch;
+		// stick smoothing: a first-order lag on what the attitude asks for, so the surfaces move like a pilot's hands,
+		// not a switch; held within the stick's travel. The rate damping goes on after it, undelayed: smoothed with the
+		// rest it came a quarter of a swing late and the pitch rocked about a degree either way once a second. The
+		// rates are smooth themselves.
 		float k = 1;
 		if (m_fStickSmoothing > 0)
 			k = Math.Clamp(timeSlice / m_fStickSmoothing, 0, 1);
-		m_fElevator += (elevator - m_fElevator) * k;
-		m_fAileron += (aileron - m_fAileron) * k;
+		m_fElevatorHand += (pitchErr * pitchGain + 0.05 + m_fElevatorTrim + elevatorBoost - m_fElevatorHand) * k;
+		m_fElevatorHand = Math.Clamp(m_fElevatorHand, -0.6, 1);
+		m_fAileronHand += ((m_fWantBank - roll) * m_fRollGain - m_fAileronHand) * k;
+		m_fAileronHand = Math.Clamp(m_fAileronHand, -m_fMaxAileron, m_fMaxAileron);
+		float elevCmd = m_fElevatorHand - m_fPitchRate * m_fPitchDamping;
+		// elevator trim: not wound further into a stop the stick is already at
+		if (!flare && !tawsHasStick && !((elevCmd >= 1 && pitchErr > 0) || (elevCmd <= -0.6 && pitchErr < 0)))
+			m_fElevatorTrim = Math.Clamp(m_fElevatorTrim + pitchErr * m_fElevatorTrimRate * timeSlice, -0.4, 1);
+		m_fElevator = Math.Clamp(elevCmd, -0.6, 1);
+		m_fAileron = Math.Clamp(m_fAileronHand - m_fRollRate * m_fRollDamping, -m_fMaxAileron, m_fMaxAileron);
 
 		// speed -> throttle, with a slow trim term and the power a climb needs, moved at m_fThrottleSlew
 		float spdErr = wantKmh - kmh;
-		m_fThrottleTrim = Math.Clamp(m_fThrottleTrim + spdErr * m_fThrottleTrimRate * timeSlice, m_fMinThrottle, 1);
-		float throttleTarget = Math.Clamp(m_fThrottleTrim + spdErr * m_fSpeedGain + m_fClimbWant * m_fClimbThrottle, m_fMinThrottle, 1);
+		// the power sets the total energy: height still to gain counts as speed still to gain (the speed a dive
+		// back up to the wanted height would cost). Without it, the speed a sinking aircraft picks up cut the power
+		// to idle and it sank further. Not on the glide path, where the landing manages its own speed.
+		float powerErr = spdErr;
+		if (!(landing && m_bGlideCaptured))
+		{
+			float v = kmh / 3.6;
+			// height within the altitude deadband does not count: holding a few metres off would trim the speed off
+			float heightErr = m_fWantAltitude - pos[1];
+			float outside = Math.Max(Math.AbsFloat(heightErr) - Math.Max(m_fAltitudeDeadband, 1), 0);
+			if (heightErr < 0)
+				outside = -outside;
+			float lowE = Math.Clamp(outside, -ENERGY_HEIGHT_MAX, ENERGY_HEIGHT_MAX);
+			float vEnergy = Math.Sqrt(Math.Max(v * v + 2 * 9.81 * lowE, 1));
+			powerErr = spdErr + (vEnergy - v) * 3.6;
+		}
+		m_fThrottleTrim = Math.Clamp(m_fThrottleTrim + powerErr * m_fThrottleTrimRate * timeSlice, m_fMinThrottle, 1);
+		float throttleTarget = Math.Clamp(m_fThrottleTrim + powerErr * m_fSpeedGain + m_fClimbWant * m_fClimbThrottle, m_fMinThrottle, 1);
 		// stall protection adds power: all of it, except on the glide path, where the landing adds speed and the power
 		// grows with how deep into the warning it is
 		if (stallEase < 1)
@@ -1220,6 +1293,9 @@ class R3D_AutopilotComponent : ScriptComponent
 			k = Math.Clamp(timeSlice / m_fStickSmoothing, 0, 1);
 		m_fElevator += (elevator - m_fElevator) * k;
 		m_fAileron += (aileron - m_fAileron) * k;
+		// the flying stick carries on from here if it lifts off again (a go-around from the runway)
+		m_fElevatorHand = Math.Clamp(m_fElevator + m_fPitchRate * m_fPitchDamping, -0.6, 1);	// flight takes the damping off again
+		m_fAileronHand = Math.Clamp(m_fAileron + m_fRollRate * m_fRollDamping, -m_fMaxAileron, m_fMaxAileron);
 
 		// steer at a point on the centreline ahead
 		vector dir, right;

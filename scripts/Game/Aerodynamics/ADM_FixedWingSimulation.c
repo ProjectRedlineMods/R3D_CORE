@@ -45,6 +45,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	private SCR_VehicleDamageManagerComponent m_DamageManager = null;
 	protected int m_iRPMSignal = -1;
 	protected int m_iThrustLeverSignal = -1;	// throttle input -1..1 (reverse below 0) as 0..1
+	protected float m_fShownThrust;				// the thrust input the signals show (smoothed where not simulated)
 	protected int m_iStallMarginSignal = -1;	// degrees of angle of attack left before the nearest wing section stalls
 	protected int m_iStallWarningSignal = -1;	// 1 while a wing section is within m_fStallWarnMargin of its stall
 	protected float m_fStallMargin = 30;
@@ -52,6 +53,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected float m_fWingStallMargin = 30;	// main wing, pitch-up side only
 	protected bool m_bIsDestroyed = false;
 	
+	static const float SHARED_SURFACE_FADE = 0.1;	// s: a control surface not simulated here closes about two thirds of the gap to the shared angle
+
 	protected vector m_vAerodynamicCenter = vector.Zero;
 	protected vector m_vAerodynamicCenterOffset = vector.Zero;
 	
@@ -60,6 +63,14 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	
 	[RplProp()]
 	ref array<bool> m_bGearDeployed = {};
+
+	//! Server: the gear was commanded up or down. Sends the new command (and where the gear is now) to every machine,
+	//! which moves its gear itself from there. The gear's position is not sent as it moves: each copy arriving a moment
+	//! late pulled the gear back on the machines that move it themselves, so it popped out and in.
+	void SendGearCommand()
+	{
+		Replication.BumpMe();
+	}
 	
 	//#ifdef WORKBENCH
 	protected ref array<vector> m_vDebugForcePos = {};
@@ -102,10 +113,12 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		
 		if (m_SignalsManager) 
 		{
-			m_iRPMSignal = m_SignalsManager.AddOrFindMPSignal("RPM", 1, 30, 0, SignalCompressionFunc.Range01);
-			m_iThrustLeverSignal = m_SignalsManager.AddOrFindMPSignal("ThrustLever", 1, 30, 0.5, SignalCompressionFunc.Range01);
-			m_iStallMarginSignal = m_SignalsManager.AddOrFindMPSignal("StallMargin", 0.5, 30, 30, SignalCompressionFunc.None);
-			m_iStallWarningSignal = m_SignalsManager.AddOrFindMPSignal("StallWarning", 1, 30, 0, SignalCompressionFunc.Bool);
+			// local on every machine, each works them out itself: as networked signals they did not always reach clients,
+			// and where they did a second writer there fought the server's copy (the thrust levers bounced)
+			m_iRPMSignal = m_SignalsManager.AddOrFindSignal("RPM", 0);
+			m_iThrustLeverSignal = m_SignalsManager.AddOrFindSignal("ThrustLever", 0.5);
+			m_iStallMarginSignal = m_SignalsManager.AddOrFindSignal("StallMargin", 30);
+			m_iStallWarningSignal = m_SignalsManager.AddOrFindSignal("StallWarning", 0);
 		}
 		
 		if (m_DamageManager)
@@ -113,6 +126,18 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			m_DamageManager.GetOnVehicleDestroyed().Insert(OnDestroyed);
 		}
 		
+		// Surfaces that share one animation signal (a left and a right aileron, one of them inverted, drawn by one
+		// signal): only the last writes it. Both writing it every frame put two values into one signal; on its own
+		// machine the last write won, but a networked copy showed whichever changed last, flapping between the two.
+		array<ADM_ControlSurface> surfaces = {};
+		GetControlSurfaces(surfaces);
+		set<string> written = new set<string>();
+		for (int s = surfaces.Count() - 1; s >= 0; s--)
+		{
+			surfaces[s].m_bWritesSignal = !written.Contains(surfaces[s].m_sSignal);
+			written.Insert(surfaces[s].m_sSignal);
+		}
+
 		foreach (ADM_LandingGear gear: m_Gear)
 		{
 			gear.m_vPosition.Init(owner);
@@ -252,9 +277,19 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	override event protected void EOnFrame(IEntity owner, float timeSlice)
 	{
 		super.EOnFrame(owner, timeSlice);
-		
+
+		bool isOwner = !m_RplComponent || m_RplComponent.IsOwner();
+		HandOverGear(isOwner);
+		if (!isOwner)
+			UpdateShownGear(timeSlice);
+
 		if (!owner.GetPhysics() || !m_AirplaneController || !m_AirplaneController.GetAirplaneInput())
 			return;
+
+		// a parked aircraft's physics sleeps and the simulation step does not run: the surfaces still follow the angles
+		// the owner shares (a pilot working the controls on the ground)
+		if (!isOwner && !owner.GetPhysics().IsActive())
+			FollowSharedSurfaces(timeSlice);
 		
 		if (m_AirplaneController.GetAirplaneInput().HasAnyInput() && !owner.GetPhysics().IsActive())
 		{
@@ -262,6 +297,112 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		}
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	//! The gear shown on a machine that does not simulate the aircraft: its own copy runs to the replicated command
+	//! (m_bGearDeployed) at the gear's own rate, every frame, so the animation is right even while the physics sleeps
+	//! (the simulation step does not run then), and a machine that streams the aircraft in later starts at the
+	//! commanded position instead of the transit value replicated with the last command.
+	protected ref array<float> m_aShownGear = {};
+	protected float ShownGear(int i)
+	{
+		if (i < m_aShownGear.Count())
+			return m_aShownGear[i];
+		return m_fGearStates[i];
+	}
+
+	protected void UpdateShownGear(float timeSlice)
+	{
+		if (!m_Gear || m_Gear.IsEmpty() || m_bGearDeployed.Count() < m_Gear.Count())
+			return;
+		bool first = m_aShownGear.IsEmpty();
+		foreach (int i, ADM_LandingGear gear : m_Gear)
+		{
+			float target = 0;
+			if (m_bGearDeployed[i])
+				target = 1;
+			if (first)
+			{
+				m_aShownGear.Insert(target);
+			}
+			else if (gear.m_fRotationRate > 0 && gear.m_fRotationAngle != 0)
+			{
+				float step = gear.m_fRotationRate / Math.AbsFloat(gear.m_fRotationAngle) * timeSlice;
+				m_aShownGear[i] = Math.Clamp(target, m_aShownGear[i] - step, m_aShownGear[i] + step);
+			}
+			else
+			{
+				m_aShownGear[i] = target;
+			}
+			WriteGearSignal(gear, m_aShownGear[i]);
+		}
+	}
+
+	//! When this machine starts or stops simulating the aircraft (ownership passes to or from a pilot's machine), the
+	//! gear carries on from where it was shown, not from a stale copy (it went down and up again on the hand-over)
+	protected int m_iWasOwner = -1;
+	protected void HandOverGear(bool isOwner)
+	{
+		int now = 0;
+		if (isOwner)
+			now = 1;
+		if (now == m_iWasOwner)
+			return;
+		bool first = m_iWasOwner < 0;
+		m_iWasOwner = now;
+		if (first || !m_Gear || !m_fGearStates)
+			return;
+		int n = Math.Min(m_Gear.Count(), m_fGearStates.Count());
+		if (isOwner)
+		{
+			for (int i = 0; i < n && i < m_aShownGear.Count(); i++)
+				m_fGearStates[i] = m_aShownGear[i];
+		}
+		else
+		{
+			m_aShownGear.Clear();
+			for (int k = 0; k < n; k++)
+				m_aShownGear.Insert(m_fGearStates[k]);
+		}
+	}
+
+	//! Control surfaces on a machine that does not simulate the aircraft, while its physics sleeps: the shared angles,
+	//! followed as the simulation step follows them (same order of surfaces), and their signals
+	protected void FollowSharedSurfaces(float timeSlice)
+	{
+		ADM_AirplaneInput input = m_AirplaneController.GetAirplaneInput();
+		int surfaceIndex = 0;
+		foreach (ADM_Wing wing : m_Wings)
+		{
+			foreach (ADM_WingSection section : wing.m_Sections)
+			{
+				if (!section.m_ControlSurfaces)
+					continue;
+				foreach (ADM_ControlSurface controlSurface : section.m_ControlSurfaces)
+				{
+					float shared;
+					if (input.GetSharedSurfaceAngle(surfaceIndex, shared))
+						controlSurface.m_fCurAngle += (shared - controlSurface.m_fCurAngle) * (1 - 1 / (1 + timeSlice / SHARED_SURFACE_FADE));
+					surfaceIndex++;
+					if (m_SignalsManager && controlSurface.m_bWritesSignal)
+					{
+						if (controlSurface.m_iSignalIndex == -1)
+							controlSurface.m_iSignalIndex = m_SignalsManager.AddOrFindSignal(controlSurface.m_sSignal);
+						m_SignalsManager.SetSignalValue(controlSurface.m_iSignalIndex, controlSurface.GetAngle());
+					}
+				}
+			}
+		}
+	}
+
+	protected void WriteGearSignal(ADM_LandingGear gear, float state)
+	{
+		if (!m_SignalsManager)
+			return;
+		if (gear.m_iSignalIndex == -1)
+			gear.m_iSignalIndex = m_SignalsManager.AddOrFindSignal(gear.m_sSignal);
+		m_SignalsManager.SetSignalValue(gear.m_iSignalIndex, (1 - state) * gear.m_fRotationAngle);
+	}
+
 	//------------------------------------------------------------------------------------------------
 	ref array<ref Shape> debugShapes = {};
 	ref array<ref DebugTextWorldSpace> debugText = {};
@@ -275,7 +416,17 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		
 		if (m_bIsDestroyed)
 			return;
-		
+
+		// Only the machine that simulates the aircraft (its owner) pushes it and moves its controls. Elsewhere it is
+		// drawn from that machine's updates (NwkPlaneMovementComponent): forces pushed here fought those updates and
+		// shook it, and controls moved from this machine's own (empty) inputs went wherever those took them.
+		// There the control surfaces follow the angles the owner shares (ADM_AirplaneInput), and the gear its replicated
+		// deployed state. Every machine animates them itself from that, with signals of its own: networked signals
+		// fought each machine's own values (the server's copy arriving a moment late kept pulling them back).
+		bool simulates = !m_RplComponent || m_RplComponent.IsOwner();
+		ADM_AirplaneInput input = m_AirplaneController.GetAirplaneInput();
+		int surfaceIndex = 0;
+
 		//#ifdef WORKBENCH
 		m_vDebugForcePos.Clear();
 		m_vDebugForces.Clear();
@@ -334,20 +485,28 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 					foreach(ADM_ControlSurface controlSurface: curSection.m_ControlSurfaces)
 					{
 						float deflectionAngle = controlSurface.GetAngle();
-						float trimModifier = m_AirplaneController.GetAirplaneInput().GetTrimModifier();
-						controlSurface.Update(timeSlice, m_AirplaneController.GetAirplaneInput().GetInput(controlSurface.m_Type), trimModifier > 0, m_AirplaneController.m_fTrimVelocityAdjustment);
-						
+						if (simulates)
+						{
+							float trimModifier = input.GetTrimModifier();
+							controlSurface.Update(timeSlice, input.GetInput(controlSurface.m_Type), trimModifier > 0, m_AirplaneController.m_fTrimVelocityAdjustment);
+						}
+						else
+						{
+							float shared;
+							if (input.GetSharedSurfaceAngle(surfaceIndex, shared))
+								controlSurface.m_fCurAngle += (shared - controlSurface.m_fCurAngle) * (1 - 1 / (1 + timeSlice / SHARED_SURFACE_FADE));
+						}
+						surfaceIndex++;
+
 						// Control surfaces effect to wing section
 						angleOfAttack += controlSurface.GetDeltaAoA(curSection, deflectionAngle, angleOfAttack);
 						CL += controlSurface.GetDeltaCL(curSection, deflectionAngle, angleOfAttack);
 						CD += controlSurface.GetDeltaCD(curSection, deflectionAngle, angleOfAttack);
 						
-						if (m_SignalsManager)
+						if (m_SignalsManager && controlSurface.m_bWritesSignal)
 						{
 							if (controlSurface.m_iSignalIndex == -1)
-							{
-								controlSurface.m_iSignalIndex = m_SignalsManager.AddOrFindMPSignal(controlSurface.m_sSignal, 0.1, 30, 0, SignalCompressionFunc.RotDEG);
-							}
+								controlSurface.m_iSignalIndex = m_SignalsManager.AddOrFindSignal(controlSurface.m_sSignal);
 							m_SignalsManager.SetSignalValue(controlSurface.m_iSignalIndex, deflectionAngle);
 						}
 					}
@@ -382,7 +541,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				vector vLift = liftDir * sectionDynamicPressure * CL * surfaceArea; // [N]
 				vector vDrag = -dragDir * (sectionDynamicPressure * CD * surfaceArea); // [N]
 				
-				if (absoluteVelocity.LengthSq() > 1)
+				if (simulates && absoluteVelocity.LengthSq() > 1)
 				{
 					owner.GetPhysics().ApplyImpulseAt(aerocenter, vLift * timeSlice);
 					owner.GetPhysics().ApplyImpulseAt(aerocenter, vDrag * timeSlice);
@@ -424,7 +583,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		vector vLongitudinalDrag = dynamicPressure * m_fFrontalDragArea * m_fFrontalDragCoefficient * -owner.VectorToParent(vector.Forward);
 		vector vSideslipDrag = dynamicPressure * m_fSideDragArea * m_fSideDragCoefficient * sideSlipAngle * owner.VectorToParent(vector.Right);
 		
-		if (absoluteVelocity.LengthSq() > 1)
+		if (simulates && absoluteVelocity.LengthSq() > 1)
 		{
 			owner.GetPhysics().ApplyImpulseAt(coa, vLongitudinalDrag * timeSlice);
 			owner.GetPhysics().ApplyImpulseAt(coa, vSideslipDrag * timeSlice);
@@ -443,7 +602,11 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		int i = 0;
 		foreach (ADM_LandingGear gear: m_Gear)
 		{
+			// the machine simulating the aircraft moves the replicated gear; elsewhere the gear shown follows its own copy
+			// (UpdateShownGear, every frame, physics awake or not)
 			float fState = m_fGearStates[i];
+			if (!simulates)
+				fState = ShownGear(i);
 			if (fState > 0)
 			{
 				vector gearMat[4];
@@ -452,7 +615,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				float fDrag = dynamicPressure * gear.m_fDragArea * gear.m_fDragCoefficient * fState;
 				vector vDrag = fDrag * -owner.VectorToParent(vector.Forward);
 				
-				if (absoluteVelocity.LengthSq() > 1)
+				if (simulates && absoluteVelocity.LengthSq() > 1)
 				{
 					owner.GetPhysics().ApplyImpulseAt(gearMat[3], vDrag * timeSlice);
 				}
@@ -464,42 +627,39 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				//#endif
 			}
 			
-			if (m_SignalsManager)
-			{
-				if (gear.m_iSignalIndex == -1)
-				{
-					gear.m_iSignalIndex = m_SignalsManager.AddOrFindMPSignal(gear.m_sSignal, 0.05, 30, 0, SignalCompressionFunc.RotDEG);
-				}
-				
-				float signal = (1 - m_fGearStates[i]) * gear.m_fRotationAngle;
-				m_SignalsManager.SetSignalValue(gear.m_iSignalIndex, signal);
-			}
+			if (simulates)
+				WriteGearSignal(gear, fState);
 
-			UpdateGearWheels(owner, gear, m_fGearStates[i]);
+			UpdateGearWheels(owner, gear, fState);
 			
-			if (m_bGearDeployed[i] && m_fGearStates[i] < 1 && !(gear.m_fRotationRate <= 0 || gear.m_fRotationAngle == 0))
+			if (simulates && m_bGearDeployed[i] && m_fGearStates[i] < 1 && !(gear.m_fRotationRate <= 0 || gear.m_fRotationAngle == 0))
 			{
 				m_fGearStates[i] = Math.Clamp(m_fGearStates[i] + gear.m_fRotationRate/gear.m_fRotationAngle * timeSlice, 0, 1);
-				Replication.BumpMe();
 			}
 			
-			if (!m_bGearDeployed[i] && m_fGearStates[i] > 0 && !(gear.m_fRotationRate <= 0 || gear.m_fRotationAngle == 0))
+			if (simulates && !m_bGearDeployed[i] && m_fGearStates[i] > 0 && !(gear.m_fRotationRate <= 0 || gear.m_fRotationAngle == 0))
 			{
 				m_fGearStates[i] = Math.Clamp(m_fGearStates[i] - gear.m_fRotationRate/gear.m_fRotationAngle * timeSlice, 0, 1);
-				Replication.BumpMe();
 			}
 			
 			i++;
 		}
 		
-		foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
+		if (simulates)
 		{
-			engine.Simulate(owner, timeSlice);
+			foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
+				engine.Simulate(owner, timeSlice);	// thrust only
 		}
 		
 		if (m_SignalsManager)
 		{
+			// elsewhere the lever is the pilot's shared one (5 updates a second at most), followed smoothly
 			float thrustInput = m_AirplaneController.GetAirplaneInput().GetInput(ADM_InputType.Thrust);
+			if (simulates)
+				m_fShownThrust = thrustInput;
+			else
+				m_fShownThrust += (thrustInput - m_fShownThrust) * (1 - 1 / (1 + timeSlice / SHARED_SURFACE_FADE));
+			thrustInput = m_fShownThrust;
 			m_SignalsManager.SetSignalValue(m_iRPMSignal, thrustInput);
 			m_SignalsManager.SetSignalValue(m_iThrustLeverSignal, (thrustInput + 1) * 0.5);
 		}		

@@ -214,14 +214,8 @@ class ZEL_ParachuteComponent : ScriptComponent
 			Physics own = canopy.GetPhysics();
 			if (own)
 				own.Destroy();
-			vector mins, maxs;
-			load.GetBounds(mins, maxs);
 			load.AddChild(canopy, -1, EAddChildFlags.AUTO_TRANSFORM);
-			vector local[4];
-			Math3D.MatrixIdentity4(local);
-			local[3] = Vector(0, maxs[1], 0);
-			canopy.SetLocalTransform(local);
-			canopy.Update();
+			PlaceOnLoad(load);
 			Physics lp = load.GetPhysics();
 			if (lp)
 				lp.SetActive(ActiveState.ACTIVE);
@@ -231,6 +225,23 @@ class ZEL_ParachuteComponent : ScriptComponent
 		// an AI jumper (or one with no player) boards on the server, which simulates it
 		if (m_bJumper && (!m_Rpl || m_Rpl.IsOwner()))
 			Board();
+	}
+
+	//! Cargo: the canopy sits on top of its load, centred. Every machine sets this itself once the canopy is attached
+	//! there: the attachment replicates but kept, on each other machine, wherever the canopy happened to be against its
+	//! copy of the load at that moment (the load drawn a little behind, so the canopy rode ahead of it all the way down).
+	protected bool m_bPlacedOnLoad;
+	protected void PlaceOnLoad(IEntity load)
+	{
+		IEntity canopy = GetOwner();
+		vector mins, maxs;
+		load.GetBounds(mins, maxs);
+		vector local[4];
+		Math3D.MatrixIdentity4(local);
+		local[3] = Vector(0, maxs[1], 0);
+		canopy.SetLocalTransform(local);
+		canopy.Update();
+		m_bPlacedOnLoad = true;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -637,6 +648,13 @@ class ZEL_ParachuteComponent : ScriptComponent
 	{
 		if (!HasLoad())
 			return;
+		// cargo: once attached to its load on this machine, the canopy is put on top of it here too (see PlaceOnLoad)
+		if (!m_bJumper && !m_bPlacedOnLoad)
+		{
+			IEntity load = GetLoad();
+			if (load && owner.GetParent() == load)
+				PlaceOnLoad(load);
+		}
 		// a machine that receives the canopy packed hides it too (the open flag only reports changes)
 		if (!m_bPackedChecked)
 		{

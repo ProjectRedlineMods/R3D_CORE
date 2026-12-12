@@ -1,12 +1,12 @@
 [EntityEditorProps(category: "GameScripted/Aerodynamics", description: "")]
-class ADM_EngineComponentClass: ScriptComponentClass
+class ADM_EngineComponentClass: R3D_AircraftFrameComponentClass
 {
 }
 
 //! A brief explanation of what this component does.
 //! The explanation can be spread across multiple lines.
 //! This should help with quickly understanding the script's purpose.
-class ADM_EngineComponent : ScriptComponent
+class ADM_EngineComponent : R3D_AircraftFrameComponent
 {
 	[Attribute()]
 	protected int m_EngIndex;
@@ -124,6 +124,7 @@ class ADM_EngineComponent : ScriptComponent
 
 	protected int m_iRotationSignal;
 	protected int m_iEngineOnSignal;
+	protected bool m_bFirstFrameDone;
 	override void OnPostInit(IEntity owner)
 	{
 		super.OnPostInit(owner);
@@ -150,12 +151,14 @@ class ADM_EngineComponent : ScriptComponent
 		m_fFuelTimer = Math.Mod(Math.Max(m_EngIndex - 1, 0), 4) * FUEL_INTERVAL / 4;
 
 		if (m_SignalManager) {
-			m_iRotationSignal = m_SignalManager.AddOrFindMPSignal(string.Format("IntakeRotation%1", m_EngIndex), 1, 30, 0, SignalCompressionFunc.RotDEG);
+			// every machine spins the propeller and sets its blades itself, from the RPM and pitch it works out each frame:
+			// as networked signals the server's copy (a spinning angle sent a few times a second) kept pulling them back
+			m_iRotationSignal = m_SignalManager.AddOrFindSignal(string.Format("IntakeRotation%1", m_EngIndex));
 
 			if (m_fFeatherPitch > 0)
 			{
 				m_fPitch = m_fFeatherPitch;
-				m_iPitchSignal = m_SignalManager.AddOrFindMPSignal(string.Format("PropPitch%1", m_EngIndex), 0.5, 30, m_fPitch, SignalCompressionFunc.None);
+				m_iPitchSignal = m_SignalManager.AddOrFindSignal(string.Format("PropPitch%1", m_EngIndex), m_fPitch);
 			}
 		}
 	}
@@ -222,6 +225,20 @@ class ADM_EngineComponent : ScriptComponent
 			lowest = -1;
 		m_fThrottle = Math.Clamp(m_fThrottle, lowest, m_fMaxThrottle);
 		
+		// a machine that first sees the aircraft with this engine already running (streamed in, joined late) starts it
+		// at its running speed, the way HotStart does, instead of spooling the propeller up from a standstill
+		if (!m_bFirstFrameDone)
+		{
+			m_bFirstFrameDone = true;
+			if (m_bIsEngineOn && m_RplComponent && m_RplComponent.IsProxy())
+			{
+				m_fPower = Math.Clamp(m_fThrottle, 0, 1);
+				m_fRPM = m_fMinRPM + (m_fMaxRPM - m_fMinRPM) * m_fPower;
+				if (m_fMaxPitch > m_fIdlePitch)
+					m_fPitch = m_fIdlePitch + (m_fMaxPitch - m_fIdlePitch) * m_fPower;
+			}
+		}
+
 		UpdatePower(timeSlice);
 		UpdateRPM(timeSlice);
 		UpdatePitch(timeSlice);

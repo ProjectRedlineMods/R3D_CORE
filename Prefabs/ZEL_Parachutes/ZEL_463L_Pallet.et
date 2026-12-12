@@ -18,6 +18,7 @@ GenericEntity {
   }
   NwkPlaneMovementComponent "{DD838235D20909D1}" {
    m_bInterpolate 1
+   m_fStreamRange 0
   }
  }
 }

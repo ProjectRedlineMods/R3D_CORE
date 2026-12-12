@@ -84,6 +84,9 @@ class R3D_AircraftFlightData
 	//------------------------------------------------------------------------------------------------
 	bool HasPower()
 	{
+		// the controller's power switch is replicated to every machine; the signal is for aircraft without one
+		if (m_Controller)
+			return m_Controller.GetPowerStatus();
 		if (!m_Signals)
 			return false;
 		if (m_iPowerSignal == -1)
