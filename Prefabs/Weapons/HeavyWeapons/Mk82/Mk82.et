@@ -17,9 +17,6 @@ GenericEntity {
   MeshObject "{5F2227E3A2C31E88}" {
    Object "{4501657F53D0F1DE}Assets/Weapons/HeavyWeapons/Mk82/Mk82.xob"
   }
-  R3D_PylonTriggerComponent "{5F2227E3A2C31EB2}" {
-   Enabled 1
-  }
   RigidBody "{5F2227E3A2C31EAD}" {
    Active AlwaysActive
    Mass 240

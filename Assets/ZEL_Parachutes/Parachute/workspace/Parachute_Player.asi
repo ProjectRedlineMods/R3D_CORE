@@ -1,0 +1,25 @@
+AnimSetInstanceSource "{5F0B334E6A1D8941}" {
+ Template "{C9445B266548AC23}Assets/ZEL_Parachutes/Parachute/workspace/Parachute.ast"
+ Lines {
+  AnimSetInstanceSource_Line "Vehicle.Driver.GetIn" {
+   Resource "{475EF2B0786E4351}Assets/ZEL_Parachutes/Parachute/anims/Parachute_Player_GetIn.anm"
+  }
+  AnimSetInstanceSource_Line "Vehicle.Driver.Idle" {
+   Resource "{8B699DE45256B12C}Assets/ZEL_Parachutes/Parachute/anims/Parachute_Idle.anm"
+  }
+  AnimSetInstanceSource_Line "Vehicle.Driver.SteerL" {
+   Resource "{855A4AA9378F93BC}Assets/ZEL_Parachutes/Parachute/anims/Parachute_SteerL.anm"
+  }
+  AnimSetInstanceSource_Line "Vehicle.Driver.SteerR" {
+   Resource "{745172FD44D0A650}Assets/ZEL_Parachutes/Parachute/anims/Parachute_SteerR.anm"
+  }
+  AnimSetInstanceSource_Line "Vehicle.Driver.Brake" {
+   Resource "{AECAA6CC375AB929}Assets/ZEL_Parachutes/Parachute/anims/Parachute_Brake.anm"
+  }
+  AnimSetInstanceSource_Line "Vehicle.Driver.GetOut" {
+   Resource "{8B699DE45256B12C}Assets/ZEL_Parachutes/Parachute/anims/Parachute_Idle.anm"
+  }
+ }
+ RBF AnimSetInstanceSourceRBFArray "{5CE52EAC00B3660A}" {
+ }
+}

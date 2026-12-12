@@ -23,7 +23,7 @@ class R3D_VehiclePartBaseComponent : ScriptComponent
 		return mat[0];
 	}
 	
-	void GetBoneMatrix(string name,out vector mat[]) {
+	void GetBoneMatrix(string name, out vector mat[4]) {
 		TNodeId idx = GetOwner().GetAnimation().GetBoneIndex(name);
 		GetOwner().GetAnimation().GetBoneMatrix(idx,mat);
 	}

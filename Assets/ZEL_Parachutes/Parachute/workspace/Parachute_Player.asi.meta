@@ -1,0 +1,15 @@
+MetaFileClass {
+ Name "{1CB71EA6959DA2F4}Assets/ZEL_Parachutes/Parachute/workspace/Parachute_Player.asi"
+ Configurations {
+  AnimSetInstanceResourceClass PC {
+  }
+  AnimSetInstanceResourceClass XBOX_ONE : PC {
+  }
+  AnimSetInstanceResourceClass XBOX_SERIES : PC {
+  }
+  AnimSetInstanceResourceClass PS4 : PC {
+  }
+  AnimSetInstanceResourceClass HEADLESS : PC {
+  }
+ }
+}

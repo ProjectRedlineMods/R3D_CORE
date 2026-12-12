@@ -344,6 +344,21 @@ AnimSrcGraph {
     MinValue -1
     MaxValue 1
    }
+   AnimSrcGCTVarFloat R3D_YokePitch {
+    MinValue -1
+    MaxValue 1
+    Synchronized 0
+   }
+   AnimSrcGCTVarFloat R3D_YokeRoll {
+    MinValue -1
+    MaxValue 1
+    Synchronized 0
+   }
+   AnimSrcGCTVarFloat R3D_Pedals {
+    MinValue -1
+    MaxValue 1
+    Synchronized 0
+   }
    AnimSrcGCTVarFloat GearFB {
     DefaultValue 0
     MaxValue 0.09

@@ -1,0 +1,22 @@
+GenericEntity {
+ ID "BE741218E6DBB4E9"
+ components {
+  MeshObject "{B54786C953F5C91A}" {
+   Object "{A392DE7F1878BF58}Assets/ZEL_Parachutes/Parachute/Round_Parachute.xob"
+  }
+  Hierarchy "{976BC0F6B1071EE3}" {
+  }
+  RplComponent "{1D468CB3F0B8FBF1}" {
+   "Rpl State Override" Runtime
+  }
+  ZEL_ParachuteComponent "{FBE035D3D57CB248}" {
+   m_fDragCoefficient 1
+   m_fArea 280
+   m_vCanopyCentre 0 8 0
+   m_fOpenTime 4
+   m_fLandHeight 0.5
+   m_fStartArea 0.02
+   m_fPackedArea 3
+  }
+ }
+}

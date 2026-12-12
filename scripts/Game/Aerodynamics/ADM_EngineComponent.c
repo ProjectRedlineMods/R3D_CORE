@@ -1,12 +1,12 @@
 [EntityEditorProps(category: "GameScripted/Aerodynamics", description: "")]
-class ADM_EngineComponentClass: ScriptComponentClass
+class ADM_EngineComponentClass: R3D_AircraftFrameComponentClass
 {
 }
 
 //! A brief explanation of what this component does.
 //! The explanation can be spread across multiple lines.
 //! This should help with quickly understanding the script's purpose.
-class ADM_EngineComponent : ScriptComponent
+class ADM_EngineComponent : R3D_AircraftFrameComponent
 {
 	[Attribute()]
 	protected int m_EngIndex;
@@ -30,7 +30,7 @@ class ADM_EngineComponent : ScriptComponent
 	
 	private vector m_vNozzleExit, m_vExhaustDirection;
 	private float m_fThrottle = 0.0;
-	private Physics m_Physics = null;
+	private float m_fPower = 0.0;	// spooled throttle: what RPM, blade pitch and thrust all follow
 	private SignalsManagerComponent m_SignalManager = null;
 	private ADM_AirplaneInput m_input = null;
 	private RplComponent m_RplComponent = null;
@@ -49,14 +49,88 @@ class ADM_EngineComponent : ScriptComponent
 	[Attribute()]
 	protected float m_fMaxRPM;
 	
+	// Seconds to spool from stopped to m_fMinRPM after the engine starts (0 = instant)
+	[Attribute(defvalue: "0", params: "0 120 0.5", uiwidget: UIWidgets.Slider)]
+	protected float m_fSpinUpTime;
+	
+	// Seconds to wind down from m_fMinRPM to stopped after the engine shuts off (0 = instant)
+	[Attribute(defvalue: "0", params: "0 120 0.5", uiwidget: UIWidgets.Slider)]
+	protected float m_fSpinDownTime;
+	
+	// Seconds for the engine power to follow a full throttle change (0 = instant). RPM, blade pitch, thrust and the
+	// engine sound all follow this one spooled power, so they stay in step. Power holds at idle until the engine is spooled up.
+	[Attribute(defvalue: "0", params: "0 60 0.5", uiwidget: UIWidgets.Slider)]
+	protected float m_fThrottleResponseTime;
+	
+	// Largest turn of the rotation signal per frame in degrees, so propeller blades don't strobe at high RPM (0 = no limit).
+	// Keep it below half the blade spacing, e.g. 25 for six blades.
+	[Attribute(defvalue: "0", params: "0 180 1", uiwidget: UIWidgets.Slider)]
+	protected float m_fMaxRotationPerFrame;
+	
+	// Propeller blade angle in degrees when the engine is off (feathered). 0 = no PropPitch signal.
+	// Published as signal PropPitch<index> for the anim graph to turn the blade bones.
+	[Attribute(defvalue: "0", params: "0 120 0.5", uiwidget: UIWidgets.Slider, category: "Propeller pitch")]
+	protected float m_fFeatherPitch;
+
+	// Blade angle in degrees with the engine running at zero throttle
+	[Attribute(defvalue: "0", params: "-30 120 0.5", uiwidget: UIWidgets.Slider, category: "Propeller pitch")]
+	protected float m_fIdlePitch;
+
+	// Blade angle in degrees at full throttle
+	[Attribute(defvalue: "0", params: "-30 120 0.5", uiwidget: UIWidgets.Slider, category: "Propeller pitch")]
+	protected float m_fMaxPitch;
+
+	// How fast the blades turn to a new angle, degrees per second (0 = instant)
+	[Attribute(defvalue: "15", params: "0 180 0.5", uiwidget: UIWidgets.Slider, category: "Propeller pitch")]
+	protected float m_fPitchRate;
+
+	// Reverse: throttle input below 0 (on the ground only, see ADM_AirplaneInput) runs from idle through ground idle
+	// (beta, no thrust) to full reverse at -1. Thrust at full reverse as a fraction of m_fMaxThrust; 0 = no reverse
+	[Attribute(defvalue: "0", params: "0 1 0.05", uiwidget: UIWidgets.Slider, category: "Reverse")]
+	protected float m_fReverseThrust;
+
+	// Throttle input at ground idle: above it (up to 0) the blades only flatten, below it reverse thrust builds
+	[Attribute(defvalue: "-0.5", params: "-1 0 0.01", uiwidget: UIWidgets.Slider, category: "Reverse")]
+	protected float m_fGroundIdleInput;
+
+	// Blade angle in degrees at full reverse
+	[Attribute(defvalue: "-10", params: "-30 30 0.5", uiwidget: UIWidgets.Slider, category: "Reverse")]
+	protected float m_fReversePitch;
+
+	// Damage (0..1 of the m_sHitzone hit zone's health lost) at which the engine fails: it shuts down and cannot be
+	// started again until repaired. Effects key off GetDamage too (thick exhaust smoke from 0.5, bent propeller once failed).
+	[Attribute(defvalue: "0.75", params: "0.05 1 0.05", uiwidget: UIWidgets.Slider, category: "Damage")]
+	protected float m_fFailDamage;
+
+	// Seconds a failed engine takes to stop from where it was (it seizes and the bent propeller stops almost at once)
+	[Attribute(defvalue: "1.5", params: "0 120 0.1", uiwidget: UIWidgets.Slider, category: "Damage")]
+	protected float m_fFailSpinDownTime;
+
+	// Fuel burned at idle power, litres per hour (times the game's global fuel consumption scale, as for vanilla
+	// vehicles). 0 with m_fFuelBurnMax 0 = this engine uses no fuel. Drawn evenly from every tank of the vehicle's
+	// FuelManagerComponent that still has fuel; the engine flames out when they are all dry and will not start without fuel.
+	[Attribute(defvalue: "0", params: "0 5000 1", uiwidget: UIWidgets.Slider, category: "Fuel")]
+	protected float m_fFuelBurnIdle;
+
+	// Fuel burned at full power (and full reverse), litres per hour
+	[Attribute(defvalue: "0", params: "0 20000 1", uiwidget: UIWidgets.Slider, category: "Fuel")]
+	protected float m_fFuelBurnMax;
+
+	protected FuelManagerComponent m_FuelManager;
+	protected ref array<BaseFuelNode> m_aFuelNodes = {};
+
+	protected float m_fPitch;
+	protected int m_iPitchSignal = -1;
+
 	protected int m_iRotationSignal;
+	protected int m_iEngineOnSignal;
+	protected bool m_bFirstFrameDone;
 	override void OnPostInit(IEntity owner)
 	{
 		super.OnPostInit(owner);
 		
 		SetEventMask(owner, EntityEvent.FRAME | EntityEvent.SIMULATE);
 		owner.SetFlags(EntityFlags.ACTIVE, true);
-		m_Physics = owner.GetPhysics();
 		
 		if (m_vThrustInfo)
 		{
@@ -72,47 +146,123 @@ class ADM_EngineComponent : ScriptComponent
 		m_SignalManager = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
 		m_DamageManager = SCR_VehicleDamageManagerComponent.Cast(owner.FindComponent(SCR_VehicleDamageManagerComponent));
-		
+		m_FuelManager = FuelManagerComponent.Cast(owner.FindComponent(FuelManagerComponent));
+		// engines take their fuel in turn, a quarter interval apart (see BurnFuel)
+		m_fFuelTimer = Math.Mod(Math.Max(m_EngIndex - 1, 0), 4) * FUEL_INTERVAL / 4;
+
 		if (m_SignalManager) {
-			m_iRotationSignal = m_SignalManager.AddOrFindMPSignal("IntakeRotation", 1, 30, 0, SignalCompressionFunc.RotDEG);
+			// every machine spins the propeller and sets its blades itself, from the RPM and pitch it works out each frame:
+			// as networked signals the server's copy (a spinning angle sent a few times a second) kept pulling them back
+			m_iRotationSignal = m_SignalManager.AddOrFindSignal(string.Format("IntakeRotation%1", m_EngIndex));
+
+			if (m_fFeatherPitch > 0)
+			{
+				m_fPitch = m_fFeatherPitch;
+				m_iPitchSignal = m_SignalManager.AddOrFindSignal(string.Format("PropPitch%1", m_EngIndex), m_fPitch);
+			}
 		}
 	}
 	
-	override void EOnInit(IEntity owner)
+	int GetIndex()
 	{
-		m_HitZone = m_DamageManager.GetHitZoneByName(m_sHitzone);
+		return m_EngIndex;
 	}
+	
+	//! Looks up m_sHitzone (not ready yet at OnPostInit, and EOnInit is not in this component's event mask)
+	protected void ResolveHitZone()
+	{
+		if (m_HitZone || m_bHitZoneMissing || m_sHitzone.IsEmpty() || !m_DamageManager)
+			return;
+		m_HitZone = m_DamageManager.GetHitZoneByName(m_sHitzone);
+		if (!m_HitZone && ++m_iHitZoneTries > 100)
+		{
+			m_bHitZoneMissing = true;
+			Print(string.Format("ADM_EngineComponent %1: no hit zone named %2", m_EngIndex, m_sHitzone), LogLevel.WARNING);
+		}
+	}
+	protected bool m_bHitZoneMissing;
+	protected int m_iHitZoneTries;
 	
 	void Simulate(IEntity owner, float timeSlice)
 	{
-		if (m_fThrottle <= 0 || m_fThrottle > 2 || !m_Physics || !m_bIsEngineOn)
+		Physics physics = owner.GetPhysics();
+		if (m_fThrottle > 2 || !physics || !m_bIsEngineOn)
 			return;
-		
-		vector thrust = -owner.VectorToParent(m_vExhaustDirection) * m_fMaxThrust * m_fThrottle;
+
+		float power = GetThrustFraction();
+		if (power == 0)
+			return;
+
+		vector thrust = -owner.VectorToParent(m_vExhaustDirection) * m_fMaxThrust * power;
 		if (thrust.LengthSq() > 100)
-			m_Physics.ApplyImpulseAt(owner.CoordToParent(m_vNozzleExit), thrust * timeSlice);
+			physics.ApplyImpulseAt(owner.CoordToParent(m_vNozzleExit), thrust * timeSlice);
 	}
 	
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
 		super.EOnFrame(owner, timeSlice);
 		
-		if (m_input) m_fThrottle = m_input.GetInput(ADM_InputType.Thrust);
-		m_fThrottle = Math.Clamp(m_fThrottle, m_fMinThrottle, m_fMaxThrottle);
-		
-		if (m_bIsEngineOn)
+		ResolveHitZone();
+
+		// a destroyed aircraft's engines stop dead (the wreck has no turning propellers), on every machine, so nothing
+		// driven by RPM (propeller sound and blur, exhaust) keeps going; the authority switches the engine off
+		if (IsWrecked())
 		{
-			m_fRPM = m_fMinRPM + (m_fMaxRPM - m_fMinRPM) * m_fThrottle;
-			m_fRotation += m_fRPM * 6 * timeSlice; // 1 rpm = 6 deg/s
-			m_fRotation = Math.Mod(m_fRotation, 360);
+			m_fRPM = 0;
+			m_fPower = 0;
+			m_fThrottle = 0;
+			if (m_bIsEngineOn && (!m_RplComponent || !m_RplComponent.IsProxy()))
+			{
+				m_bIsEngineOn = false;
+				Replication.BumpMe();
+			}
+			return;
+		}
+
+		if (m_input) m_fThrottle = m_input.GetInput(ADM_InputType.Thrust);
+		float lowest = m_fMinThrottle;
+		if (m_fReverseThrust > 0 && m_fThrottle < 0)
+			lowest = -1;
+		m_fThrottle = Math.Clamp(m_fThrottle, lowest, m_fMaxThrottle);
+		
+		// a machine that first sees the aircraft with this engine already running (streamed in, joined late) starts it
+		// at its running speed, the way HotStart does, instead of spooling the propeller up from a standstill
+		if (!m_bFirstFrameDone)
+		{
+			m_bFirstFrameDone = true;
+			if (m_bIsEngineOn && m_RplComponent && m_RplComponent.IsProxy())
+			{
+				m_fPower = Math.Clamp(m_fThrottle, 0, 1);
+				m_fRPM = m_fMinRPM + (m_fMaxRPM - m_fMinRPM) * m_fPower;
+				if (m_fMaxPitch > m_fIdlePitch)
+					m_fPitch = m_fIdlePitch + (m_fMaxPitch - m_fIdlePitch) * m_fPower;
+			}
+		}
+
+		UpdatePower(timeSlice);
+		UpdateRPM(timeSlice);
+		UpdatePitch(timeSlice);
+		if (m_fRPM > 0)
+		{
+			float turn = m_fRPM * 6 * timeSlice; // 1 rpm = 6 deg/s
+			if (m_fMaxRotationPerFrame > 0)
+				turn = Math.Min(turn, m_fMaxRotationPerFrame);
 			
-			m_SignalManager.SetSignalValue(m_iRotationSignal, m_fRotation);
+			m_fRotation = Math.Mod(m_fRotation + turn, 360);
+			if (m_SignalManager)
+				m_SignalManager.SetSignalValue(m_iRotationSignal, m_fRotation);
 		}
 		
-		if (m_HitZone && m_HitZone.GetDamageState() == EDamageState.DESTROYED)
+		bool authority = !m_RplComponent || !m_RplComponent.IsProxy();
+		bool outOfFuel;
+		if (authority)
+			outOfFuel = BurnFuel(timeSlice);
+
+		// a failed engine, or one out of fuel, shuts down (on the authority; m_bIsEngineOn replicates) and winds down
+		if (m_bIsEngineOn && authority && (IsFailed() || outOfFuel))
 		{
-			SetEngineStatus(false);
-			Deactivate(owner);
+			m_bIsEngineOn = false;
+			Replication.BumpMe();
 		}
 		
 		#ifdef WORKBENCH
@@ -120,11 +270,339 @@ class ADM_EngineComponent : ScriptComponent
 		#endif
 	}
 	
+	//! Moves m_fPower toward the throttle over m_fThrottleResponseTime. It stays at idle (0) while the engine is off
+	//! or still spooling up to m_fMinRPM, so the aircraft cannot pull away before the engine is running.
+	protected void UpdatePower(float timeSlice)
+	{
+		float target = m_fThrottle;
+		if (!m_bIsEngineOn || m_fRPM < m_fMinRPM * 0.98)
+			target = 0;
+		if (m_fThrottleResponseTime <= 0)
+		{
+			m_fPower = target;
+			return;
+		}
+		float step = timeSlice / m_fThrottleResponseTime;
+		if (m_fPower < target)
+			m_fPower = Math.Min(m_fPower + step, target);
+		else
+			m_fPower = Math.Max(m_fPower - step, target);
+	}
+
+	//! Thrust as a fraction of m_fMaxThrust, negative in reverse. A propeller with pitch set up pulls by its actual
+	//! blade angle and speed, the same state GetPropLoad (and so the sound) reads; other engines by the spooled power.
+	float GetThrustFraction()
+	{
+		if (!m_bIsEngineOn)
+			return 0;
+		float spool = 1;
+		if (m_fMinRPM > 0)
+		{
+			spool = Math.Min(m_fRPM / m_fMinRPM, 1);
+			spool *= spool;
+		}
+		if (HasPitch() && m_fMaxPitch > m_fIdlePitch)
+		{
+			if (m_fReverseThrust > 0 && m_fPitch < m_fIdlePitch)
+				return -m_fReverseThrust * ReverseBite() * spool;
+			return Math.Clamp((m_fPitch - m_fIdlePitch) / (m_fMaxPitch - m_fIdlePitch), 0, 1) * spool;
+		}
+		if (m_fPower < 0)
+			return -m_fReverseThrust * GetReverse() * spool;
+		return m_fPower * spool;
+	}
+
+	//! Throttle as set (lever position), before the engine spools to it
+	float GetThrottle()
+	{
+		return m_fThrottle;
+	}
+
+	//! Spooled throttle, -1..m_fMaxThrottle: what RPM, blade pitch and thrust follow
+	float GetPower()
+	{
+		return m_fPower;
+	}
+
+	//! Moves m_fRPM toward its target: spools up to idle after start, follows the spooled power, winds down after shutdown
+	protected void UpdateRPM(float timeSlice)
+	{
+		float target;
+		if (m_bIsEngineOn)
+			target = m_fMinRPM + (m_fMaxRPM - m_fMinRPM) * Math.Max(m_fPower, GetReverse());
+		// in the running range RPM is set by the spooled power itself, with no second lag
+		if (m_bIsEngineOn && m_fRPM >= m_fMinRPM * 0.98)
+		{
+			m_fRPM = target;
+			return;
+		}
+
+		if (!m_bIsEngineOn && IsFailed() && m_fFailSpinDownTime > 0)
+		{
+			// seized: down from wherever it was over m_fFailSpinDownTime
+			m_fRPM = Math.Max(m_fRPM - Math.Max(m_fMaxRPM, m_fMinRPM) / m_fFailSpinDownTime * timeSlice, 0);
+			return;
+		}
+
+		float time;
+		if (m_fRPM < target && m_fRPM < m_fMinRPM)
+			time = m_fSpinUpTime;			// starting
+		else if (m_fRPM > target && !m_bIsEngineOn && m_fRPM <= m_fMinRPM)
+			time = m_fSpinDownTime;			// winding down after shutdown
+		else
+			time = m_fThrottleResponseTime;	// throttle changes
+		
+		float range = m_fMinRPM;
+		if (time == m_fThrottleResponseTime)
+			range = Math.AbsFloat(m_fMaxRPM - m_fMinRPM);
+		
+		if (time <= 0 || range <= 0)
+		{
+			m_fRPM = target;
+			return;
+		}
+		
+		float step = range / time * timeSlice;
+		if (m_fRPM < target)
+			m_fRPM = Math.Min(m_fRPM + step, target);
+		else
+			m_fRPM = Math.Max(m_fRPM - step, target);
+	}
+	
+	//! Turns the propeller blades toward their target angle: feathered when the engine is off, idle to max pitch with the throttle when it runs
+	protected void UpdatePitch(float timeSlice)
+	{
+		if (m_iPitchSignal == -1)
+			return;
+
+		float target = m_fFeatherPitch;
+		if (m_bIsEngineOn && m_fPower < 0)
+			target = m_fIdlePitch + (m_fReversePitch - m_fIdlePitch) * Math.Min(-m_fPower, 1);	// flattening, then reverse
+		else if (m_bIsEngineOn)
+			target = m_fIdlePitch + (m_fMaxPitch - m_fIdlePitch) * Math.Clamp(m_fPower, 0, 1);
+
+		if (m_fPitchRate <= 0)
+			m_fPitch = target;
+		else if (m_fPitch < target)
+			m_fPitch = Math.Min(m_fPitch + m_fPitchRate * timeSlice, target);
+		else
+			m_fPitch = Math.Max(m_fPitch - m_fPitchRate * timeSlice, target);
+
+		m_SignalManager.SetSignalValue(m_iPitchSignal, m_fPitch);
+	}
+
+	//! Blade angle in degrees (feathered when the engine is off); 0 when the engine has no pitch set up
+	float GetPitch()
+	{
+		return m_fPitch;
+	}
+
+	//! True when the engine drives a PropPitch signal (m_fFeatherPitch set)
+	bool HasPitch()
+	{
+		return m_iPitchSignal != -1;
+	}
+
+	float GetIdlePitch()
+	{
+		return m_fIdlePitch;
+	}
+
+	float GetMaxPitch()
+	{
+		return m_fMaxPitch;
+	}
+
+	//! How hard the propeller is working, 0..1: blade angle from idle to max pitch, scaled by (RPM / idle RPM)^2
+	//! as the blade's air load grows with the square of its speed. 0 with the engine off (windmilling or feathering).
+	float GetPropLoad()
+	{
+		if (!m_bIsEngineOn || !HasPitch() || m_fMaxPitch <= m_fIdlePitch || m_fMinRPM <= 0)
+			return 0;
+
+		float bite = Math.Clamp((m_fPitch - m_fIdlePitch) / (m_fMaxPitch - m_fIdlePitch), 0, 1);
+		if (m_fReverseThrust > 0 && m_fPitch < m_fIdlePitch)
+			bite = ReverseBite();
+		float speed = Math.Min(m_fRPM / m_fMinRPM, 1);
+		return bite * speed * speed;
+	}
+
+	//! How far into reverse the throttle is, 0 at ground idle and above, 1 at full reverse
+	float GetReverse()
+	{
+		if (m_fReverseThrust <= 0 || m_fPower >= m_fGroundIdleInput || m_fGroundIdleInput <= -1)
+			return 0;
+		return Math.Clamp((m_fGroundIdleInput - m_fPower) / (1 + m_fGroundIdleInput), 0, 1);
+	}
+
+	//! How far the blades have turned from the ground idle angle to the reverse angle, 0..1 (1 without pitch set up)
+	float ReverseBite()
+	{
+		if (!HasPitch())
+			return 1;
+		float groundIdlePitch = m_fIdlePitch + (m_fReversePitch - m_fIdlePitch) * -m_fGroundIdleInput;
+		if (m_fReversePitch >= groundIdlePitch)
+			return 1;
+		return Math.Clamp((groundIdlePitch - m_fPitch) / (groundIdlePitch - m_fReversePitch), 0, 1);
+	}
+
+	//! True when this engine has a reverse range (m_fReverseThrust set)
+	bool CanReverse()
+	{
+		return m_fReverseThrust > 0;
+	}
+
+	//! Current (spooled) RPM; 0 when stopped
+	float GetRPM()
+	{
+		return m_fRPM;
+	}
+	
+	float GetMinRPM()
+	{
+		return m_fMinRPM;
+	}
+	
+	float GetMaxRPM()
+	{
+		return m_fMaxRPM;
+	}
+	
 	bool GetEngineStatus()
 	{
 		return m_bIsEngineOn;
 	}
+
+	//! Damage to the engine, 0 (intact) .. 1 (destroyed): health lost from the m_sHitzone hit zone; 0 without one
+	float GetDamage()
+	{
+		if (!m_HitZone)
+			return 0;
+		if (m_HitZone.GetDamageState() == EDamageState.DESTROYED)
+			return 1;
+		return Math.Clamp(1 - m_HitZone.GetHealthScaled(), 0, 1);
+	}
+
+	//! True once the whole aircraft is destroyed: every engine stops at once and cannot be started
+	bool IsWrecked()
+	{
+		return m_DamageManager && m_DamageManager.GetState() == EDamageState.DESTROYED;
+	}
+
+	//! True once damage reaches m_fFailDamage, or the engine has been flooded: the engine stops and cannot be started
+	bool IsFailed()
+	{
+		return m_bFlooded || (m_HitZone && GetDamage() >= m_fFailDamage);
+	}
+
+	//! Authority: the engine went under water (ditching). It stops and never starts again; the engine state replicates.
+	void Flood()
+	{
+		if (m_bFlooded)
+			return;
+		m_bFlooded = true;
+		Replication.BumpMe();
+	}
+
+	bool IsFlooded()
+	{
+		return m_bFlooded;
+	}
+	[RplProp()]
+	protected bool m_bFlooded;
+
+	float GetFailDamage()
+	{
+		return m_fFailDamage;
+	}
+
+	//! True when this engine burns fuel (m_fFuelBurnIdle or m_fFuelBurnMax set) and the vehicle has a fuel manager
+	bool UsesFuel()
+	{
+		return m_FuelManager && (m_fFuelBurnIdle > 0 || m_fFuelBurnMax > 0);
+	}
+
+	//! False when the engine uses fuel and every tank is dry
+	bool HasFuel()
+	{
+		return !UsesFuel() || m_FuelManager.GetTotalFuel() > 0.01;
+	}
+
+	//! Litres per hour at the current power (before the global consumption scale); 0 when off
+	float GetFuelFlow()
+	{
+		if (!m_bIsEngineOn || !UsesFuel())
+			return 0;
+		float power = Math.Min(Math.AbsFloat(m_fPower), 1);
+		return m_fFuelBurnIdle + (m_fFuelBurnMax - m_fFuelBurnIdle) * power;
+	}
+
+	//! Adds up the fuel this engine burns and takes it from the tanks every FUEL_INTERVAL seconds (and when the engine
+	//! stops), not every frame: each take changes every tank and fires its events. The engines take turns (offset by
+	//! engine index). True when it took fuel and the tanks are now dry.
+	protected bool BurnFuel(float timeSlice)
+	{
+		if (!UsesFuel())
+			return false;
+		if (m_bIsEngineOn)
+			m_fFuelPending += GetFuelFlow() * SCR_FuelConsumptionComponent.GetGlobalFuelConsumptionScale() * timeSlice / 3600;
+		m_fFuelTimer += timeSlice;
+		if (m_bIsEngineOn && m_fFuelTimer < FUEL_INTERVAL)
+			return false;
+		m_fFuelTimer = 0;	// next take one interval from now
+		if (m_fFuelPending <= 0)
+			return false;
+		float litres = m_fFuelPending;
+		m_fFuelPending = 0;
+		TakeFuel(litres);
+		return !HasFuel();
+	}
+	protected const float FUEL_INTERVAL = 0.5;
+	protected float m_fFuelPending;		// litres burned since the last take
+	protected float m_fFuelTimer;
+
+	//! Takes litres from every tank that still has some, in proportion to what each holds
+	protected void TakeFuel(float litres)
+	{
+		m_aFuelNodes.Clear();
+		m_FuelManager.GetFuelNodesList(m_aFuelNodes);
+		float total;
+		foreach (BaseFuelNode node : m_aFuelNodes)
+		{
+			if (node)
+				total += node.GetFuel();
+		}
+		if (total <= 0)
+			return;
+		foreach (BaseFuelNode node : m_aFuelNodes)
+		{
+			if (node && node.GetFuel() > 0)
+				node.SetFuel(Math.Max(node.GetFuel() - litres * node.GetFuel() / total, 0));
+		}
+	}
+
+	//! The engine's hit zone (m_sHitzone), null when none is set
+	HitZone GetHitZone()
+	{
+		ResolveHitZone();
+		return m_HitZone;
+	}
 	
+	//! Authority: the engine is already running at this throttle (an aircraft that starts in the air). Other machines
+	//! spool their propeller up from the replicated engine state.
+	void HotStart(float throttle)
+	{
+		if (IsFailed() || !HasFuel())
+			return;
+		m_bIsEngineOn = true;
+		m_fThrottle = Math.Clamp(throttle, 0, m_fMaxThrottle);
+		m_fPower = m_fThrottle;
+		m_fRPM = m_fMinRPM + (m_fMaxRPM - m_fMinRPM) * m_fPower;
+		if (m_fMaxPitch > m_fIdlePitch)
+			m_fPitch = m_fIdlePitch + (m_fMaxPitch - m_fIdlePitch) * Math.Clamp(m_fPower, 0, 1);
+		Replication.BumpMe();
+	}
+
 	void SetEngineStatus(bool status)
 	{
 		Rpc(Rpc_Owner_SetEngineStatus, status);
@@ -133,6 +611,8 @@ class ADM_EngineComponent : ScriptComponent
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	void Rpc_Owner_SetEngineStatus(bool status)
 	{
+		if (status && (IsFailed() || !HasFuel()))
+			return;	// a failed engine, or one without fuel, will not start
 		m_bIsEngineOn = status;
 		Replication.BumpMe();
 	}

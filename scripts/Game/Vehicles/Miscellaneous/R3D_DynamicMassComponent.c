@@ -14,7 +14,6 @@ class R3D_DynamicMassComponentClass : ScriptComponentClass {}
 class R3D_DynamicMassComponent : ScriptComponent 
 {
 	private IEntity m_Owner;
-	private Physics m_Physics;
 	private RplComponent m_RplComponent;
 	
 	private float m_fInitialMass;
@@ -30,20 +29,27 @@ class R3D_DynamicMassComponent : ScriptComponent
 		SetEventMask(owner, EntityEvent.SIMULATE);
 		
 		m_Owner = owner;
-		m_Physics = owner.GetPhysics();
+		Physics physics = owner.GetPhysics();
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
 		
-		if (!m_Physics) return;
-		m_fInitialMass = m_Physics.GetMass();
-		m_vInitialCenterOfMass = m_Physics.GetCenterOfMass();
+		if (!physics) return;
+		m_fInitialMass = physics.GetMass();
+		m_vInitialCenterOfMass = physics.GetCenterOfMass();
 		//m_Physics.GetInertiaTensor(m_vInitialInertiaTensor);
+	}
+	
+	void AddMass(float mass, vector localPos)
+	{
+		m_DynamicMassPoints.Insert(new R3D_DynamicMassPoint(mass, localPos));
 	}
 	
 	// Go back to initial state
 	void ResetInitialMassProperties()
 	{
 		m_DynamicMassPoints.Clear();
-		m_Physics.SetMass(m_fInitialMass);
+		Physics physics = m_Owner.GetPhysics();
+		if (physics)
+			physics.SetMass(m_fInitialMass);
 		
 		// TODO: reset center of mass when Physics::SetCenterOfMass() exists
 		//m_Physics.SetCenterOfMass(m_vInitialCenterOfMass);
@@ -109,12 +115,15 @@ class R3D_DynamicMassComponent : ScriptComponent
 			additionalMass += dynamicMassPoint.mass;
 		}
 		
-		m_Physics.SetMass(m_fInitialMass + additionalMass);
+		Physics physics = m_Owner.GetPhysics();
+		if (physics)
+			physics.SetMass(m_fInitialMass + additionalMass);
 	}
 	
 	override void EOnSimulate(IEntity owner, float timeSlice)
 	{
-		if (!m_Physics.IsActive() || !m_RplComponent.IsOwner())
+		Physics physics = owner.GetPhysics();
+		if (!physics || !physics.IsActive() || !m_RplComponent || !m_RplComponent.IsOwner())
 			return;
 		
 		// Add torque to body to account for mass points
@@ -122,7 +131,7 @@ class R3D_DynamicMassComponent : ScriptComponent
 		{
 			vector worldPos = owner.CoordToParent(massPoint.position);
 			vector force = massPoint.mass * Physics.VGravity;
-			m_Physics.ApplyImpulseAt(worldPos, force * timeSlice);
+			physics.ApplyImpulseAt(worldPos, force * timeSlice);
 		}
 	}
 }

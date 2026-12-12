@@ -1,0 +1,105 @@
+EffectDef {
+ Version 2
+ Emitters {
+  EmitterDef puff {
+   ShapeType Sphere
+   ShapeSize 0.4 0.15 0.4
+   ConeAngle 360 0 60
+   ConeAngleMinDist 30
+   ConeAngleRndRange 30
+   MaxNum 14
+   BirthRate 400
+   BirthRateRND 0
+   BirthRateVel 0
+   Offset 0 0 0
+   Angles 90 0 0
+   LocalTransform 0
+   LodMin 0
+   LodMax 1
+   Material "{C6F4DCD7DC66D027}Particles/_Materials/Gas/Smoke_Weapons_01.emat"
+   SizeMultiplier 1.6
+   SizeRND 0.5
+   CenterY 0
+   RotMultiplier 20
+   RandomRotDir 1
+   RandomAngle 1
+   Velocity 1.5
+   VelocityRND 1.5
+   VelAffect 0
+   AirResistance 2
+   AirResistanceRND 0.5
+   WindInfluence 0.6
+   GravityMultiply -0.01
+   GravityMultiplyRND 0
+   AnimOnce 1
+   AnimFPS 15
+   RandomFrame 0
+   Lifetime 1
+   LifetimeRND 0.3
+   Color {
+    0 1 1 1 1 1 1 1
+   }
+   Alpha {
+    0 0.7 0.25 0.5 0.6 0.2 1 0
+   }
+   RotationSpeed {
+    0 1 1 0
+   }
+   Size {
+    0 0.6 1 2.2
+   }
+   EmittingTime 0.05
+   Repeat 0
+  }
+  EmitterDef drift {
+   ShapeType Sphere
+   ShapeSize 0.6 0.2 0.6
+   ConeAngle 360 0 60
+   ConeAngleMinDist 30
+   ConeAngleRndRange 30
+   MaxNum 8
+   BirthRate 200
+   BirthRateRND 0
+   BirthRateVel 0
+   Offset 0 0 0
+   Angles 90 0 0
+   LocalTransform 0
+   LodMin 0
+   LodMax 0
+   Material "{C6F4DCD7DC66D027}Particles/_Materials/Gas/Smoke_Weapons_01.emat"
+   SizeMultiplier 2.6
+   SizeRND 0.8
+   CenterY 0
+   RotMultiplier 10
+   RandomRotDir 1
+   RandomAngle 1
+   Velocity 0.6
+   VelocityRND 0.6
+   VelAffect 0
+   AirResistance 1
+   AirResistanceRND 0.3
+   WindInfluence 1
+   GravityMultiply -0.02
+   GravityMultiplyRND 0
+   AnimOnce 1
+   AnimFPS 10
+   RandomFrame 0
+   Lifetime 1.5
+   LifetimeRND 0.4
+   Color {
+    0 1 1 1 1 1 1 1
+   }
+   Alpha {
+    0 0.35 0.15 0.3 0.6 0.12 1 0
+   }
+   RotationSpeed {
+    0 1 1 0
+   }
+   Size {
+    0 0.8 1 3.5
+   }
+   EmittingTime 0.05
+   Repeat 0
+  }
+ }
+}

@@ -1,0 +1,30 @@
+FrameWidgetClass {
+ Name "R3D_HUD"
+ {
+  CanvasWidgetClass "{6C130E0A1E200002}" {
+   Name "HUDCanvas"
+   Slot FrameWidgetSlot "{6C130E0A1E200003}" {
+    Anchor 0 0 1 1
+    PositionX 0
+    OffsetLeft 0
+    PositionY 0
+    OffsetTop 0
+    SizeX 0
+    OffsetRight 0
+    SizeY 0
+    OffsetBottom 0
+    Alignment 0 0
+   }
+   IgnoreCursor 1
+   Color 1 1 1 1
+   Clear 1
+   ClearColor 0 0 0 0
+   FontProperties {
+    FontProperties "{6C130E0A1E200004}" {
+     Font "{CD2634D279AB011A}UI/Fonts/Roboto/Roboto_Bold.fnt"
+    }
+   }
+  }
+ }
+ IgnoreCursor 1
+}

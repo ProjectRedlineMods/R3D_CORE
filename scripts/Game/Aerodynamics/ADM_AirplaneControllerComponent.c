@@ -12,6 +12,12 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	protected bool m_bIsEngineOn = false; //Set the engine to be off by default
 	
 	[RplProp()] 
+	protected bool m_bIsAPUOn = false;
+	
+	[RplProp()] 
+	protected bool m_bIsPowerOn = false;
+	
+	[RplProp()] 
 	protected bool m_bGearDeployed = true; // true = deployed, false = retracted
 
 	[Attribute(category: "Fixed Wing Simulation", defvalue: "0.1", desc: "Adjustment on actuation velocity when applying trim")]
@@ -86,9 +92,52 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	}
 	
 	//------------------------------------------------------------------------------------------------
+	//! The aircraft is destroyed (ADM_FixedWingSimulation.OnDestroyed): engines, APU and electrics go off with it, so
+	//! their sounds stop (the engine components stop their own RPM). Runs wherever the destruction is seen; the
+	//! signals and switches are also replicated from the server.
+	void OnAircraftDestroyed()
+	{
+		m_bIsEngineOn = false;
+		m_bIsAPUOn = false;
+		m_bIsPowerOn = false;
+		if (IsEngineOn())
+			ForceStopEngine();
+		SignalsManagerComponent sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		if (sigs)
+		{
+			foreach (string name : {"AircraftIsEngineOn", "AircraftIsAPUOn", "AircraftIsPowerOn", "PropRPM"})
+			{
+				int idx = sigs.FindSignal(name);
+				if (idx != -1)
+					sigs.SetSignalValue(idx, 0);
+			}
+		}
+		if (!m_RplComponent || !m_RplComponent.IsProxy())
+			Replication.BumpMe();
+	}
+
+	//------------------------------------------------------------------------------------------------
 	bool IsAirplaneEngineOn()
 	{
 		return m_bIsEngineOn;
+	}
+	
+	//------------------------------------------------------------------------------------------------
+	bool GetAPUStatus()
+	{
+		return m_bIsAPUOn;
+	}
+	
+	//------------------------------------------------------------------------------------------------
+	bool GetPowerStatus()
+	{
+		return m_bIsPowerOn;
+	}
+	
+	//------------------------------------------------------------------------------------------------
+	bool IsGearDeployed()
+	{
+		return m_bGearDeployed;
 	}
 	
 	//------------------------------------------------------------------------------------------------
@@ -106,17 +155,95 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	
 	//------------------------------------------------------------------------------------------------
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
-	void Rpc_Server_ToggleEngine()
+	void Rpc_Server_ToggleEngine(int idx)
 	{
-		m_bIsEngineOn = !m_bIsEngineOn;
-		Replication.BumpMe();
-		
 		foreach(ADM_EngineComponent engine : m_Engines)
 		{
-			engine.SetEngineStatus(m_bIsEngineOn);
+			if (idx < 0 || engine.GetIndex() == idx)
+				engine.SetEngineStatus(!engine.GetEngineStatus());
 		}
+
+		m_bIsEngineOn = false;
+		foreach (ADM_EngineComponent eng : m_Engines)
+		{
+			m_bIsEngineOn |= eng.GetEngineStatus();
+		}
+
+		// The vanilla wheeled simulation holds full wheel brake while its own engine is off,
+		// which pins the aircraft in place. Keep it running whenever the aircraft engines are.
+		if (m_bIsEngineOn && !IsEngineOn())
+			ForceStartEngine();
+		else if (!m_bIsEngineOn && IsEngineOn())
+			ForceStopEngine();
+		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		int sig_idx = sigs.AddOrFindMPSignal("AircraftIsEngineOn", 0, 30, 0, SignalCompressionFunc.Bool);
+		sigs.SetSignalValue(sig_idx, m_bIsEngineOn);
+		Replication.BumpMe();
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	void Rpc_Server_ToggleAPU()
+	{
+		m_bIsAPUOn = !m_bIsAPUOn;
+		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		int sig_idx = sigs.AddOrFindMPSignal("AircraftIsAPUOn", 0, 30, 0, SignalCompressionFunc.Bool);
+		sigs.SetSignalValue(sig_idx, m_bIsAPUOn);
+		Replication.BumpMe();
+	}
+	
+	//------------------------------------------------------------------------------------------------
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	void Rpc_Server_TogglePower()
+	{
+		m_bIsPowerOn = !m_bIsPowerOn;
+		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		int sig_idx = sigs.AddOrFindMPSignal("AircraftIsPowerOn", 0, 30, 0, SignalCompressionFunc.Bool);
+		sigs.SetSignalValue(sig_idx, m_bIsPowerOn);
+		Replication.BumpMe();
+	}
+	
+	//------------------------------------------------------------------------------------------------
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	void Rpc_Server_SetSignalValue(string name, float value)
+	{
+		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		int sig_idx = sigs.AddOrFindMPSignal(name, 0, 30, 0, SignalCompressionFunc.None);
+		sigs.SetSignalValue(sig_idx, value);
+		Replication.BumpMe();
+	}
+	
+	//------------------------------------------------------------------------------------------------
+	//! Authority: power, APU and every engine running at this throttle, gear up: an aircraft that starts in the air
+	void HotStart(float throttle, bool gearUp = true)
+	{
+		if (m_RplComponent && m_RplComponent.IsProxy())
+			return;
+		m_bIsEngineOn = false;
+		foreach (ADM_EngineComponent engine : m_Engines)
+		{
+			engine.HotStart(throttle);
+			m_bIsEngineOn |= engine.GetEngineStatus();
+		}
+		m_bIsPowerOn = true;
+		if (m_bIsEngineOn && !IsEngineOn())
+			ForceStartEngine();
+		SignalsManagerComponent sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		if (sigs)
+		{
+			sigs.SetSignalValue(sigs.AddOrFindMPSignal("AircraftIsEngineOn", 0, 30, 0, SignalCompressionFunc.Bool), m_bIsEngineOn);
+			sigs.SetSignalValue(sigs.AddOrFindMPSignal("AircraftIsPowerOn", 0, 30, 0, SignalCompressionFunc.Bool), true);
+		}
+		if (gearUp == m_bGearDeployed)
+			Rpc_Server_ToggleGear();
+		if (m_AirplaneInput)
+		{
+			m_AirplaneInput.SetPilotThrust(throttle);
+			m_AirplaneInput.SetPilotBrakes(0, false);
+		}
+		Replication.BumpMe();
+	}
+
 	//------------------------------------------------------------------------------------------------
 	void ToggleGear()
 	{
@@ -133,7 +260,7 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		{
 			m_FixedWingSim.m_bGearDeployed[i] = m_bGearDeployed;
 		}
+		m_FixedWingSim.SendGearCommand();
 		Replication.BumpMe();
 	}
-	
 }

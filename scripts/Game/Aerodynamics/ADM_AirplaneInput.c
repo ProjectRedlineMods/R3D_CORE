@@ -34,16 +34,46 @@ class ADM_AirplaneInput : ScriptComponent
 	protected float m_fWheelBrakeInput = 0.0;
 	protected float m_fHandBrakeInput = 0.0;
 	protected bool m_bParkingBrakeInput = true;
+	protected bool m_bParkingHold;	// parking/hand brake is holding the wheels (only at low speed)
+	
+	// Parking brake and hand brake only lock the wheels at or below this ground speed (km/h). Above it they
+	// apply full wheel brakes instead, which slow the aircraft by brake torque against its mass. A locked
+	// handbrake stops the vehicle almost instantly whatever its speed (a C-130 from 59 km/h in 0.16 s).
+	[Attribute(defvalue: "5", params: "0 50 0.5", uiwidget: UIWidgets.Slider, desc: "Parking/hand brake locks the wheels only at or below this speed (km/h); above it they apply full wheel brakes")]
+	protected float m_fParkingBrakeHoldKmh;
 	protected float m_fTrimModifierInput = 0.0;
 	protected float m_fFOVZoom = 0.0;
 	
 	protected float m_fSteeringAngle = 0.0;
-	
+
+	// Levers and trim shared between pilot seats. These inputs live on the machine whose player flies, so when
+	// another seat takes the controls (SCR_VehicleTakeControlsAction) its player would start from its own stale
+	// values: throttle back to idle, parking brake on, trim and flaps reset. The machine simulating the aircraft
+	// publishes them a few times a second and a player picks them up the moment they get the controls.
+	[RplProp(onRplName: "OnSharedLeversReceived")]
+	protected float m_fSharedThrust;
+	[RplProp(onRplName: "OnSharedLeversReceived")]
+	protected bool m_bSharedParkingBrake = true;
+	[RplProp(onRplName: "OnSharedLeversReceived")]
+	protected ref array<float> m_aSharedSurfaceZero = {};	// control surface trim angles
+	[RplProp(onRplName: "OnSharedLeversReceived")]
+	protected ref array<float> m_aSharedSurfaceAngle = {};	// control surface angles (flaps hold theirs)
+	protected bool m_bSharedFromElsewhere;	// the shared values came from another machine
+	protected bool m_bWasControlActive;
+	protected float m_fNextSharePublish;
+	static const float SHARE_INTERVAL = 0.2;	// s between publishes
+
 	protected ADM_AirplaneControllerComponent m_AirplaneController;
+	protected R3D_TerrainAwarenessComponent m_TerrainAwareness;
 	protected RplComponent m_RplComponent;
+	protected VehicleWheeledSimulation m_WheeledSim;
 	
 	float GetInput(ADM_InputType type)
 	{
+		// the terrain awareness system's automatic fly-up has the stick and pedals while it recovers
+		if (m_TerrainAwareness && m_TerrainAwareness.OverridesInput(type))
+			return Math.Clamp(m_TerrainAwareness.GetFlyUpInput(type), -1, 1);
+
 		float input = 0;
 		switch (type) {
 			case ADM_InputType.Flap:
@@ -73,7 +103,12 @@ class ADM_AirplaneInput : ScriptComponent
 			}
 			case ADM_InputType.Thrust:
 			{
-				input += m_fThrustInput;
+				// where the aircraft is not simulated (the server or other players while a client flies), the
+				// engines follow the pilot's published lever, so fuel burn, RPM, propeller pitch and sound match
+				if (m_RplComponent && !m_RplComponent.IsOwner())
+					input += m_fSharedThrust;
+				else
+					input += m_fThrustInput;
 				break;
 			}
 		}
@@ -83,6 +118,53 @@ class ADM_AirplaneInput : ScriptComponent
 		return input;
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	// An autopilot or AI pilot (R3D_AutopilotComponent) flies the aircraft through these, on the machine that simulates
+	// it: the server for an AI-flown aircraft in multiplayer, the player's own machine in single player. The player's
+	// input handlers only act for a player in a pilot seat on that machine, so the two never fight while no player
+	// flies. The levers set here are shared like a player's (m_fSharedThrust), so a player taking the seat carries on.
+
+	//! Stick and pedals, -1..1 (the same values the pilot's axes give)
+	void SetPilotControls(float aileron, float elevator, float rudder)
+	{
+		m_fAileronInput = Math.Clamp(aileron, -1, 1);
+		m_fElevatorInput = Math.Clamp(elevator, -1, 1);
+		m_fRudderInput = Math.Clamp(rudder, -1, 1);
+	}
+
+	//! Throttle lever position, ReverseLimit()..1
+	void SetPilotThrust(float thrust)
+	{
+		m_fThrustInput = Math.Clamp(thrust, ReverseLimit(), 1);
+	}
+
+	//! Flap lever -1..1 (the flaps travel toward input * max angle)
+	void SetPilotFlaps(float flap)
+	{
+		m_fFlapInput = Math.Clamp(flap, -1, 1);
+	}
+
+	//! Toe brakes 0..1 and the parking brake
+	void SetPilotBrakes(float wheel, bool parking)
+	{
+		m_fWheelBrakeInput = Math.Clamp(wheel, 0, 1);
+		m_bParkingBrakeInput = parking;
+	}
+
+	//! Nose wheel steering -1..1, applied at once
+	void SetPilotSteer(float steer)
+	{
+		m_fSteeringInput = Math.Clamp(steer, -1, 1);
+		if (m_AirplaneController)
+			m_fSteeringAngle = m_fSteeringInput * m_AirplaneController.m_fMaxSteerAngle;
+	}
+
+	//! Throttle lever position
+	float GetThrustLever()
+	{
+		return m_fThrustInput;
+	}
+
 	bool HasAnyInput()
 	{
 		return m_fAileronInput != 0 
@@ -122,8 +204,54 @@ class ADM_AirplaneInput : ScriptComponent
 	{ 
 		if (!IsControlActive()) return;
 		
-		m_fThrustInput += thrust * m_AirplaneController.m_fThrustVelocity; 
-		m_fThrustInput = Math.Clamp(m_fThrustInput, 0, 1);
+		float next = m_fThrustInput + thrust * m_AirplaneController.m_fThrustVelocity;
+		float lowest = ReverseLimit();
+		// idle gate: pulling back from forward thrust stops at idle; holding the pull for m_fIdleGateTime lifts
+		// the levers over the gate into the reverse range
+		if (lowest < 0 && next < 0 && m_fThrustInput >= 0)
+		{
+			float now = GetGame().GetWorld().GetWorldTime() / 1000.0;
+			if (m_fIdleGateStart < 0 || m_fThrustInput > 0)
+				m_fIdleGateStart = now;
+			if (now - m_fIdleGateStart < m_fIdleGateTime)
+				next = 0;
+		}
+		else if (thrust >= 0)
+		{
+			m_fIdleGateStart = -1;
+		}
+		m_fThrustInput = Math.Clamp(next, lowest, 1);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Reverse thrust (engines with ADM_EngineComponent.m_fReverseThrust): the throttle goes below 0, to -1 at full reverse,
+	// only while a wheel touches the ground
+	[Attribute(defvalue: "0.4", params: "0 3 0.05", uiwidget: UIWidgets.Slider, desc: "Seconds to hold the throttle back at idle before it goes into reverse")]
+	protected float m_fIdleGateTime;
+	protected float m_fIdleGateStart = -1;
+
+	//! Lowest throttle input now: -1 with reverse-capable engines on the ground, otherwise 0
+	float ReverseLimit()
+	{
+		if (!m_WheeledSim || !m_AirplaneController)
+			return 0;
+		bool reverse;
+		foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
+		{
+			if (engine && engine.CanReverse())
+			{
+				reverse = true;
+				break;
+			}
+		}
+		if (!reverse)
+			return 0;
+		for (int i = 0, n = m_WheeledSim.WheelCount(); i < n; i++)
+		{
+			if (m_WheeledSim.WheelHasContact(i))
+				return -1;
+		}
+		return 0;
 	}
 	
 	void SpeedBrakeInput(float airBrake = 0.0, EActionTrigger reason = 0) 
@@ -200,6 +328,96 @@ class ADM_AirplaneInput : ScriptComponent
 			m_AirplaneController.UpdateFOV(m_fFOVZoom);
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	// Fire button. Since Reforger 1.9 the vanilla turret controller no longer reacts to the
+	// VehicleFire action, so pull the trigger of the weapon racks the pilot controls (turrets the
+	// pilot compartment auto-connects to, e.g. "WeaponsRack") directly.
+	protected bool m_bWeaponFireInput;
+	protected float m_fLastFireInputTime = -1;
+	static const float FIRE_RELEASE_DELAY = 0.15; // s without fire input before the trigger is released
+
+	void WeaponFire(float value = 0.0, EActionTrigger reason = 0)
+	{
+		if (value > 0.5 && IsControlActive())
+			m_fLastFireInputTime = GetGame().GetWorld().GetWorldTime() / 1000.0;
+	}
+
+	// Called every frame: hold the trigger while the fire button is held (bridging single-frame gaps)
+	protected void UpdateWeaponFire()
+	{
+		bool fire = m_fLastFireInputTime >= 0 && IsControlActive()
+			&& GetGame().GetWorld().GetWorldTime() / 1000.0 - m_fLastFireInputTime < FIRE_RELEASE_DELAY;
+		if (!fire && !m_bWeaponFireInput)
+			return;
+
+		// Stores (rocket pods, bomb racks) of the selected weapon group are released by R3D_StoresFire,
+		// once per press: the game's own weapon-group firing does nothing under the car controller
+		bool stores = R3D_StoresFire.HasGroupStores(GetOwner());
+		if (fire && !m_bWeaponFireInput && stores)
+			RequestFireStores();
+
+		m_bWeaponFireInput = fire;
+		IEntity child = GetOwner().GetChildren();
+		while (child)
+		{
+			// the turret's own trigger stays released for stores, so it can't act on the rounds in flight
+			TurretControllerComponent turret = TurretControllerComponent.Cast(child.FindComponent(TurretControllerComponent));
+			if (turret && turret.GetIsOverridden())
+				turret.SetFireWeaponWanted(fire && !stores);
+			child = child.GetSibling();
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected ref R3D_StoresFire m_StoresFire;
+
+	protected void RequestFireStores()
+	{
+		if (!m_RplComponent || !m_RplComponent.IsProxy())
+			m_StoresFire.Fire();
+		else
+			Rpc(RpcAsk_FireStores);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_FireStores()
+	{
+		m_StoresFire.Fire();
+	}
+
+	//! Server: a store's projectile was launched; launch it on the clients too
+	void OnStoreLaunched(IEntity projectile, vector direction, vector velocity, IEntity store)
+	{
+		RplComponent projectileRpl = RplComponent.Cast(projectile.FindComponent(RplComponent));
+		if (!projectileRpl)
+			return;
+
+		RplId storeId = RplId.Invalid();
+		RplComponent storeRpl = RplComponent.Cast(store.FindComponent(RplComponent));
+		if (storeRpl)
+			storeId = storeRpl.Id();
+		Rpc(RpcDo_LaunchStore, projectileRpl.Id(), direction, velocity, storeId);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Broadcast)]
+	protected void RpcDo_LaunchStore(RplId projectileId, vector direction, vector velocity, RplId storeId)
+	{
+		RplComponent projectileRpl = RplComponent.Cast(Replication.FindItem(projectileId));
+		if (!projectileRpl)
+			return;
+
+		IEntity store;
+		RplComponent storeRpl = RplComponent.Cast(Replication.FindItem(storeId));
+		if (storeRpl)
+			store = storeRpl.GetEntity();
+		R3D_StoresFire.Launch(projectileRpl.GetEntity(), direction, velocity, null, store);
+	}
+
+	bool IsWeaponFireInput()
+	{
+		return m_bWeaponFireInput;
+	}
+
 	float GetTrimModifier()
 	{
 		return m_fTrimModifierInput;
@@ -225,7 +443,19 @@ class ADM_AirplaneInput : ScriptComponent
 			return false;
 		
 		IEntity parent = player.GetParent();
-		return (parent && parent == GetOwner());
+		if (!parent || parent != GetOwner())
+			return false;
+		
+		SCR_BaseCompartmentManagerComponent cmpmgr = SCR_BaseCompartmentManagerComponent.Cast(parent.FindComponent(SCR_BaseCompartmentManagerComponent));
+		ref array<BaseCompartmentSlot> cmps = {};
+		cmpmgr.GetCompartments(cmps);
+		foreach (BaseCompartmentSlot slot : cmps)
+		{
+			if (player == slot.GetOccupant() && slot.IsPiloting())
+				return true;
+		}
+		
+		return false;
 	}
 	
 	protected float m_fMaxCenterX;
@@ -238,8 +468,11 @@ class ADM_AirplaneInput : ScriptComponent
 		#endif
 				
 		m_AirplaneController = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
+		m_TerrainAwareness = R3D_TerrainAwarenessComponent.Cast(owner.FindComponent(R3D_TerrainAwarenessComponent));
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
-		
+		m_WheeledSim = VehicleWheeledSimulation.Cast(owner.FindComponent(VehicleWheeledSimulation));
+		m_StoresFire = new R3D_StoresFire(owner, this);
+
 		InputManager inputManager = GetGame().GetInputManager();
         inputManager.AddActionListener("R3D_AirplaneAilerons", 			EActionTrigger.VALUE,  AileronInput);
         inputManager.AddActionListener("R3D_AirplaneElevators", 		EActionTrigger.VALUE,  ElevatorInput);
@@ -255,6 +488,7 @@ class ADM_AirplaneInput : ScriptComponent
 		inputManager.AddActionListener("R3D_AirplaneHandBrake",			EActionTrigger.VALUE,  HandBrake);
 		inputManager.AddActionListener("R3D_AirplaneParkingBrake",		EActionTrigger.DOWN,   ParkingBrake);
 		inputManager.AddActionListener("R3D_AirplaneAdjustFOV",			EActionTrigger.VALUE,  AdjustFOV);
+		inputManager.AddActionListener("VehicleFire",					EActionTrigger.VALUE,  WeaponFire);
 		
 		for (int i = 0; i < m_AirplaneController.m_fSteeringForwardStrength.Count(); i++)
 		{
@@ -275,27 +509,61 @@ class ADM_AirplaneInput : ScriptComponent
 				m_fMaxCenterX = strength[0];
 		}
 		
-		SetEventMask(owner, EntityEvent.FRAME);
+		SetEventMask(owner, EntityEvent.FRAME | EntityEvent.SIMULATE);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The vanilla car controller auto-holds full wheel brake when it sees no car throttle, which pins
+	// the aircraft in place against jet thrust. While the aircraft engines run, the wheel brakes
+	// follow only the pilot's wheel brake and parking brake inputs.
+	override void EOnSimulate(IEntity owner, float timeSlice)
+	{
+		if (!m_WheeledSim || !m_AirplaneController)
+			return;
+
+		if (m_RplComponent && !m_RplComponent.IsOwner())
+			return;
+
+		// Nosewheel follows only the pilot's steering input. Without this the vanilla car controller's
+		// mouse steering (PilotCompartmentSlot MouseSteering) points the wheel at the camera direction.
+		if (m_AirplaneController.m_fMaxSteerAngle > 0)
+			m_WheeledSim.SetSteering(m_fSteeringAngle / m_AirplaneController.m_fMaxSteerAngle);
+
+		if (!m_AirplaneController.IsAirplaneEngineOn())
+			return;
+
+		float brake = m_fWheelBrakeInput;
+		m_bParkingHold = false;
+		if (m_bParkingBrakeInput || m_fHandBrakeInput > 0)
+		{
+			if (Math.AbsFloat(m_WheeledSim.GetSpeedKmh()) <= m_fParkingBrakeHoldKmh)
+				m_bParkingHold = true;
+			else
+				brake = 1;
+		}
+		
+		m_AirplaneController.SetPersistentHandBrake(m_bParkingHold);
+		m_WheeledSim.SetBreak(brake, m_bParkingHold);
 	}
 	
 	void UpdateSteering(float timeSlice)
 	{
 		float speed = m_AirplaneController.GetSimulation().GetSpeedKmh(); // [km/h]
 		//float dist = Math.Clamp(speed/m_fMaxCenterX, 0, 1);
-		float steeringStrength = Math3D.Curve(ECurveType.CurveProperty2D, speed, m_AirplaneController.m_fSteeringCenterStrength)[1]; // [deg/s]
+		float steeringStrength = LegacyCurve.Curve(ECurveType.CurveProperty2D, speed, m_AirplaneController.m_fSteeringCenterStrength)[1]; // [deg/s]
 		
 		// if going away from center use m_fSteeringForwardStrength
 		if ( (m_fSteeringInput > 0 && m_fSteeringAngle >= 0) || (m_fSteeringInput < 0 && m_fSteeringAngle <= 0) )
 		{
 			//dist = Math.Clamp(speed/m_fMaxForwardX, 0, 1);
-			steeringStrength = Math3D.Curve(ECurveType.CurveProperty2D, speed, m_AirplaneController.m_fSteeringForwardStrength)[1]; 
+			steeringStrength = LegacyCurve.Curve(ECurveType.CurveProperty2D, speed, m_AirplaneController.m_fSteeringForwardStrength)[1]; 
 		}
 		
 		// if going toward center use m_fSteeringBackwardStrength
 		if ( (m_fSteeringInput > 0 && m_fSteeringAngle < 0) || (m_fSteeringInput < 0 && m_fSteeringAngle > 0) )
 		{
 			//dist = Math.Clamp(speed/m_fMaxBackwardX, 0, 1);
-			steeringStrength = Math3D.Curve(ECurveType.CurveProperty2D, speed, m_AirplaneController.m_fSteeringBackwardStrength)[1]; 
+			steeringStrength = LegacyCurve.Curve(ECurveType.CurveProperty2D, speed, m_AirplaneController.m_fSteeringBackwardStrength)[1]; 
 		}
 		
 		float targetAngle = m_AirplaneController.m_fMaxSteerAngle;
@@ -327,9 +595,21 @@ class ADM_AirplaneInput : ScriptComponent
 		super.EOnFrame(owner, timeSlice);
 		
 		if (!m_AirplaneController) return;
-		
+
+		UpdateWeaponFire();
+
+		// reverse only on the ground: lifting off (or bouncing) brings the levers back to idle
+		if (m_fThrustInput < 0 && ReverseLimit() == 0)
+			m_fThrustInput = 0;
+
+		bool active = IsControlActive();
+		if (active && !m_bWasControlActive)
+			AdoptSharedLevers();
+		m_bWasControlActive = active;
+		PublishSharedLevers();
+
 		InputManager inputManager = GetGame().GetInputManager();
-		if (inputManager && IsControlActive())
+		if (inputManager && active)
 		{
 			// Attempt to ignore car inputs
 			inputManager.ResetContext("CarContext");
@@ -340,10 +620,111 @@ class ADM_AirplaneInput : ScriptComponent
 			inputManager.SetActionValue("CarSteering", m_fSteeringAngle/m_AirplaneController.m_fMaxSteerAngle);
 			inputManager.SetActionValue("CarBrake", m_fWheelBrakeInput);
 			inputManager.SetActionValue("CarHandBrake", m_fHandBrakeInput);
-			m_AirplaneController.SetPersistentHandBrake(m_bParkingBrakeInput);
+			// with the engines on, EOnSimulate decides whether the parking brake holds (low speed only)
+			if (!m_AirplaneController.IsAirplaneEngineOn())
+				m_AirplaneController.SetPersistentHandBrake(m_bParkingBrakeInput);
 		}
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	//! Every control surface of the aircraft, in a fixed order
+	protected void GetControlSurfaces(notnull array<ADM_ControlSurface> surfaces)
+	{
+		ADM_FixedWingSimulation sim = ADM_FixedWingSimulation.Cast(GetOwner().FindComponent(ADM_FixedWingSimulation));
+		if (sim)
+			sim.GetControlSurfaces(surfaces);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! The machine simulating the aircraft shares its levers and trim (see m_fSharedThrust)
+	protected void PublishSharedLevers()
+	{
+		if (m_RplComponent && !m_RplComponent.IsOwner())
+			return;
+
+		float now = GetGame().GetWorld().GetWorldTime() / 1000.0;
+		if (now < m_fNextSharePublish)
+			return;
+		m_fNextSharePublish = now + SHARE_INTERVAL;
+
+		array<ADM_ControlSurface> surfaces = {};
+		GetControlSurfaces(surfaces);
+		array<float> zeros = {};
+		array<float> angles = {};
+		foreach (ADM_ControlSurface surface : surfaces)
+		{
+			zeros.Insert(surface.m_fZeroAngle);
+			angles.Insert(surface.GetAngle());
+		}
+
+		bool changed = Math.AbsFloat(m_fThrustInput - m_fSharedThrust) > 0.001 || m_bParkingBrakeInput != m_bSharedParkingBrake || zeros.Count() != m_aSharedSurfaceZero.Count();
+		for (int i = 0; !changed && i < zeros.Count(); i++)
+			changed = Math.AbsFloat(zeros[i] - m_aSharedSurfaceZero[i]) > 0.01 || Math.AbsFloat(angles[i] - m_aSharedSurfaceAngle[i]) > 0.05;
+		if (!changed)
+			return;
+
+		if (!m_RplComponent || !m_RplComponent.IsProxy())
+			SetSharedLevers(m_fThrustInput, m_bParkingBrakeInput, zeros, angles);
+		else
+			Rpc(RpcAsk_ShareLevers, m_fThrustInput, m_bParkingBrakeInput, zeros, angles);
+	}
+
+	// reliable: it is only sent when a lever moves (at most 5 a second), and a lost last message would leave the
+	// server's engines at an old throttle for good
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_ShareLevers(float thrust, bool parkingBrake, array<float> zeros, array<float> angles)
+	{
+		SetSharedLevers(thrust, parkingBrake, zeros, angles);
+	}
+
+	//! Server: store the shared levers and replicate them
+	protected void SetSharedLevers(float thrust, bool parkingBrake, array<float> zeros, array<float> angles)
+	{
+		m_fSharedThrust = thrust;
+		m_bSharedParkingBrake = parkingBrake;
+		m_aSharedSurfaceZero.Copy(zeros);
+		m_aSharedSurfaceAngle.Copy(angles);
+		m_bSharedFromElsewhere = m_RplComponent && !m_RplComponent.IsOwner();
+		Replication.BumpMe();
+	}
+
+	//! The angle the machine simulating the aircraft last shared for control surface i (in GetControlSurfaces order);
+	//! false if it has not shared one
+	bool GetSharedSurfaceAngle(int i, out float angle)
+	{
+		if (i < 0 || i >= m_aSharedSurfaceAngle.Count())
+			return false;
+		angle = m_aSharedSurfaceAngle[i];
+		return true;
+	}
+
+	protected void OnSharedLeversReceived()
+	{
+		// echoes of what this machine published are the same values; anything else came from another seat
+		m_bSharedFromElsewhere = !m_RplComponent || !m_RplComponent.IsOwner();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! This machine's player just got the controls: carry on from the levers and trim the last pilot left
+	protected void AdoptSharedLevers()
+	{
+		if (!m_bSharedFromElsewhere)
+			return;
+		m_bSharedFromElsewhere = false;
+
+		m_fThrustInput = Math.Clamp(m_fSharedThrust, ReverseLimit(), 1);
+		m_bParkingBrakeInput = m_bSharedParkingBrake;
+		array<ADM_ControlSurface> surfaces = {};
+		GetControlSurfaces(surfaces);
+		if (surfaces.Count() != m_aSharedSurfaceZero.Count() || surfaces.Count() != m_aSharedSurfaceAngle.Count())
+			return;
+		foreach (int i, ADM_ControlSurface surface : surfaces)
+		{
+			surface.m_fZeroAngle = m_aSharedSurfaceZero[i];
+			surface.m_fCurAngle = m_aSharedSurfaceAngle[i];
+		}
+	}
+
 	//------------------------------------------------------------------------------------------------
 	override void EOnDiag(IEntity owner, float timeSlice)
 	{

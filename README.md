@@ -10,6 +10,39 @@ Info about our team and mods can be found at [r3dline.net](http://r3dline.net/)
 
 Please read contributing.md before opening any issues or creating pull requests!
 
+## For aircraft mods
+
+### Walking inside an aircraft (cargo bays, ramps)
+
+Soldiers can stand and walk inside a moving aircraft without sliding out. Core switches this on for every vehicle built on vanilla `Wheeled_Base`, keyed on collider names, so an aircraft mod does not need to override `Character_Base`. (An override replaces the whole prefab, so two mods overriding it would switch each other's aircraft off.)
+
+Name the colliders soldiers stand on with these names (any of them; a model does not need all). Other collider names don't get Core's aircraft limits, so a soldier standing on one can slide out of a moving aircraft (the C-130's ramp did, until its name was added).
+
+| Collider | Use |
+| --- | --- |
+| `UBX_Vehicle_Hull_Floor` | the cargo floor |
+| `UBX_Ramp_Main`, `UCX_Ramp_Main`, `UCX_Ramp_Rear`, `UCX_RampPart`, `UCX_IT_Ramp` | ramp parts |
+| `UCX_Ramp_Level`, `UCX_Ramp_Closed`, `UCX_RampRear_Closed` | the ramp in its level and closed positions |
+
+The limits (speed, acceleration, tilt before a soldier is thrown off) are in `Configs/CharacterLinking/R3D_AircraftCargo.conf`. They apply to every vehicle that matches, so aircraft mods should not override this config or `Character_Base`: an override would replace Core's for every aircraft and bring back the conflicts this avoids.
+
+For Core maintainers: the entry is the last `LinkingObject` in `Prefabs/Characters/Core/Character_Base.et`, a full copy of vanilla's. After a Reforger update, re-copy vanilla's file and add that entry back.
+
+### Loading an aircraft before play (no hitch when the first one appears)
+
+The first aircraft a game creates loads its meshes and materials in one frame: a C-130 held a client's frame for about 100 ms when it first streamed in. Core's `R3D_Preload` creates each registered prefab once when the game starts, out of sight and not replicated, and deletes it the next frame, so later ones cost a few milliseconds. Register your aircraft's base prefab (not each paint variant: they share its meshes) with a modded class that calls `super`, so the lists of several mods add up:
+
+```c
+modded class R3D_Preload
+{
+	override void CollectPrefabs(notnull array<ResourceName> prefabs)
+	{
+		super.CollectPrefabs(prefabs);
+		prefabs.Insert("{9BF2099EE33D7D15}Prefabs/Vehicles/FixedWing/R3D_C130/R3D_C130.et");
+	}
+}
+```
+
 ## Q&A
 
 

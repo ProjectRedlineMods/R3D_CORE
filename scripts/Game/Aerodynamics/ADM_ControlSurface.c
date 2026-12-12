@@ -28,6 +28,7 @@ class ADM_ControlSurface
 	string m_sSignal;
 	
 	int m_iSignalIndex = -1;
+	bool m_bWritesSignal = true;	// false when a later surface writes the same signal (see ADM_FixedWingSimulation)
 	float m_fCurAngle = 0;
 	float m_fZeroAngle = 0; // zero input angle, trim
 	
@@ -67,7 +68,7 @@ class ADM_ControlSurface
 		if (trim)
 		{
 			m_fZeroAngle += delta;
-			m_fZeroAngle = Math.Clamp(m_fCurAngle, m_fMinAngle, m_fMaxAngle);
+			m_fZeroAngle = Math.Clamp(m_fZeroAngle, m_fMinAngle, m_fMaxAngle);
 		}
 		 
 		m_fCurAngle += delta;
@@ -102,7 +103,7 @@ class ADM_ControlSurface
 [BaseContainerProps()]
 class ADM_ControlSurfaceDragDevice: ADM_ControlSurface
 {
-	[Attribute(uiwidget: UIWidgets.GraphDialog, params: "90 4 0 -2")]
+	[Attribute(uiwidget: UIWidgets.CurveDialog, params: "90 4 0 -2")]
 	ref Curve m_vDragCurve;
 	
 	override float GetDeltaCD(ADM_WingSection curSection, float deflectionAngle, float angleOfAttack)
@@ -110,7 +111,7 @@ class ADM_ControlSurfaceDragDevice: ADM_ControlSurface
 		//float range = m_fMaxAngle - m_fMinAngle;
 		//float posInRange = m_fMinAngle + deflectionAngle;
 		
-		return Math3D.Curve(ECurveType.CurveProperty2D, deflectionAngle, m_vDragCurve)[1];
+		return LegacyCurve.Curve(ECurveType.CurveProperty2D, deflectionAngle, m_vDragCurve)[1];
 	}
 }
 
@@ -118,7 +119,7 @@ class ADM_ControlSurfaceDragDevice: ADM_ControlSurface
 [BaseContainerProps()]
 class ADM_ControlSurfaceFlap: ADM_ControlSurfaceDragDevice
 {
-	[Attribute(uiwidget: UIWidgets.GraphDialog, params: "90 4 0 -2")]
+	[Attribute(uiwidget: UIWidgets.CurveDialog, params: "90 4 0 -2")]
 	ref Curve m_vLiftCurve;
 	
 	override float GetDeltaCL(ADM_WingSection curSection, float deflectionAngle, float angleOfAttack)
@@ -126,6 +127,6 @@ class ADM_ControlSurfaceFlap: ADM_ControlSurfaceDragDevice
 		//float range = m_fMaxAngle - m_fMinAngle;
 		//float posInRange = m_fMinAngle + deflectionAngle;
 		
-		return Math3D.Curve(ECurveType.CurveProperty2D, deflectionAngle, m_vLiftCurve)[1];
+		return LegacyCurve.Curve(ECurveType.CurveProperty2D, deflectionAngle, m_vLiftCurve)[1];
 	}
 }
