@@ -223,6 +223,16 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		return m_fWingStallMargin;
 	}
 
+	//! Moment of all aerodynamic forces of the last step (wing sections, fuselage, gear; not thrust) about a world
+	//! point, N m in world axes. For tests and diagnostics; machine simulating the aircraft.
+	vector GetAeroMomentAbout(vector point)
+	{
+		vector sum;
+		for (int i = 0; i < m_vDebugForces.Count() && i < m_vDebugForcePos.Count(); i++)
+			sum += (m_vDebugForcePos[i] - point) * m_vDebugForces[i];
+		return sum;
+	}
+
 	//! Wing index * 100 + section index nearest its stall, -1 for none
 	int GetStallSection()
 	{
