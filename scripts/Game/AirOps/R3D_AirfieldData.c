@@ -110,6 +110,25 @@ class R3D_AirfieldSpot
 }
 
 //! One airfield: its runways, taxi network and named spots. One .conf per airfield, listed in R3D_Airfields.conf.
+[BaseContainerProps()]
+class R3D_AirfieldPavedArea
+{
+	[Attribute(desc: "Outline points, world (height ignored)")]
+	ref array<vector> m_aOutline;
+}
+
+[BaseContainerProps()]
+class R3D_AirfieldPavedLane
+{
+	[Attribute("0 0 0", UIWidgets.EditBox, "One end of the centreline, world")]
+	vector m_vA;
+
+	[Attribute("0 0 0", UIWidgets.EditBox, "Other end, world")]
+	vector m_vB;
+
+	[Attribute("20", UIWidgets.EditBox, "Paved width, metres")]
+	float m_fWidth;
+}
 [BaseContainerProps(configRoot: true)]
 class R3D_AirfieldData
 {
@@ -134,44 +153,59 @@ class R3D_AirfieldData
 	//! A taxi joins the network at the nearest node or one at most this much further away (one ahead of the nose)
 	static const float JOIN_SLACK = 160;
 
-	// paved areas (airfields built from markers): outlines (runways, aprons) and lanes (taxilanes, turnoffs)
-	protected ref array<ref array<vector>> m_aPavedAreas = {};
-	protected ref array<vector> m_aLaneA = {};
-	protected ref array<vector> m_aLaneB = {};
-	protected ref array<float> m_aLaneHalfWidth = {};
+	// paved ground (built from markers, or saved in the config by ToConfigText): outlines (runways, aprons) and lanes
+	// (taxilanes, turnoffs). Taxi routes keep to it.
+	[Attribute(desc: "Paved outlines (runways, aprons), world XZ")]
+	ref array<ref R3D_AirfieldPavedArea> m_aPaved;
+
+	[Attribute(desc: "Paved lanes (taxilanes, turnoffs): centreline segments with their width")]
+	ref array<ref R3D_AirfieldPavedLane> m_aLanes;
 
 	void AddPavedArea(notnull array<vector> outline)
 	{
-		array<vector> copy = {};
-		copy.Copy(outline);
-		m_aPavedAreas.Insert(copy);
+		if (!m_aPaved)
+			m_aPaved = {};
+		R3D_AirfieldPavedArea area = new R3D_AirfieldPavedArea();
+		area.m_aOutline = {};
+		area.m_aOutline.Copy(outline);
+		m_aPaved.Insert(area);
 	}
 
 	void AddPavedLane(vector a, vector b, float width)
 	{
-		m_aLaneA.Insert(a);
-		m_aLaneB.Insert(b);
-		m_aLaneHalfWidth.Insert(width * 0.5);
+		if (!m_aLanes)
+			m_aLanes = {};
+		R3D_AirfieldPavedLane lane = new R3D_AirfieldPavedLane();
+		lane.m_vA = a;
+		lane.m_vB = b;
+		lane.m_fWidth = width;
+		m_aLanes.Insert(lane);
 	}
 
-	//! The airfield knows where its paved ground is (built from markers)
+	//! The airfield knows where its paved ground is (built from markers, or saved with them)
 	bool HasPavedAreas()
 	{
-		return !m_aPavedAreas.IsEmpty() || !m_aLaneA.IsEmpty();
+		return (m_aPaved && !m_aPaved.IsEmpty()) || (m_aLanes && !m_aLanes.IsEmpty());
 	}
 
 	//! A position is on the runway, an apron, or within a taxilane's or turnoff's width (with margin metres to spare)
 	bool IsPaved(vector pos, float margin = 0)
 	{
-		foreach (array<vector> area : m_aPavedAreas)
+		if (m_aPaved)
 		{
-			if (InsideXZ(pos, area))
-				return true;
+			foreach (R3D_AirfieldPavedArea area : m_aPaved)
+			{
+				if (area && area.m_aOutline && area.m_aOutline.Count() >= 3 && InsideXZ(pos, area.m_aOutline))
+					return true;
+			}
 		}
-		foreach (int i, vector a : m_aLaneA)
+		if (m_aLanes)
 		{
-			if (DistanceToSegmentXZ(pos, a, m_aLaneB[i]) <= m_aLaneHalfWidth[i] + margin)
-				return true;
+			foreach (R3D_AirfieldPavedLane lane : m_aLanes)
+			{
+				if (lane && DistanceToSegmentXZ(pos, lane.m_vA, lane.m_vB) <= lane.m_fWidth * 0.5 + margin)
+					return true;
+			}
 		}
 		return false;
 	}
@@ -587,5 +621,117 @@ class R3D_Airfields
 			return null;
 		}
 		return BaseContainerTools.CreateInstanceFromContainer(holder.GetResource().ToBaseContainer());
+	}
+}
+
+//! Writes an airfield (e.g. one built from markers placed in a world) as R3D_AirfieldData config text, paved ground
+//! included, so a map's airfield can ship as a config for worlds that do not have the markers (R3D_Airfields.conf).
+class R3D_AirfieldExport
+{
+	static string N(float v)
+	{
+		return (Math.Round(v * 100) / 100).ToString();
+	}
+
+	//! A name for inside quotes (a quote would end the string)
+	static string Q(string s)
+	{
+		string q = s;
+		q.Replace("\"", "'");
+		return "\"" + q + "\"";
+	}
+
+	static string V(vector v)
+	{
+		return N(v[0]) + " " + N(v[1]) + " " + N(v[2]);
+	}
+
+	static string ToConfigText(notnull R3D_AirfieldData a)
+	{
+		string s = "R3D_AirfieldData {\n";
+		s += " m_sName " + Q(a.m_sName) + "\n";
+		if (a.m_aWorlds && !a.m_aWorlds.IsEmpty())
+		{
+			s += " m_aWorlds {\n";
+			foreach (string w : a.m_aWorlds)
+				s += "  " + Q(w) + "\n";
+			s += " }\n";
+		}
+		s += " m_aRunways {\n";
+		foreach (R3D_AirfieldRunway r : a.m_aRunways)
+		{
+			s += "  R3D_AirfieldRunway {\n";
+			s += "   m_sName " + Q(r.m_sName) + "\n";
+			s += "   m_vThreshold " + V(r.m_vThreshold) + "\n";
+			s += "   m_fHeading " + N(r.m_fHeading) + "\n";
+			s += "   m_fLength " + N(r.m_fLength) + "\n";
+			s += "   m_fWidth " + N(r.m_fWidth) + "\n";
+			s += "   m_bLanding " + r.m_bLanding.ToString(true) + "\n";
+			s += "   m_bTakeoff " + r.m_bTakeoff.ToString(true) + "\n";
+			s += "   m_fTouchdownAlong " + N(r.m_fTouchdownAlong) + "\n";
+			s += "  }\n";
+		}
+		s += " }\n";
+		s += " m_aTaxiNodes {\n";
+		foreach (R3D_AirfieldTaxiNode t : a.m_aTaxiNodes)
+		{
+			s += "  R3D_AirfieldTaxiNode {\n";
+			s += "   m_sName " + Q(t.m_sName) + "\n";
+			s += "   m_vPosition " + V(t.m_vPosition) + "\n";
+			if (t.m_aLinks && !t.m_aLinks.IsEmpty())
+			{
+				s += "   m_aLinks {\n";
+				foreach (string l : t.m_aLinks)
+					s += "    " + Q(l) + "\n";
+				s += "   }\n";
+			}
+			s += "  }\n";
+		}
+		s += " }\n";
+		s += " m_aSpots {\n";
+		foreach (R3D_AirfieldSpot sp : a.m_aSpots)
+		{
+			s += "  R3D_AirfieldSpot {\n";
+			s += "   m_sName " + Q(sp.m_sName) + "\n";
+			s += "   m_eType " + typename.EnumToString(R3D_EAirfieldSpot, sp.m_eType) + "\n";
+			s += "   m_sNode " + Q(sp.m_sNode) + "\n";
+			if (!sp.m_sRunway.IsEmpty())
+				s += "   m_sRunway " + Q(sp.m_sRunway) + "\n";
+			s += "  }\n";
+		}
+		s += " }\n";
+		s += " m_fPatternHeight " + N(a.m_fPatternHeight) + "\n";
+		if (a.m_aPaved && !a.m_aPaved.IsEmpty())
+		{
+			s += " m_aPaved {\n";
+			foreach (R3D_AirfieldPavedArea p : a.m_aPaved)
+			{
+				s += "  R3D_AirfieldPavedArea {\n   m_aOutline {\n   ";
+				foreach (vector q : p.m_aOutline)
+					s += " " + V(q);
+				s += "\n   }\n  }\n";
+			}
+			s += " }\n";
+		}
+		if (a.m_aLanes && !a.m_aLanes.IsEmpty())
+		{
+			s += " m_aLanes {\n";
+			foreach (R3D_AirfieldPavedLane ln : a.m_aLanes)
+				s += "  R3D_AirfieldPavedLane {\n   m_vA " + V(ln.m_vA) + "\n   m_vB " + V(ln.m_vB) + "\n   m_fWidth " + N(ln.m_fWidth) + "\n  }\n";
+			s += " }\n";
+		}
+		s += "}\n";
+		return s;
+	}
+
+	//! Write it to a file, e.g. "$profile:R3D/Arland.conf"; false if the file cannot be written
+	static bool Write(notnull R3D_AirfieldData a, string path)
+	{
+		FileHandle fh = FileIO.OpenFile(path, FileMode.WRITE);
+		if (!fh)
+			return false;
+		fh.Write(ToConfigText(a));
+		fh.Close();
+		return true;
 	}
 }

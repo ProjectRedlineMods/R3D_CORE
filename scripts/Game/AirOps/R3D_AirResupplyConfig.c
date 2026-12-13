@@ -22,6 +22,27 @@ class R3D_AirResupplyAircraft
 	[Attribute("600", UIWidgets.EditBox, "Height above the ground on the way in and out, metres")]
 	float m_fCruiseHeight;
 
+	[Attribute("", UIWidgets.ResourceNamePicker, "Character seated as its crew (empty: flown without a crew)", "et")]
+	ResourceName m_sCrewPrefab;
+
+	[Attribute("2", UIWidgets.EditBox, "How many crew when m_aCrewSeats is empty: pilot seats first, then the other non-cargo seats")]
+	int m_iCrew;
+
+	[Attribute(desc: "Seats the crew sit in, by compartment unique name (e.g. Pilot, Copilot, a loadmaster seat); empty: m_iCrew in the pilot seats first")]
+	ref array<string> m_aCrewSeats;
+
+	[Attribute("", UIWidgets.EditBox, "Signal of the cargo ramp (its R3D_ToggleAircraftRampAction), opened at the supply dump; empty: no ramp")]
+	string m_sRampSignal;
+
+	[Attribute("Down", UIWidgets.EditBox, "Ramp state (R3D_RampState Name) for offloading")]
+	string m_sRampOpenState;
+
+	[Attribute("Closed", UIWidgets.EditBox, "Ramp state (R3D_RampState Name) for taxiing and flight")]
+	string m_sRampClosedState;
+
+	[Attribute("8", UIWidgets.EditBox, "Seconds the ramp takes to move fully (its animation; the signal itself changes at once)")]
+	float m_fRampSeconds;
+
 	bool UsableBy(string factionKey)
 	{
 		if (!m_aFactions || m_aFactions.IsEmpty())
@@ -100,7 +121,7 @@ class R3D_AirResupplySettings
 	int m_iMinRank = SCR_ECharacterRank.CAPTAIN;
 	bool m_bNeedSupplyDepot = true;
 	int m_iFlightTimeoutSeconds = 1800;	// a flight that has not delivered by then is called off
-	float m_fUnloadPerSecond = 125;	// supplies offloaded each second at the dump
+	int m_iOffloadSeconds = 60;		// at the supply dump from the ramp opening until it closes again
 
 	void Load()
 	{
@@ -118,7 +139,7 @@ class R3D_AirResupplySettings
 		ctx.ReadValue("minRank", m_iMinRank);
 		ctx.ReadValue("needSupplyDepot", m_bNeedSupplyDepot);
 		ctx.ReadValue("flightTimeoutSeconds", m_iFlightTimeoutSeconds);
-		ctx.ReadValue("unloadPerSecond", m_fUnloadPerSecond);
+		ctx.ReadValue("offloadSeconds", m_iOffloadSeconds);
 		Print(string.Format("R3D_AirResupplySettings: %1 read: cooldown %2 s, %3 supplies, %4 flights per faction, rank %5", FILE, m_iCooldownSeconds, m_iMaxSupplies, m_iMaxFlightsPerFaction, m_iMinRank), LogLevel.NORMAL);
 	}
 }

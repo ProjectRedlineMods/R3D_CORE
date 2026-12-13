@@ -117,20 +117,56 @@ modded class SCR_CampaignBuildingPlacingEditorComponent
 	}
 }
 
-//! Players cannot get into an AI-only aircraft (R3D_AutopilotComponent.SetNoBoarding, e.g. a supply flight)
+//! An AI-only aircraft (R3D_AutopilotComponent.SetNoBoarding, e.g. a supply flight): players cannot get in, open or
+//! close its doors, work its ramp or load cargo into it. Its own crew is seated by script and needs none of these.
+class R3D_NoBoarding
+{
+	static bool Blocks(IEntity actionOwner)
+	{
+		if (!actionOwner)
+			return false;
+		IEntity vehicle = SCR_EntityHelper.GetMainParent(actionOwner, true);
+		if (!vehicle)
+			return false;
+		R3D_AutopilotComponent ap = R3D_AutopilotComponent.Cast(vehicle.FindComponent(R3D_AutopilotComponent));
+		return ap && ap.IsNoBoarding();
+	}
+}
+
 modded class SCR_GetInUserAction
 {
 	override bool CanBePerformedScript(IEntity user)
 	{
-		IEntity vehicle = SCR_EntityHelper.GetMainParent(GetOwner(), true);
-		if (vehicle)
+		if (R3D_NoBoarding.Blocks(GetOwner()))
 		{
-			R3D_AutopilotComponent ap = R3D_AutopilotComponent.Cast(vehicle.FindComponent(R3D_AutopilotComponent));
-			if (ap && ap.IsNoBoarding())
-			{
-				SetCannotPerformReason("AI supply flight");
-				return false;
-			}
+			SetCannotPerformReason("AI supply flight");
+			return false;
+		}
+		return super.CanBePerformedScript(user);
+	}
+}
+
+modded class SCR_OpenVehicleDoorUserAction
+{
+	override bool CanBePerformedScript(IEntity user)
+	{
+		if (R3D_NoBoarding.Blocks(GetOwner()))
+		{
+			SetCannotPerformReason("AI supply flight");
+			return false;
+		}
+		return super.CanBePerformedScript(user);
+	}
+}
+
+modded class SCR_CloseVehicleDoorUserAction
+{
+	override bool CanBePerformedScript(IEntity user)
+	{
+		if (R3D_NoBoarding.Blocks(GetOwner()))
+		{
+			SetCannotPerformReason("AI supply flight");
+			return false;
 		}
 		return super.CanBePerformedScript(user);
 	}
