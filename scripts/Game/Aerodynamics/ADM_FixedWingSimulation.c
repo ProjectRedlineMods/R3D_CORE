@@ -504,8 +504,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				vector dragDir = sectionFlowVelocity.Normalized();
 				vector liftDir = dragDir * vSpan;
 				
-				float angleOfAttack = Math.Atan2(-sectionFlowVelocityLocal[1], sectionFlowVelocityLocal[2])*Math.RAD2DEG;
-				
+				// the section's own angle of attack: the body's plus its incidence (twist)
+				float angleOfAttack = Math.Atan2(-sectionFlowVelocityLocal[1], sectionFlowVelocityLocal[2])*Math.RAD2DEG + curSection.GetIncidence();
+
 				float CL = 0;
 				float CD = 0;
 				if (curSection.m_ControlSurfaces && curSection.m_ControlSurfaces.Count() > 0)
