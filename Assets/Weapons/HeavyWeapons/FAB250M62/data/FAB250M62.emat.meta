@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{BB0C4057DD788127}Assets/Weapons/HeavyWeapons/FAB250M62/data/FAB250M62.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}
