@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{86BFB3F8BCEA3516}Prefabs/Weapons/AircraftWeapons/Bombs/Rack_FAB250M62_Loaded.et"
+ Configurations {
+  EntityTemplateResourceClass PC {
+  }
+  EntityTemplateResourceClass XBOX_ONE : PC {
+  }
+  EntityTemplateResourceClass XBOX_SERIES : PC {
+  }
+  EntityTemplateResourceClass PS4 : PC {
+  }
+  EntityTemplateResourceClass PS5 : PC {
+  }
+  EntityTemplateResourceClass HEADLESS : PC {
+  }
+ }
+}
