@@ -22,8 +22,7 @@ class R3D_LoopedGunSound : ScriptGameComponent
 		super.OnPostInit(owner);
 				
 		m_WeaponSignalsManager = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));
-		m_Muzzle = BaseMuzzleComponent.Cast(owner.FindComponent(BaseMuzzleComponent));
-		m_iPreviousAmmoCount = m_Muzzle.GetAmmoCount();
+		FindMuzzle(owner);
 				
 		if (m_WeaponSignalsManager)
 		{
@@ -34,6 +33,22 @@ class R3D_LoopedGunSound : ScriptGameComponent
 		SetEventMask(owner, EntityEvent.FRAME);
 	}
 	
+	//! The muzzle sits on the weapon entity itself (the A-10's GAU-8) or inside its WeaponComponent (weapons built on
+	//! Cannon_base, such as the GSh-30-2); a weapon's muzzle can also arrive after OnPostInit, so it is looked up again
+	//! each frame until found
+	protected void FindMuzzle(IEntity owner)
+	{
+		m_Muzzle = BaseMuzzleComponent.Cast(owner.FindComponent(BaseMuzzleComponent));
+		if (!m_Muzzle)
+		{
+			BaseWeaponComponent weapon = BaseWeaponComponent.Cast(owner.FindComponent(BaseWeaponComponent));
+			if (weapon)
+				m_Muzzle = weapon.GetCurrentMuzzle();
+		}
+		if (m_Muzzle)
+			m_iPreviousAmmoCount = m_Muzzle.GetAmmoCount();
+	}
+
 	override event protected bool OnTicksOnRemoteProxy() 
 	{
 		return false; 
@@ -42,6 +57,8 @@ class R3D_LoopedGunSound : ScriptGameComponent
 	override event protected void EOnFrame(IEntity owner, float timeSlice)
 	{
 		super.EOnFrame(owner, timeSlice);
+		if (!m_Muzzle)
+			FindMuzzle(owner);
 		
 		if (m_Muzzle && m_WeaponSignalsManager) 
 		{
