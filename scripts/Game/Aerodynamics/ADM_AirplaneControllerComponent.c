@@ -20,6 +20,15 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	[RplProp()] 
 	protected bool m_bGearDeployed = true; // true = deployed, false = retracted
 
+	//! Signals set through Rpc_Server_SetSignalValue (cockpit toggles: canopy, HUD stow), replicated by name. A signal the
+	//! vehicle's anim graph binds (AnimVariables) already exists as a local signal, for which AddOrFindMPSignal returns -1:
+	//! it was neither set nor replicated. Every machine now applies these values to its own signal.
+	[RplProp(onRplName: "OnSetSignalsReplicated")]
+	protected ref array<string> m_aSetSignalNames = {};
+
+	[RplProp(onRplName: "OnSetSignalsReplicated")]
+	protected ref array<float> m_aSetSignalValues = {};
+
 	[Attribute(category: "Fixed Wing Simulation", defvalue: "0.1", desc: "Adjustment on actuation velocity when applying trim")]
 	float m_fTrimVelocityAdjustment;
 	
@@ -209,8 +218,38 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	{
 		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
 		int sig_idx = sigs.AddOrFindMPSignal(name, 0, 30, 0, SignalCompressionFunc.None);
-		sigs.SetSignalValue(sig_idx, value);
+		if (sig_idx < 0)
+			sig_idx = sigs.FindSignal(name);	// a local signal of that name exists (bound by the anim graph)
+		if (sig_idx >= 0)
+			sigs.SetSignalValue(sig_idx, value);
+		int i = m_aSetSignalNames.Find(name);
+		if (i < 0)
+		{
+			m_aSetSignalNames.Insert(name);
+			m_aSetSignalValues.Insert(value);
+		}
+		else
+		{
+			m_aSetSignalValues[i] = value;
+		}
 		Replication.BumpMe();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Proxies (and players joining later): apply the replicated signal values to this machine's signals
+	protected void OnSetSignalsReplicated()
+	{
+		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		if (!sigs)
+			return;
+		int n = Math.Min(m_aSetSignalNames.Count(), m_aSetSignalValues.Count());
+		for (int i = 0; i < n; i++)
+		{
+			int idx = sigs.FindSignal(m_aSetSignalNames[i]);
+			if (idx < 0)
+				idx = sigs.AddOrFindSignal(m_aSetSignalNames[i]);
+			sigs.SetSignalValue(idx, m_aSetSignalValues[i]);
+		}
 	}
 	
 	//------------------------------------------------------------------------------------------------
