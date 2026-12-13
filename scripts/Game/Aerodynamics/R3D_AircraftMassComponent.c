@@ -37,7 +37,8 @@ class R3D_AircraftMassComponent : ScriptComponent
 	protected FuelManagerComponent m_Fuel;
 	protected BaseCompartmentManagerComponent m_Compartments;
 	protected float m_fEmptyMass;
-	protected float m_fExtraPayload;
+	[RplProp(onRplName: "OnExtraPayloadRpl")]
+	protected float m_fExtraPayload;	// replicated from the authority, so every machine weighs it alike
 	protected float m_fNextUpdate;
 
 	// last result
@@ -143,11 +144,20 @@ class R3D_AircraftMassComponent : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! Extra payload in kg on top of what the aircraft counts itself (mission settings, tests); weighs on every machine
-	//! where it is set, so set it on all of them (or from replicated mission data)
+	//! Extra payload in kg on top of what the aircraft counts itself (mission settings, supply flights, tests). Set on
+	//! the authority it is replicated to every machine; set on a client it weighs only there until the authority's
+	//! value arrives.
 	void SetExtraPayload(float kg)
 	{
 		m_fExtraPayload = Math.Max(kg, 0);
+		UpdateMass();
+		RplComponent rpl = RplComponent.Cast(GetOwner().FindComponent(RplComponent));
+		if (!rpl || !rpl.IsProxy())
+			Replication.BumpMe();
+	}
+
+	protected void OnExtraPayloadRpl()
+	{
 		UpdateMass();
 	}
 
