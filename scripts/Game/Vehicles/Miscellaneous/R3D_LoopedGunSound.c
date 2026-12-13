@@ -24,10 +24,18 @@ class R3D_LoopedGunSound : ScriptGameComponent
 		m_WeaponSignalsManager = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));
 		FindMuzzle(owner);
 				
+		// sound only: nothing to do on a dedicated server
+		if (RplSession.Mode() == RplMode.Dedicated)
+			return;
+
+		// Every machine that plays the sound works the signals out itself from the weapon's replicated ammo count
+		// (local signals, ticking on remote proxies too). The replicated MP signals used before (0.1 threshold,
+		// 1/30 blend) never reached the pilot's client in a multiplayer test: the gun fired, but its loop and tail
+		// stayed silent there.
 		if (m_WeaponSignalsManager)
 		{
-			m_iWeaponSignal = m_WeaponSignalsManager.AddOrFindMPSignal("VehicleFire", 0.1, 1/30, 0, SignalCompressionFunc.Range01);
-			m_iWeaponWasFiringSignal = m_WeaponSignalsManager.AddOrFindMPSignal("VehicleFireReleased", 0.1, 1/30, 0, SignalCompressionFunc.Range01);
+			m_iWeaponSignal = m_WeaponSignalsManager.AddOrFindSignal("VehicleFire", 0);
+			m_iWeaponWasFiringSignal = m_WeaponSignalsManager.AddOrFindSignal("VehicleFireReleased", 0);
 		}
 				
 		SetEventMask(owner, EntityEvent.FRAME);
@@ -51,7 +59,7 @@ class R3D_LoopedGunSound : ScriptGameComponent
 
 	override event protected bool OnTicksOnRemoteProxy() 
 	{
-		return false; 
+		return true;	// observers and a pilot who does not own the weapon hear it too
 	}
 	
 	override event protected void EOnFrame(IEntity owner, float timeSlice)

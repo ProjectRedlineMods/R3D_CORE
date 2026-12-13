@@ -32,14 +32,14 @@ GenericEntity : "{EFC76BFD1984F44D}Prefabs/Weapons/Core/Cannon_base.et" {
        Enabled 0
       }
       SCR_MuzzleEffectComponent "{CA2352B5F719D7F1}" {
-       ParticleEffect "{7FF03E344559C477}Particles/Weapon/Muzzle_M242.ptc"
+       ParticleEffect "{23878DC070F74657}Particles/Weapons/AircraftWeapons/GSh30_2/Muzzle_GSh30_2.ptc"
        EffectPosition EntitySlotInfo "{629655B9AB4390E6}" {
         PivotID "barrel_muzzle_01"
        }
        ResetOnFire 0
       }
       SCR_MuzzleEffectComponent "{41C102E91748AEEC}" {
-       ParticleEffect "{7FF03E344559C477}Particles/Weapon/Muzzle_M242.ptc"
+       ParticleEffect "{23878DC070F74657}Particles/Weapons/AircraftWeapons/GSh30_2/Muzzle_GSh30_2.ptc"
        EffectPosition EntitySlotInfo "{3693A07C58EACBF3}" {
         PivotID "barrel_muzzle_02"
        }
