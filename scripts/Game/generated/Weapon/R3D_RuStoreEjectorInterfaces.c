@@ -16,3 +16,11 @@ EjectorInterfaceFAB500M62Class EjectorInterfaceFAB500M62Source;
 class EjectorInterfaceFAB500M62 : BaseEjectorInterface
 {
 }
+
+// S-8KOM
+class EjectorInterfaceS8KOMClass {};
+EjectorInterfaceS8KOMClass EjectorInterfaceS8KOMSource;
+
+class EjectorInterfaceS8KOM : BaseEjectorInterface
+{
+}

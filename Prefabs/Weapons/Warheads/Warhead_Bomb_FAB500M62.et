@@ -11,8 +11,8 @@ GenericEntity : "{14739638387A6B77}Prefabs/Weapons/Warheads/Warhead_Bomb_Base.et
     ExplosionDamageContainer "{5E3E3536F71D4036}" {
      ExplosionEffects {
       ExplosionFragmentationEffect "{567CBC1D7AB652C7}" {
-       DamageFragmentCount 9705
-       CaseWeight 12287
+       DamageFragmentCount 6000
+       CaseWeight 297000
       }
      }
      ChargeWeight 200000

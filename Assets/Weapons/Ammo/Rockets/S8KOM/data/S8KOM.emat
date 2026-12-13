@@ -1,0 +1,4 @@
+MatPBRBasic {
+ BCRMap "{C4457B92A4E24D53}Assets/Weapons/Ammo/Rockets/S8KOM/data/S8KOM_BCR.edds"
+ NMOMap "{AA884030050A4B8A}Assets/Weapons/Ammo/Rockets/S8KOM/data/S8KOM_NMO.edds"
+}
