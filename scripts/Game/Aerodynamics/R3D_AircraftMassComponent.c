@@ -149,7 +149,8 @@ class R3D_AircraftMassComponent : ScriptComponent
 				if (child.GetPhysics())
 					total += child.GetPhysics().GetMass();
 			}
-			else if (!Vehicle.Cast(child))
+			// vehicles and loadable cargo are weighed whole by AttachedVehicleMass: do not count what they carry again
+			else if (!Vehicle.Cast(child) && !child.FindComponent(R3D_LoadableCargoComponent))
 				total += StoresMass(child);
 			child = child.GetSibling();
 		}
