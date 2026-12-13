@@ -10,7 +10,7 @@ class ADM_WingSection
 	[Attribute(defvalue: "0.25", params: "0 1 0.05", uiwidget: UIWidgets.Slider, desc: "Position of aerodynamic center line in terms of x/c")]
 	float m_ACPosition;
 	
-	[Attribute("0", UIWidgets.EditBox, "Angle of twist relative to body in degrees")]
+	[Attribute("0", UIWidgets.EditBox, "Angle of twist relative to body in degrees: the section meets the air at its body angle of attack minus this (negative = leading edge up, more lift; positive = leading edge down)")]
 	float m_TwistAngle;
 	
 	[Attribute("0", UIWidgets.EditBox, "Angle of sweep relative to body in degrees")]
@@ -66,6 +66,9 @@ class ADM_WingSection
 			}
 		}
 	}
+
+	//! Degrees added to the body angle of attack to give this section's own (the sign the original ADM code used for twist)
+	float GetIncidence() { return -m_TwistAngle; }
 
 	void SetNormalVector(vector n) { m_vNormal = n; }
 	void SetSpanVector(vector c) { m_vSpan = c; }
