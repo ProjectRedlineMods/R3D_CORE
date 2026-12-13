@@ -1,0 +1,48 @@
+GenericEntity : "{6E9190BC2713551D}Prefabs/Compositions/Slotted/BuildableComposition_Base.et" {
+ ID "5282DCB5DFC8538F"
+ components {
+  FactionAffiliationComponent "{6A5C10F2B3D45001}" {
+  }
+  RigidBody "{5E96A067A67C5029}" {
+   Geometries {
+    PhysicsBoxGeometry UserAction {
+     Extents 4 0.5 8
+    }
+   }
+  }
+  SCR_CampaignBuildingCompositionComponent "{5E96A067C097D570}" {
+   m_AudioSourceConfigurationSpawn SCR_AudioSourceConfiguration "{5E96A067C355978C}" {
+    m_sSoundEventName "SOUND_BUILD_ANTENNA"
+   }
+   m_AudioSourceConfigurationDespawn SCR_AudioSourceConfiguration "{5E96A0643BAAEAF8}" {
+    m_sSoundEventName "SOUND_DESTROY_CAMONET"
+   }
+  }
+  ActionsManagerComponent "{5D66ED1096104FD8}" {
+   ActionContexts {
+    UserActionContext "{6A5C10F2B3D45002}" {
+     ContextName "R3D_ResupplyRadio"
+     Position PointInfo "{6A5C10F2B3D45003}" {
+      Offset -0.1 1 0.44
+     }
+     Radius 1.5
+    }
+   }
+   additionalActions {
+    R3D_AirResupplyOpenAction "{6A5C10F2B3D45004}" {
+     ParentContextList {
+      "R3D_ResupplyRadio"
+     }
+     UIInfo UIInfo "{6A5C10F2B3D45005}" {
+      Name "Air resupply radio"
+     }
+    }
+   }
+  }
+  R3D_AirResupplyStationComponent "{6A5C10F2B3D45006}" {
+  }
+  Hierarchy "{6A5C10F2B3D45007}" {
+   Enabled 1
+  }
+ }
+}

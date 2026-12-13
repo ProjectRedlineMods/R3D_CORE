@@ -1,0 +1,15 @@
+MetaFileClass {
+ Name "{70106EC7E6E1FCD7}PrefabsEditable/R3D/AirResupply/E_R3D_AirResupplyStation_USSR.et"
+ Configurations {
+  EntityTemplateResourceClass PC {
+  }
+  EntityTemplateResourceClass XBOX_ONE : PC {
+  }
+  EntityTemplateResourceClass XBOX_SERIES : PC {
+  }
+  EntityTemplateResourceClass PS4 : PC {
+  }
+  EntityTemplateResourceClass HEADLESS : PC {
+  }
+ }
+}

@@ -1,0 +1,36 @@
+GenericEntity : "{707517C033752C9F}Prefabs/Compositions/R3D/AirResupply/R3D_AirResupplyStation_Base.et" {
+ ID "5282DCB5DFC8538F"
+ components {
+  FactionAffiliationComponent "{6A5C10F2B3D45001}" {
+   "faction affiliation" "USSR"
+  }
+ }
+ coords 0 0 0
+ {
+  GenericEntity : "{B90CA0BEF3CC1D19}Prefabs/Structures/Military/CamoNets/Soviet/CamoNet_Medium_Soviet.et" {
+   ID "6A5C10F2B3D46001"
+   coords 0 0 0
+   angles 0 0 0
+  }
+  GenericEntity : "{1A1020205E2B1710}Prefabs/Props/Military/Furniture/TableMilitary_USSR_01.et" {
+   ID "6A5C10F2B3D46002"
+   coords 0 0 0.6
+   angles 0 0 0
+  }
+  GenericEntity : "{03B44EA7652D0D17}Prefabs/Props/Military/Radios/RadioStation_R123M_01.et" {
+   ID "6A5C10F2B3D46003"
+   coords -0.1 0.9 0.44
+   angles 0 4.26 0
+  }
+  GenericEntity : "{BC77A0CE72611DC3}Prefabs/Props/Furniture/Stool_01.et" {
+   ID "6A5C10F2B3D46004"
+   coords 0.05 0 -0.25
+   angles 0 15 0
+  }
+  GenericEntity : "{B4F2701CBBE49C48}Prefabs/Props/Military/Antennas/Antenna_RC292_01.et" {
+   ID "6A5C10F2B3D46005"
+   coords 0 0 7
+   angles 0 0 0
+  }
+ }
+}
