@@ -1,0 +1,8 @@
+Projectile : "{7C8D575F843FDEB4}Prefabs/Weapons/Ammo/Ammo_Rocket_S5KO_Penetrator.et" {
+ ID "A10B312C51E43C94"
+ components {
+  ShellMoveComponent "{851AA4A2AE0A5691}" {
+   PenetrationDepth 400
+  }
+ }
+}

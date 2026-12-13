@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{DB3777CDA9D5431C}Prefabs/Weapons/AircraftWeapons/RocketPods/Pod_B8M1_Loaded_S8KOM.et"
+ Configurations {
+  EntityTemplateResourceClass PC {
+  }
+  EntityTemplateResourceClass XBOX_ONE : PC {
+  }
+  EntityTemplateResourceClass XBOX_SERIES : PC {
+  }
+  EntityTemplateResourceClass PS4 : PC {
+  }
+  EntityTemplateResourceClass PS5 : PC {
+  }
+  EntityTemplateResourceClass HEADLESS : PC {
+  }
+ }
+}

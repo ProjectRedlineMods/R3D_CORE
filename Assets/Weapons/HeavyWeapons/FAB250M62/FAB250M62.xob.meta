@@ -4,6 +4,7 @@ MetaFileClass {
   FBXResourceClass PC {
    MergeMeshes 0
    ExportSkinning 0
+   ExportSceneHierarchy 1
    MaterialAssigns {
     MaterialAssignClass "{17B294626FE692EC}" {
      SourceMaterial "FAB250M62"
