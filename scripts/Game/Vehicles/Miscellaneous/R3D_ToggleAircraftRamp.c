@@ -119,6 +119,53 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 		}
 	}
 	
+	//! Server: move the ramp to the named state (e.g. "Down", "Closed"); its target value, or -1 if no such state
+	float SetStateByName(string name)
+	{
+		if (!m_RampStates || !Replication.IsServer())
+			return -1;
+		foreach (int i, R3D_RampState state : m_RampStates)
+		{
+			if (state.Name != name)
+				continue;
+			m_CurrentState = i;
+			m_AirplaneController.Rpc_Server_SetSignalValue(m_sSignal, state.RampAngle);
+			if (!state.LinkedSignal.IsEmpty())
+				m_AirplaneController.Rpc_Server_SetSignalValue(state.LinkedSignal, state.LinkedValue);
+			return state.RampAngle;
+		}
+		return -1;
+	}
+
+	//! The ramp signal's value now
+	float GetValue()
+	{
+		if (!m_Signals)
+			return -1;
+		if (m_iSignal < 0)
+			m_iSignal = m_Signals.FindSignal(m_sSignal);
+		if (m_iSignal < 0)
+			return -1;
+		return m_Signals.GetSignalValue(m_iSignal);
+	}
+
+	string GetSignalName()
+	{
+		return m_sSignal;
+	}
+
+	override bool CanBePerformedScript(IEntity user)
+	{
+		// an AI-only aircraft (e.g. a supply flight): its crew works the ramp, not players
+		R3D_AutopilotComponent ap = R3D_AutopilotComponent.Cast(GetOwner().FindComponent(R3D_AutopilotComponent));
+		if (ap && ap.IsNoBoarding())
+		{
+			SetCannotPerformReason("Crew only");
+			return false;
+		}
+		return true;
+	}
+
 	override bool GetActionNameScript(out string outName)
 	{
 		int idx = NextState(CurrentState(), GetOwner().GetPhysics().GetVelocity().LengthSq() > 1);

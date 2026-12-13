@@ -168,20 +168,67 @@ class R3D_AirResupplySystem : GameSystem
 		return string.Format("%1_%2", Math.Round(o[0]), Math.Round(o[2]));
 	}
 
-	//! The runway a flight to this airfield lands on (the one that takes the most supplies) and how many that is
-	static R3D_AirfieldRunway PickLandingRunway(R3D_AirfieldData af, R3D_AircraftLandingProfile profile, out int maxSupplies)
+	//! The runway a flight to this airfield lands on and how many supplies it can land with there: the one that takes
+	//! the most, up to want (0: no limit); of those that take as many, the one whose far end is nearest the supply dump,
+	//! so the landing rolls towards the dump instead of away from it
+	static R3D_AirfieldRunway PickLandingRunway(R3D_AirfieldData af, R3D_AircraftLandingProfile profile, out int maxSupplies, int want = 0)
 	{
 		maxSupplies = 0;
 		R3D_AirfieldRunway best;
+		int bestScore;
+		float bestDist;
+		vector dump;
+		bool hasDump;
+		R3D_AirfieldSpot spot = af.FindSpotOfType(R3D_EAirfieldSpot.SUPPLY_DUMP);
+		if (spot && af.FindNode(spot.m_sNode) >= 0)
+		{
+			dump = af.GetNodePosition(spot.m_sNode);
+			hasDump = true;
+		}
 		foreach (R3D_AirfieldRunway r : af.m_aRunways)
 		{
 			if (!r.m_bLanding)
 				continue;
 			int n = profile.MaxSupplies(r.m_fLength, r.m_fTouchdownAlong);
-			if (!best || n > maxSupplies)
+			int score = n;
+			if (want > 0)
+				score = Math.Min(n, want);
+			float dist;
+			if (hasDump)
+				dist = vector.DistanceXZ(r.GetPoint(r.m_fLength), dump);
+			if (!best || score > bestScore || (score == bestScore && dist < bestDist))
 			{
 				best = r;
+				bestScore = score;
+				bestDist = dist;
 				maxSupplies = n;
+			}
+		}
+		return best;
+	}
+
+	//! The line-up spot a flight takes off from: the one nearest the supply dump (shortest taxi), on a runway that allows
+	//! takeoffs
+	static R3D_AirfieldSpot PickLineup(R3D_AirfieldData af)
+	{
+		R3D_AirfieldSpot spot = af.FindSpotOfType(R3D_EAirfieldSpot.SUPPLY_DUMP);
+		vector dump;
+		if (spot && af.FindNode(spot.m_sNode) >= 0)
+			dump = af.GetNodePosition(spot.m_sNode);
+		R3D_AirfieldSpot best;
+		float bestDist;
+		foreach (R3D_AirfieldSpot s : af.m_aSpots)
+		{
+			if (s.m_eType != R3D_EAirfieldSpot.RUNWAY_HOLD || af.FindNode(s.m_sNode) < 0)
+				continue;
+			R3D_AirfieldRunway r = af.FindRunway(s.m_sRunway);
+			if (!r || !r.m_bTakeoff)
+				continue;
+			float d = vector.DistanceXZ(af.GetNodePosition(s.m_sNode), dump);
+			if (!best || d < bestDist)
+			{
+				best = s;
+				bestDist = d;
 			}
 		}
 		return best;
@@ -213,7 +260,7 @@ class R3D_AirResupplySystem : GameSystem
 		if (!profile)
 			return "The supply aircraft has no landing data";
 		int cap;
-		R3D_AirfieldRunway rwy = PickLandingRunway(af, profile, cap);
+		R3D_AirfieldRunway rwy = PickLandingRunway(af, profile, cap, m_Settings.m_iMaxSupplies);
 		if (!rwy || cap <= 0)
 			return string.Format("The runway is too short for the %1", aircraft.m_sDisplayName);
 		int room = Math.Floor(base.GetSuppliesMax() - base.GetSupplies());
@@ -381,6 +428,7 @@ class R3D_AirResupplyFlight
 	R3D_EAirResupplyPhase m_ePhase;
 
 	protected IEntity m_Aircraft;
+	protected ref array<IEntity> m_aCrew = {};
 	protected R3D_AutopilotComponent m_AP;
 	protected R3D_AircraftMassComponent m_Mass;
 	protected R3D_AirResupplyAircraft m_Def;
@@ -392,8 +440,19 @@ class R3D_AirResupplyFlight
 	protected float m_fKgPerSupply = 1.25;
 	protected float m_fStartedAt;
 	protected float m_fPhaseAt;
-	protected float m_fUnloadCarry;
-	protected float m_fStorageFullSince = -1;
+	protected R3D_ToggleAircraftRampAction m_Ramp;
+	protected R3D_CargoOffloadComponent m_Offload;
+	protected int m_iUnloadStep;
+	protected float m_fStepAt;
+	protected float m_fRampTarget = -1;
+	protected int m_iToDeliver;
+	protected int m_iPallets;
+	protected int m_iPalletsDone;
+	protected float m_fOffloadAt;
+	protected float m_fInterval;
+	protected float m_fPalletSeconds;
+	protected ref array<int> m_aMoveOff = {};
+	protected float m_fLastMoveOff = -100;	// world time (s) a player was last put off	// players taken out of a seat, moved clear on the next check
 	protected int m_iTaxiRetries;
 	protected bool m_bXPAwarded;
 	protected bool m_bBaseLostSaid;
@@ -410,15 +469,13 @@ class R3D_AirResupplyFlight
 		m_Af = af;
 		R3D_AircraftLandingProfile profile = R3D_AircraftLandingProfile.Get(def.m_sPrefab);
 		int cap;
-		m_LandRwy = R3D_AirResupplySystem.PickLandingRunway(af, profile, cap);
+		m_LandRwy = R3D_AirResupplySystem.PickLandingRunway(af, profile, cap, supplies);
 		R3D_AirfieldSpot dump = af.FindSpotOfType(R3D_EAirfieldSpot.SUPPLY_DUMP);
 		if (!m_LandRwy || !dump)
 			return "The airfield has no landing runway or supply dump";
 		m_sDumpNode = dump.m_sNode;
-		// takeoff: a line-up spot on a runway; the landing runway's own line-up first
-		R3D_AirfieldSpot hold = af.FindSpotOfType(R3D_EAirfieldSpot.RUNWAY_HOLD, m_LandRwy.m_sName);
-		if (!hold)
-			hold = af.FindSpotOfType(R3D_EAirfieldSpot.RUNWAY_HOLD);
+		// takeoff: the line-up spot nearest the dump
+		R3D_AirfieldSpot hold = R3D_AirResupplySystem.PickLineup(af);
 		if (!hold)
 			return "The airfield has no runway line-up spot for the takeoff";
 		m_sLineupNode = hold.m_sNode;
@@ -450,6 +507,9 @@ class R3D_AirResupplyFlight
 			return "The supply aircraft has no autopilot";
 		if (m_Mass)
 			m_fKgPerSupply = m_Mass.GetKgPerSupply();
+		m_Offload = R3D_CargoOffloadComponent.Cast(m_Aircraft.FindComponent(R3D_CargoOffloadComponent));
+		m_Ramp = FindRamp(def.m_sRampSignal);
+		SeatCrew(def);
 		LockSeats(true);
 		SetCargo();
 		m_AP.HotStart(def.m_fStartSpeed * m_AP.WeightFactor());
@@ -477,6 +537,69 @@ class R3D_AirResupplyFlight
 	}
 
 	//! Players cannot get in (replicated; the get-in action checks it on every machine)
+	//! The aircraft's crew from its catalog entry (m_sCrewPrefab), pilot seats first; none if the entry names no crew
+	protected void SeatCrew(R3D_AirResupplyAircraft def)
+	{
+		if (def.m_sCrewPrefab.IsEmpty())
+			return;
+		Resource res = Resource.Load(def.m_sCrewPrefab);
+		BaseCompartmentManagerComponent cm = BaseCompartmentManagerComponent.Cast(m_Aircraft.FindComponent(BaseCompartmentManagerComponent));
+		if (!res || !res.IsValid() || !cm)
+			return;
+		array<BaseCompartmentSlot> all = {};
+		cm.GetCompartments(all);
+		array<BaseCompartmentSlot> seats = {};
+		int want = def.m_iCrew;
+		if (def.m_aCrewSeats && !def.m_aCrewSeats.IsEmpty())
+		{
+			// the named seats, in the order given
+			want = def.m_aCrewSeats.Count();
+			foreach (string name : def.m_aCrewSeats)
+			{
+				foreach (BaseCompartmentSlot s : all)
+				{
+					if (s.GetCompartmentUniqueName() == name)
+						seats.Insert(s);
+				}
+			}
+		}
+		else
+		{
+			foreach (BaseCompartmentSlot s : all)
+			{
+				if (s.GetType() == ECompartmentType.PILOT)
+					seats.Insert(s);
+			}
+			foreach (BaseCompartmentSlot s : all)
+			{
+				if (s.GetType() != ECompartmentType.PILOT && s.GetType() != ECompartmentType.CARGO)
+					seats.Insert(s);
+			}
+		}
+		EntitySpawnParams sp = new EntitySpawnParams();
+		sp.TransformMode = ETransformMode.WORLD;
+		sp.Transform[3] = m_Aircraft.GetOrigin();
+		foreach (BaseCompartmentSlot s : seats)
+		{
+			if (m_aCrew.Count() >= want)
+				break;
+			if (s.GetOccupant())
+				continue;
+			IEntity c = GetGame().SpawnEntityPrefab(res, m_Aircraft.GetWorld(), sp);
+			SCR_CompartmentAccessComponent acc;
+			if (c)
+				acc = SCR_CompartmentAccessComponent.Cast(c.FindComponent(SCR_CompartmentAccessComponent));
+			if (!acc || !acc.MoveInVehicle(s.GetOwner(), s.GetType(), false, s))
+			{
+				if (c)
+					SCR_EntityHelper.DeleteEntityAndChildren(c);
+				continue;
+			}
+			m_aCrew.Insert(c);
+			Print(string.Format("R3D_AirResupply: crew %1 seated in %2", m_aCrew.Count(), s.GetCompartmentUniqueName()), LogLevel.NORMAL);
+		}
+	}
+
 	protected void LockSeats(bool locked)
 	{
 		if (m_AP)
@@ -529,7 +652,16 @@ class R3D_AirResupplyFlight
 				sys.NotifyFaction(GetFaction(), "The supply flight's base was lost: the flight is turning back");
 			m_bBaseLostSaid = true;
 			if (m_ePhase == R3D_EAirResupplyPhase.UNLOAD)
-				Delivered(sys, false);
+			{
+				// stop offloading, close the ramp (players off first), then taxi out
+				if (m_iUnloadStep < 3)
+				{
+					if (m_Offload)
+						m_Offload.StopOffload();
+					SetUnloadStep(3, now);
+				}
+				return TickUnload(sys, now);
+			}
 			Depart(now);
 			return true;
 		}
@@ -565,8 +697,7 @@ class R3D_AirResupplyFlight
 				if (AtNode(m_sDumpNode, 40))
 				{
 					SetPhase(R3D_EAirResupplyPhase.UNLOAD, now);
-					m_fUnloadCarry = 0;
-					m_fStorageFullSince = -1;
+					SetUnloadStep(0, now);
 					return true;
 				}
 				// stopped short of the dump: try again from here, a few times
@@ -583,36 +714,7 @@ class R3D_AirResupplyFlight
 				return true;
 			}
 			case R3D_EAirResupplyPhase.UNLOAD:
-			{
-				if (now - m_fPhaseAt < 3)
-					return true;	// settle, ramp
-				m_fUnloadCarry += settings.m_fUnloadPerSecond;
-				int chunk = Math.Min(Math.Floor(m_fUnloadCarry), m_iSupplies);
-				int room = Math.Floor(m_Base.GetSuppliesMax() - m_Base.GetSupplies());
-				chunk = Math.Min(chunk, room);
-				if (chunk > 0)
-				{
-					m_Base.AddSupplies(chunk);
-					m_iSupplies -= chunk;
-					m_iDelivered += chunk;
-					m_fUnloadCarry -= chunk;
-					SetCargo();
-					m_fStorageFullSince = -1;
-				}
-				else if (room <= 0 && m_iSupplies > 0)
-				{
-					if (m_fStorageFullSince < 0)
-						m_fStorageFullSince = now;
-					m_fUnloadCarry = 0;
-				}
-				bool full = m_fStorageFullSince >= 0 && now - m_fStorageFullSince > 30;
-				if (m_iSupplies <= 0 || full)
-				{
-					Delivered(sys, full);
-					Depart(now);
-				}
-				return true;
-			}
+				return TickUnload(sys, now);
 			case R3D_EAirResupplyPhase.TAXI_OUT:
 			{
 				if (mode == R3D_EAutopilotMode.HOLD)
@@ -648,6 +750,216 @@ class R3D_AirResupplyFlight
 			}
 		}
 		return false;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// At the supply dump: 0 settle, 1 ramp opening, 2 pallets out (supplies into the base as each is set down),
+	// 3 players off and ramp closing, 4 ramp closed, then taxi out. The ramp is down for settings' offloadSeconds.
+	protected void SetUnloadStep(int step, float now)
+	{
+		m_iUnloadStep = step;
+		m_fStepAt = now;
+	}
+
+	protected bool TickUnload(R3D_AirResupplySystem sys, float now)
+	{
+		R3D_AirResupplySettings settings = sys.GetSettings();
+		float closeAt = m_fPhaseAt + settings.m_iOffloadSeconds;
+		switch (m_iUnloadStep)
+		{
+			case 0:
+			{
+				if (now - m_fStepAt < 2)
+					return true;	// stopped: settle
+				if (m_Ramp)
+					m_fRampTarget = m_Ramp.SetStateByName(m_Def.m_sRampOpenState);
+				Print(string.Format("R3D_AirResupply: at the dump, ramp opening (target %1)", m_fRampTarget), LogLevel.NORMAL);
+				SetUnloadStep(1, now);
+				return true;
+			}
+			case 1:
+			{
+				if (!RampDone(now))
+					return true;
+				int room = Math.Floor(m_Base.GetSuppliesMax() - m_Base.GetSupplies());
+				m_iToDeliver = Math.Max(Math.Min(m_iSupplies, room), 0);
+				int perPallet = 250;
+				int slots = 99;
+				m_fPalletSeconds = 0;
+				if (m_Offload)
+				{
+					perPallet = m_Offload.GetSuppliesPerPallet();
+					slots = Math.Max(m_Offload.SlotCount(), 1);
+					m_fPalletSeconds = m_Offload.GetPalletSeconds();
+				}
+				m_iPallets = 0;
+				if (m_iToDeliver > 0)
+					m_iPallets = Math.Clamp(Math.Ceil(m_iToDeliver / perPallet), 1, slots);
+				m_iPalletsDone = 0;
+				// the last pallet is set down a few seconds before the ramp closes
+				float budget = closeAt - now - 3 - m_fPalletSeconds;
+				m_fInterval = 0;
+				if (m_iPallets > 1)
+					m_fInterval = Math.Max(budget / (m_iPallets - 1), 0.5);
+				m_fOffloadAt = now;
+				if (m_Offload && m_iPallets > 0)
+					m_Offload.StartOffload(m_iPallets, m_fInterval);
+				Print(string.Format("R3D_AirResupply: ramp down (%1), offloading %2 supplies on %3 pallets, one every %4 s", RampValue(), m_iToDeliver, m_iPallets, m_fInterval), LogLevel.NORMAL);
+				SetUnloadStep(2, now);
+				return true;
+			}
+			case 2:
+			{
+				while (m_iPalletsDone < m_iPallets && now >= m_fOffloadAt + m_iPalletsDone * m_fInterval + m_fPalletSeconds)
+				{
+					int share = m_iToDeliver / m_iPallets;
+					if (m_iPalletsDone == m_iPallets - 1)
+						share = m_iToDeliver - share * (m_iPallets - 1);
+					int room = Math.Floor(m_Base.GetSuppliesMax() - m_Base.GetSupplies());
+					share = Math.Max(Math.Min(Math.Min(share, room), m_iSupplies), 0);
+					if (share > 0)
+					{
+						m_Base.AddSupplies(share);
+						m_iSupplies -= share;
+						m_iDelivered += share;
+						SetCargo();
+					}
+					m_iPalletsDone++;
+				}
+				if (now < closeAt || m_iPalletsDone < m_iPallets)
+					return true;
+				SetUnloadStep(3, now);
+				return true;
+			}
+			case 3:
+			{
+				PutPlayersOff();
+				if (m_Ramp)
+					m_fRampTarget = m_Ramp.SetStateByName(m_Def.m_sRampClosedState);
+				else
+					m_fRampTarget = -1;
+				Print(string.Format("R3D_AirResupply: ramp closing after %1 s at the dump", Math.Round(now - m_fPhaseAt)), LogLevel.NORMAL);
+				SetUnloadStep(4, now);
+				return true;
+			}
+			case 4:
+			{
+				PutPlayersOff();	// anyone who ran up the closing ramp, or just taken out of a seat
+				// leave only once nobody has had to be put off for a few seconds (the move reaching a client takes a moment)
+				float sinceMove = GetGame().GetWorld().GetWorldTime() / 1000.0 - m_fLastMoveOff;
+				bool waitPlayers = !m_aMoveOff.IsEmpty() || sinceMove < 3;
+				if (!RampDone(now) || (waitPlayers && now - m_fStepAt < 30))
+					return true;
+				Print(string.Format("R3D_AirResupply: ramp closed (%1), taxiing out", RampValue()), LogLevel.NORMAL);
+				if (!m_bBaseLostSaid)
+					Delivered(sys, m_iSupplies > 0);
+				else
+					AwardXP();
+				Depart(now);
+				return true;
+			}
+		}
+		return true;
+	}
+
+	protected R3D_ToggleAircraftRampAction FindRamp(string signal)
+	{
+		if (signal.IsEmpty())
+			return null;
+		ActionsManagerComponent am = ActionsManagerComponent.Cast(m_Aircraft.FindComponent(ActionsManagerComponent));
+		if (!am)
+			return null;
+		array<BaseUserAction> actions = {};
+		am.GetActionsList(actions);
+		foreach (BaseUserAction a : actions)
+		{
+			R3D_ToggleAircraftRampAction r = R3D_ToggleAircraftRampAction.Cast(a);
+			if (r && r.GetSignalName() == signal)
+				return r;
+		}
+		return null;
+	}
+
+	protected float RampValue()
+	{
+		if (!m_Ramp)
+			return -1;
+		return m_Ramp.GetValue();
+	}
+
+	//! The ramp has finished moving (or there is no ramp to wait for): the signal changes at once, the ramp itself
+	//! takes the aircraft's m_fRampSeconds (also capped at 20 s)
+	protected bool RampDone(float now)
+	{
+		if (!m_Ramp || m_fRampTarget < 0)
+			return true;
+		if (Math.AbsFloat(m_Ramp.GetValue() - m_fRampTarget) >= 1)
+			return now - m_fStepAt > 20;
+		return now - m_fStepAt >= m_Def.m_fRampSeconds;
+	}
+
+	//! Real players in or on the aircraft (standing in the bay or on the ramp, linked to it, or seated) are put on the
+	//! ground at a clear spot behind it before the ramp closes and it taxis
+	protected void PutPlayersOff()
+	{
+		array<int> players = {};
+		GetGame().GetPlayerManager().GetPlayers(players);
+		for (int k = m_aMoveOff.Count() - 1; k >= 0; k--)
+		{
+			if (!players.Contains(m_aMoveOff[k]) || !GetGame().GetPlayerManager().GetPlayerControlledEntity(m_aMoveOff[k]))
+				m_aMoveOff.Remove(k);
+		}
+		int n;
+		foreach (int id : players)
+		{
+			ChimeraCharacter ch = ChimeraCharacter.Cast(GetGame().GetPlayerManager().GetPlayerControlledEntity(id));
+			if (!ch || m_aCrew.Contains(ch))
+				continue;
+			bool onBoard = m_Offload && m_Offload.IsInside(ch.GetOrigin());
+			CharacterAnimationComponent anim = ch.GetAnimationComponent();
+			if (anim && anim.PhysicsIsLinked() && anim.GetLinkedEntity() == m_Aircraft)
+				onBoard = true;
+			SCR_CompartmentAccessComponent acc = SCR_CompartmentAccessComponent.Cast(ch.FindComponent(SCR_CompartmentAccessComponent));
+			bool seated = acc && acc.GetVehicle() == m_Aircraft;
+			bool pending = m_aMoveOff.Contains(id);
+			if (!onBoard && !seated && !pending)
+				continue;
+			if (seated)
+			{
+				acc.GetOutVehicle(EGetOutType.TELEPORT, -1, ECloseDoorAfterActions.INVALID, false);
+				// the owner gets out too (in MP its own client owns the character) and is moved clear there
+				SCR_PlayerController spc = SCR_PlayerController.Cast(GetGame().GetPlayerManager().GetPlayerController(id));
+				if (spc && m_Offload)
+					spc.R3D_MoveOwnCharacter(OnGroundAt(m_Offload.GetClearSpot()));
+				if (!pending)
+					m_aMoveOff.Insert(id);
+				continue;	// out of the seat now; moved clear on the next check
+			}
+			m_aMoveOff.RemoveItem(id);
+			vector spot;
+			if (m_Offload)
+				spot = m_Offload.GetClearSpot();
+			else
+				spot = m_Aircraft.CoordToParent("0 0 -30");
+			vector side = m_Aircraft.GetTransformAxis(0);
+			int lane = n - (n / 5) * 5;
+			spot = spot + side * (lane - 2) * 1.5;
+			spot[1] = GetGame().GetWorld().GetSurfaceY(spot[0], spot[2]);
+			bool ok = SCR_Global.TeleportPlayer(id, spot);
+			// and on the machine that owns the character's movement (in MP the player's own client)
+			SCR_PlayerController pc = SCR_PlayerController.Cast(GetGame().GetPlayerManager().GetPlayerController(id));
+			if (pc)
+				pc.R3D_MoveOwnCharacter(spot);
+			m_fLastMoveOff = GetGame().GetWorld().GetWorldTime() / 1000.0;
+			n++;
+			Print(string.Format("R3D_AirResupply: player %1 was on board the supply aircraft: put on the ground at %2 (%3)", id, spot, ok), LogLevel.NORMAL);
+		}
+	}
+
+	protected vector OnGroundAt(vector p)
+	{
+		p[1] = GetGame().GetWorld().GetSurfaceY(p[0], p[2]);
+		return p;
 	}
 
 	protected bool OnGround()
@@ -735,6 +1047,12 @@ class R3D_AirResupplyFlight
 	{
 		AwardXP();
 		m_ePhase = R3D_EAirResupplyPhase.DONE;
+		foreach (IEntity c : m_aCrew)
+		{
+			if (c)
+				SCR_EntityHelper.DeleteEntityAndChildren(c);
+		}
+		m_aCrew.Clear();
 		if (m_Aircraft)
 			SCR_EntityHelper.DeleteEntityAndChildren(m_Aircraft);
 		m_Aircraft = null;

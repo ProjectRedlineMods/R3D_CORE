@@ -49,6 +49,7 @@ class R3D_AirfieldBuilder
 	R3D_AirfieldData Build(string name, notnull array<R3D_AirfieldMarkerEntity> markers)
 	{
 		m_Af = new R3D_AirfieldData();
+		m_Af.m_fPatternHeight = 300;	// the attribute's default (a config gets it from the attribute)
 		m_Af.m_sName = name;
 		m_Af.m_aRunways = {};
 		m_Af.m_aTaxiNodes = {};

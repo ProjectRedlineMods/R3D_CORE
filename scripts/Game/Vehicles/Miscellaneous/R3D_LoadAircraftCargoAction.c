@@ -224,6 +224,11 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 	//------------------------------------------------------------------------------------------------
 	override bool CanBePerformedScript(IEntity user)
 	{
+		if (R3D_NoBoarding.Blocks(GetOwner()))
+		{
+			SetCannotPerformReason("AI supply flight");
+			return false;
+		}
 		UpdateRampBoneAngle();
 		
 		if (GetCurrentCargo())

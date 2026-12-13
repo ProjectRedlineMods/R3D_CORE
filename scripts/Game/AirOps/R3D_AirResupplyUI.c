@@ -219,6 +219,37 @@ modded class SCR_PlayerController
 			Rpc(RpcDo_R3DAirResupplyMessage, text);
 	}
 
+	//! Server: move this controller's player's character to a world position on the machine that owns its movement.
+	//! A server-side teleport alone is undone by the owner's next movement update in multiplayer.
+	void R3D_MoveOwnCharacter(vector pos)
+	{
+		if (GetPlayerId() == SCR_PlayerController.GetLocalPlayerId())
+			RpcDo_R3DMoveOwnCharacter(pos);
+		else
+			Rpc(RpcDo_R3DMoveOwnCharacter, pos);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
+	protected void RpcDo_R3DMoveOwnCharacter(vector pos)
+	{
+		IEntity me = SCR_PlayerController.GetLocalControlledEntity();
+		BaseGameEntity ent = BaseGameEntity.Cast(me);
+		if (!ent)
+			return;
+		SCR_CompartmentAccessComponent acc = SCR_CompartmentAccessComponent.Cast(me.FindComponent(SCR_CompartmentAccessComponent));
+		if (acc && acc.GetVehicle())
+		{
+			// seated: get out here (this machine owns the character), then move once out
+			acc.GetOutVehicle(EGetOutType.TELEPORT, -1, ECloseDoorAfterActions.INVALID, false);
+			GetGame().GetCallqueue().CallLater(RpcDo_R3DMoveOwnCharacter, 600, false, pos);
+			return;
+		}
+		vector mat[4];
+		me.GetWorldTransform(mat);
+		mat[3] = pos;
+		ent.Teleport(mat);
+	}
+
 	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
 	protected void RpcDo_R3DAirResupplyMessage(string text)
 	{
