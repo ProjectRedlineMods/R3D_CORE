@@ -106,6 +106,9 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 	[Attribute("0.5", UIWidgets.EditBox, "Fly-up: elevator per g of load factor error")]
 	protected float m_fFlyUpGain;
 
+	[Attribute("3", UIWidgets.EditBox, "Fly-up: angle of attack margin to the stall, degrees, under which the pull eases (none: a push)")]
+	protected float m_fFlyUpStallMargin;
+
 	[Attribute("", UIWidgets.EditBox, "SoundComponent event played (repeatedly) for the PULL UP warning and the fly-up; empty for none")]
 	protected string m_sWarningSound;
 
@@ -132,6 +135,10 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 	protected float m_fElevTrim;
 	protected float m_fLastRoll;
 	protected float m_fLastGroundTime = -1e9;
+	protected float m_fLastGearDownTime = -1e9;	// last update with the gear down (a go-around raises it low and climbing)
+	protected float m_fFlyUpPullShare = 1;	// the fly-up's stall limiter: drops at once, recovers over half a second
+	protected float m_fFlyUpPull;	// the fly-up's lagged stick, pull terms
+	protected const float FLYUP_STICK_LAG = 0.25;	// seconds
 	protected float m_fNextUpdate;
 	protected float m_fNextSound;
 	protected float m_fBoundRadius = 20;
@@ -140,6 +147,7 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 	protected SignalsManagerComponent m_Signals;
 	protected ADM_AirplaneControllerComponent m_Controller;
 	protected VehicleWheeledSimulation m_Wheels;
+	protected ADM_FixedWingSimulation m_Sim;
 	protected RplComponent m_Rpl;
 	protected SoundComponent m_Sound;
 	protected ref R3D_AircraftFlightData m_Data;
@@ -159,6 +167,7 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 		m_Signals = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));
 		m_Controller = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
 		m_Wheels = VehicleWheeledSimulation.Cast(owner.FindComponent(VehicleWheeledSimulation));
+		m_Sim = ADM_FixedWingSimulation.Cast(owner.FindComponent(ADM_FixedWingSimulation));
 		m_Rpl = RplComponent.Cast(owner.FindComponent(RplComponent));
 		m_Sound = SoundComponent.Cast(owner.FindComponent(SoundComponent));
 		vector mins, maxs;
@@ -305,6 +314,10 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 		bool destroyed = !ph || !ph.IsDynamic();
 		if (onGround)
 			m_fLastGroundTime = now;
+		// gear history on every update (IsGearDeployed is the selection: false from the moment it is raised)
+		bool gearDown = m_Controller && m_Controller.IsGearDeployed();
+		if (gearDown)
+			m_fLastGearDownTime = now;
 		if (!powered || onGround || speed < m_fMinSpeed || destroyed)
 		{
 			m_eState = R3D_ETAWSState.INHIBITED;
@@ -325,7 +338,6 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 
 		SenseAhead(owner, pos, track, Math.Clamp(speed * m_fLookAheadTime, m_fMinRange, m_fMaxRange));
 
-		bool gearDown = m_Controller && m_Controller.IsGearDeployed();
 		float clearance = m_fClearance;
 		if (gearDown)
 			clearance = 0;
@@ -355,7 +367,12 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 
 		// escape manoeuvre with the pilot's and with the fly-up's reaction time
 		m_fPilotClearance = EscapeClearance(pos[1], speed, gamma, roll, m_fPilotDelay);
-		m_fAutoClearance = EscapeClearance(pos[1], speed, gamma, roll, m_fAutoDelay);
+		// the fly-up's own reaction time plus its stick lag (FlyUp)
+		m_fAutoClearance = EscapeClearance(pos[1], speed, gamma, roll, m_fAutoDelay + FLYUP_STICK_LAG);
+		// a go-around is a takeoff without the runway: the gear comes up low over the ground while climbing away, and the
+		// escape model calls it marginal. Held off for the takeoff inhibit after the gear came up, while climbing, unless
+		// the escape would no longer clear the ground at all or the straight path hits it soon.
+		bool goAroundClimb = now - m_fLastGearDownTime < m_fTakeoffInhibit && gamma > 0 && m_fAutoClearance > 0 && !(timeToImpact >= 0 && timeToImpact < 10);
 
 		bool autoOff = !m_bAutoFlyUp || SignalValue("TAWSAutoOff") > 0.5;
 		float sink = -vel[1];
@@ -376,16 +393,22 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 		// automatic fly-up: engage when the escape no longer keeps the buffer, release once climbing clear for a second
 		if (!autoOff && m_bSimulating)
 		{
-			if (!m_bFlyingUp && m_fAutoClearance < m_fFlyUpBuffer && headingIn && !justAirborne)
+			if (!m_bFlyingUp && m_fAutoClearance < m_fFlyUpBuffer && headingIn && !justAirborne && !goAroundClimb)
 			{
 				m_bFlyingUp = true;
 				m_fFlyUpClearSince = -1;
 				m_fElevTrim = 0;
+				m_fFlyUpPullShare = 1;
+				if (m_Sim && m_fFlyUpStallMargin > 0)
+					m_fFlyUpPullShare = Math.Clamp(m_Sim.GetWingStallMargin() / m_fFlyUpStallMargin, -1, 1);
+				m_fFlyUpPull = 0;
+				m_fFlyUpElevator = 0;
 				Print(string.Format("R3D TAWS: automatic fly-up, escape clearance %1 m, radar altitude %2 m", m_fAutoClearance.ToString(-1, 0), m_fRadarAlt.ToString(-1, 0)), LogLevel.NORMAL);
 			}
 			else if (m_bFlyingUp)
 			{
-				bool clear = gamma * Math.RAD2DEG > m_fClimbAngle * 0.5 && EscapeClearance(pos[1], speed, gamma, roll, 0) > m_fClearance * 1.5 && (m_fTimeToConflict < 0 || m_fTimeToConflict > m_fCautionTime);
+				// clear: climbing, or (when the stall margin keeps it from climbing steeply) no longer heading into terrain
+				bool clear = (gamma * Math.RAD2DEG > m_fClimbAngle * 0.5 || (!headingIn && gamma > 0)) && EscapeClearance(pos[1], speed, gamma, roll, 0) > m_fClearance * 1.5 && (m_fTimeToConflict < 0 || m_fTimeToConflict > m_fCautionTime);
 				if (!clear)
 					m_fFlyUpClearSince = -1;
 				else if (m_fFlyUpClearSince < 0)
@@ -572,9 +595,40 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 		float wantG = 1;
 		if (Math.AbsFloat(roll) < 45)
 			wantG = m_fRecoveryG;
+		// never pull the wing past its stall: the pull eases as the angle of attack margin runs out (from m_fFlyUpStallMargin
+		// down to none) and turns into a push once it is gone. A fixed-g pull in a go-around, gear just up at 55 m, took a
+		// heavy aircraft to 30 deg nose up and stalled it.
+		// smoothed (half a second): the margin follows the angle of attack at once, and taken raw it switched the
+		// elevator between full pull and push, rocking the nose 5 deg either way every 1.5 s
+		float pullTarget = 1;
+		if (m_Sim && m_fFlyUpStallMargin > 0)
+			pullTarget = Math.Clamp(m_Sim.GetWingStallMargin() / m_fFlyUpStallMargin, -1, 1);
+		// eases off at once, comes back over half a second: unloading is never late, and the cap does not switch
+		if (pullTarget < m_fFlyUpPullShare)
+			m_fFlyUpPullShare = pullTarget;
+		else
+			m_fFlyUpPullShare += (pullTarget - m_fFlyUpPullShare) * Math.Clamp(dt / 0.5, 0, 1);
+		float pullShare = m_fFlyUpPullShare;
+		if (pullShare < 1 && wantG > 1)
+			wantG = 1 + (wantG - 1) * pullShare;
 		float err = wantG - gNow;
-		m_fElevTrim = Math.Clamp(m_fElevTrim + err * 0.3 * timeSlice, -0.5, 0.8);
-		m_fFlyUpElevator = Math.Clamp(m_fElevTrim + err * m_fFlyUpGain, -0.4, 1) * m_iPullSign;
+		// the trim does not wind further into the pull while the margin is short
+		if (pullShare >= 1 || err < 0)
+			m_fElevTrim = Math.Clamp(m_fElevTrim + err * 0.3 * timeSlice, -0.5, 0.8);
+		if (pullShare < 0.5)
+			m_fElevTrim = Math.Min(m_fElevTrim, 0);
+		// the pull itself is capped too: a stalled wing that has lost its lift would otherwise still get pulled for the g
+		// it cannot make
+		// and the stick moves like a pilot's hand (a quarter-second lag), not a switch
+		// (in pull terms; the stall cap goes on after the lag so a release is never delayed)
+		float pullWant = Math.Clamp(m_fElevTrim + err * m_fFlyUpGain, -0.4, 1);
+		m_fFlyUpPull += (pullWant - m_fFlyUpPull) * Math.Clamp(dt / FLYUP_STICK_LAG, 0, 1);
+		// past the stall (negative share) the cap becomes a push: up to the fly-up's full push at a margin of minus
+		// m_fFlyUpStallMargin
+		float pullCap = pullShare;
+		if (pullShare < 0)
+			pullCap = pullShare * 0.4;
+		m_fFlyUpElevator = Math.Clamp(m_fFlyUpPull, -0.4, pullCap) * m_iPullSign;
 	}
 
 	//------------------------------------------------------------------------------------------------

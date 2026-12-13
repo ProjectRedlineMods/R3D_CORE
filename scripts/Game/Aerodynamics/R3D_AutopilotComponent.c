@@ -72,6 +72,9 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("300", UIWidgets.EditBox, "Go-around: climb straight ahead to this height above the ground before turning back, m", category: "Landing")]
 	protected float m_fGoAroundHeight;
 
+	[Attribute("8", UIWidgets.EditBox, "Go-around: the nose comes straight up to at least this attitude, deg (the stall margin still caps it)", category: "Landing")]
+	protected float m_fGoAroundPitch;
+
 	[Attribute("0", UIWidgets.EditBox, "Weight the landing speeds are set for, kg; 0: the prefab's physics mass (empty). Heavier flies faster by sqrt(mass / this)", category: "Landing")]
 	protected float m_fReferenceMass;
 
@@ -557,6 +560,45 @@ class R3D_AutopilotComponent : ScriptComponent
 			m_bLandingAborted = true;
 	}
 
+	//------------------------------------------------------------------------------------------------
+	//! Go around now, from the final approach or the flare (a pilot's or a mission's call, or a test): the same
+	//! go-around the autopilot flies on its own, counted against m_iLandingAttempts. Call it on the authority or on the
+	//! simulating owner; the authority passes it on to an owning client. True if flown here, or (authority, client
+	//! owner) passed on: the owner still ignores it unless it is on final or in the flare of that same landing. False if
+	//! not landing, or here not on final or in the flare.
+	bool CommandGoAround(string reason)
+	{
+		if (m_eMode != R3D_EAutopilotMode.LAND)
+			return false;
+		if (m_Rpl && !m_Rpl.IsOwner())
+		{
+			if (!IsAuthority())
+				return false;
+			Rpc(RpcDo_GoAround, reason, m_iLandingSeq);
+			return true;
+		}
+		return GoAroundOnFinal(reason);
+	}
+
+	//! Owning client: the authority's CommandGoAround, only for the landing it was given for
+	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
+	protected void RpcDo_GoAround(string reason, int landingSeq)
+	{
+		// only once this machine flies that landing itself (its phase belongs to the landing it last started)
+		if (landingSeq == m_iLandingSeq && landingSeq == m_iLandingSeqSeen)
+			GoAroundOnFinal(reason);
+	}
+
+	protected bool GoAroundOnFinal(string reason)
+	{
+		if (m_eMode != R3D_EAutopilotMode.LAND)
+			return false;
+		if (m_eLandPhase != R3D_ELandPhase.FINAL && m_eLandPhase != R3D_ELandPhase.FLARE)
+			return false;
+		GoAround(reason);
+		return true;
+	}
+
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_AbortLanding()
 	{
@@ -855,11 +897,13 @@ class R3D_AutopilotComponent : ScriptComponent
 		float glideClimb;
 		bool landing = m_eMode == R3D_EAutopilotMode.LAND;
 		bool flare;
+		bool goAround;
 		if (landing)
 		{
 			if (UpdateLanding(owner, pos, vel, kmh, pitch, roll, timeSlice, wantKmh, glideClimb))
 				return;
 			flare = m_eLandPhase == R3D_ELandPhase.FLARE;
+			goAround = m_eLandPhase == R3D_ELandPhase.GOAROUND;
 			if (flare)
 				stallEase = 1;	// at the flare the wing works close to its stall on purpose: the pitch cap guards the tail
 		}
@@ -923,6 +967,9 @@ class R3D_AutopilotComponent : ScriptComponent
 			if (flare)
 				slew *= 2;
 		}
+		// a go-around from low on the approach: the sink stopped at once, not eased out over seconds onto the runway
+		if (goAround)
+			slew = Math.Max(slew, m_fClimbSlew * 3);
 		m_fClimbWant = Slew(m_fClimbWant, climbTarget, slew * timeSlice);
 		// in a bank the lift tilts: more pitch for the load factor 1 / cos(bank), so the turn holds its height
 		float bankRad = Math.Min(Math.AbsFloat(roll), 70) * Math.DEG2RAD;
@@ -951,6 +998,16 @@ class R3D_AutopilotComponent : ScriptComponent
 			float attitude = m_fFlareEntryPitch + (m_fTouchdownPitch - m_fFlareEntryPitch) * rise;
 			pitchTarget = Math.Clamp(Math.Max(pitchTarget, attitude), m_fMinPitch, maxPitch);
 			pitchSlew = Math.Max(pitchSlew, 5);
+		}
+		// go-around: the nose straight up to the go-around attitude with full power (from the approach's nose-down glide
+		// the climb terms alone took seconds to get there, sinking onto the runway meanwhile)
+		if (goAround)
+		{
+			// wheels still on or close to the runway (a touch-and-go): no more than the flare's tail-safe attitude
+			if (m_fWheelAGL < 3)
+				maxPitch = Math.Min(maxPitch, m_fMaxFlarePitch);
+			pitchTarget = Math.Clamp(Math.Max(pitchTarget, m_fGoAroundPitch), m_fMinPitch, maxPitch);
+			pitchSlew = Math.Max(pitchSlew, 4);
 		}
 		m_fPitchWant = Slew(m_fPitchWant, pitchTarget, pitchSlew * timeSlice);
 		if (stallEase < 1)
@@ -1076,8 +1133,8 @@ class R3D_AutopilotComponent : ScriptComponent
 			return true;
 		}
 
-		// on the wheels
-		if (m_fWheelAGL < 0.4 && m_eLandPhase != R3D_ELandPhase.ENTRY)
+		// on the wheels (not in a go-around: a touch on the way up is a touch-and-go, full power carries on)
+		if (m_fWheelAGL < 0.4 && m_eLandPhase != R3D_ELandPhase.ENTRY && m_eLandPhase != R3D_ELandPhase.GOAROUND)
 		{
 			if (m_fGroundSince < 0)
 				m_fGroundSince = now;
@@ -1100,7 +1157,12 @@ class R3D_AutopilotComponent : ScriptComponent
 		if (m_eLandPhase == R3D_ELandPhase.GOAROUND)
 		{
 			wantKmh = (m_fApproachSpeed + m_fApproachExtra) * WeightFactor();
-			m_Input.SetPilotFlaps(0.5);
+			// the landing flaps stay out until it climbs (raised at the pull-up they took the lift the climb needed, and
+			// a heavy aircraft sank through the stall margin); then half flaps for the climb-out
+			// and only with lift to spare: height alone does not say the wing can lose the flaps' lift
+			bool liftToSpare = !m_Sim || m_Sim.GetStallMargin() > 3;
+			if ((vel[1] > 2 || m_fWheelAGL > 60) && liftToSpare)
+				m_Input.SetPilotFlaps(Math.Min(0.5, m_fLandingFlaps));
 			// positive rate of climb and clear of the runway: gear up
 			if (vel[1] > 1.5 && m_fWheelAGL > 10)
 				RetractGear();
