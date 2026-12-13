@@ -8,6 +8,8 @@ class R3D_AircraftMassComponentClass : ScriptComponentClass
 //!  - fuel in its fuel tanks (kg per litre),
 //!  - vehicles attached to it (cargo slots), at their own physics mass,
 //!  - people in its seats (kg each, with kit),
+//!  - with m_bCountStores, the bombs and rockets loaded on its hardpoints (their own physics mass; they leave the
+//!    hierarchy when released, so the weight drops as they go),
 //!  - extra payload a mission or a test sets.
 //! Payload is everything but the fuel; it may not pass the maximum payload (loading checks CanCarry).
 //!
@@ -29,6 +31,9 @@ class R3D_AircraftMassComponent : ScriptComponent
 	[Attribute("19051", UIWidgets.EditBox, "Maximum payload, kg (C-130J: 42,000 lb); 0 for no limit", category: "Weight")]
 	protected float m_fMaxPayload;
 
+	[Attribute("0", UIWidgets.CheckBox, "Count the stores loaded on the hardpoints (ejectable bombs and rockets, at their physics mass) as payload", category: "Weight")]
+	protected bool m_bCountStores;
+
 	[Attribute("1", UIWidgets.EditBox, "How often the weight is worked out, seconds", category: "Weight")]
 	protected float m_fInterval;
 
@@ -45,6 +50,7 @@ class R3D_AircraftMassComponent : ScriptComponent
 	protected float m_fFuelKg;
 	protected float m_fCargoKg;
 	protected float m_fPeopleKg;
+	protected float m_fStoresKg;
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
@@ -91,6 +97,9 @@ class R3D_AircraftMassComponent : ScriptComponent
 			m_fFuelKg = m_Fuel.GetTotalFuel() * m_fKgPerLitre;
 		m_fCargoKg = AttachedVehicleMass(GetOwner());
 		m_fPeopleKg = PeopleOnBoard() * m_fKgPerPerson;
+		m_fStoresKg = 0;
+		if (m_bCountStores)
+			m_fStoresKg = StoresMass(GetOwner());
 
 		float mass = GetTotalMass();
 		if (Math.AbsFloat(ph.GetMass() - mass) > 5)
@@ -121,6 +130,27 @@ class R3D_AircraftMassComponent : ScriptComponent
 				total += child.GetPhysics().GetMass();
 			else
 				total += AttachedVehicleMass(child);
+			child = child.GetSibling();
+		}
+		return total;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Bombs and rockets still loaded anywhere below the aircraft (on racks and in pods); racks and pods themselves have
+	//! no physics mass of their own
+	protected float StoresMass(IEntity parent)
+	{
+		float total = 0;
+		IEntity child = parent.GetChildren();
+		while (child)
+		{
+			if (EjectableProjectile.Cast(child))
+			{
+				if (child.GetPhysics())
+					total += child.GetPhysics().GetMass();
+			}
+			else if (!Vehicle.Cast(child))
+				total += StoresMass(child);
 			child = child.GetSibling();
 		}
 		return total;
@@ -160,13 +190,19 @@ class R3D_AircraftMassComponent : ScriptComponent
 	//! Everything carried except the fuel, kg
 	float GetPayload()
 	{
-		return m_fSupplyKg + m_fCargoKg + m_fPeopleKg + m_fExtraPayload;
+		return m_fSupplyKg + m_fCargoKg + m_fPeopleKg + m_fStoresKg + m_fExtraPayload;
 	}
 
 	//! Vehicles and pallets in the cargo slots, kg (part of the payload)
 	float GetCargoMass()
 	{
 		return m_fCargoKg;
+	}
+
+	//! Bombs and rockets on the hardpoints, kg (part of the payload; 0 unless m_bCountStores)
+	float GetStoresMass()
+	{
+		return m_fStoresKg;
 	}
 
 	float GetFuelMass()
@@ -209,8 +245,8 @@ class R3D_AircraftMassComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	string DebugState()
 	{
-		return string.Format("mass %1 kg = empty %2 + fuel %3 + payload %4 (supplies %5, vehicles %6, people %7, extra %8) of max payload %9",
+		return string.Format("mass %1 kg = empty %2 + fuel %3 + payload %4 (supplies %5, vehicles %6, people %7, stores %8, extra %9)",
 			Math.Round(GetTotalMass()), Math.Round(m_fEmptyMass), Math.Round(m_fFuelKg), Math.Round(GetPayload()),
-			Math.Round(m_fSupplyKg), Math.Round(m_fCargoKg), Math.Round(m_fPeopleKg), Math.Round(m_fExtraPayload), Math.Round(m_fMaxPayload));
+			Math.Round(m_fSupplyKg), Math.Round(m_fCargoKg), Math.Round(m_fPeopleKg), Math.Round(m_fStoresKg), Math.Round(m_fExtraPayload)) + " of max payload " + Math.Round(m_fMaxPayload);
 	}
 }
