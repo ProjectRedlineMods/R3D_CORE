@@ -47,8 +47,8 @@ class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 	[Attribute("1", UIWidgets.EditBox, "The wheel must have been off the ground this long first (no effect for bumps), seconds")]
 	protected float m_fMinAirTime;
 
-	[Attribute("1", UIWidgets.EditBox, "Tyre sink rate at contact up to which the touchdown is silent (smoke only), m/s: a smooth landing makes no screech")]
-	protected float m_fSilentSink;
+	[Attribute("0.1", UIWidgets.EditBox, "Screech level of the gentlest touchdown (0..1): every touchdown that puffs smoke screeches, a smooth one softly and briefly")]
+	protected float m_fSoftScreech;
 
 	[Attribute("3", UIWidgets.EditBox, "Tyre sink rate at contact for the loudest screech and the most smoke, m/s")]
 	protected float m_fLoudSink;
@@ -135,8 +135,8 @@ class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 			float screech = 0;
 			if (m_fLoudSink > 0)
 				smoke = Math.Clamp(sink / m_fLoudSink, 0, 1) * speedShare;
-			if (m_fLoudSink > m_fSilentSink)
-				screech = Math.Clamp((sink - m_fSilentSink) / (m_fLoudSink - m_fSilentSink), 0, 1) * speedShare;
+			// the tyre spins up with a screech whenever it smokes: the softest for a smooth touchdown, louder and longer the harder it hit
+			screech = Math.Clamp(m_fSoftScreech + (1 - m_fSoftScreech) * smoke, 0, 1);
 			Touchdown(m_WheelSim.WheelGetContactPosition(w), smoke, screech);
 		}
 	}
@@ -248,7 +248,7 @@ class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 		return m_fLastSmoke;
 	}
 
-	//! Screech level (0..1, 0: smooth and silent) of the last touchdown shown here; -1 before any (tests)
+	//! Screech level (0..1, lowest for a smooth touchdown) of the last touchdown shown here; -1 before any (tests)
 	float GetLastScreech()
 	{
 		return m_fLastScreech;

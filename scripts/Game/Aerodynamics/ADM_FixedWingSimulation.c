@@ -225,6 +225,24 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 
 	//! Moment of all aerodynamic forces of the last step (wing sections, fuselage, gear; not thrust) about a world
 	//! point, N m in world axes. For tests and diagnostics; machine simulating the aircraft.
+	//! Diagnostics: the aero forces of the last simulated frame, in order (per wing section its lift then its drag, then the
+	//! fuselage's long and side drag, then each lowered gear's drag), world space, N
+	int GetDebugForceCount()
+	{
+		return Math.Min(m_vDebugForces.Count(), m_vDebugForcePos.Count());
+	}
+
+	vector GetDebugForce(int i)
+	{
+		return m_vDebugForces[i];
+	}
+
+	//! Diagnostics: where GetDebugForce(i) acts, world space
+	vector GetDebugForcePos(int i)
+	{
+		return m_vDebugForcePos[i];
+	}
+
 	vector GetAeroMomentAbout(vector point)
 	{
 		vector sum;
@@ -624,8 +642,11 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				vector gearMat[4];
 				gear.m_vPosition.GetWorldTransform(gearMat);
 				
-				float fDrag = dynamicPressure * gear.m_fDragArea * gear.m_fDragCoefficient * fState;
-				vector vDrag = fDrag * -owner.VectorToParent(vector.Forward);
+				// against the airflow at the gear itself (a sideslip or a steep descent turns the drag with it), at that
+				// flow's own dynamic pressure
+				vector gearFlow = owner.GetPhysics().GetVelocityAt(gearMat[3]) + wind;
+				float fDrag = 0.5 * density * gearFlow.LengthSq() * gear.m_fDragArea * gear.m_fDragCoefficient * fState;
+				vector vDrag = -gearFlow.Normalized() * fDrag;
 				
 				if (simulates && absoluteVelocity.LengthSq() > 1)
 				{

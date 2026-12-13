@@ -19,7 +19,7 @@ AudioClass {
    pi {
     1 0
    }
-   volume_dB -12
+   volume_dB -6
    outState 38923
    outStatePort 70663
   }
@@ -42,7 +42,7 @@ AudioClass {
    pi {
     1 0
    }
-   volume_dB -5
+   volume_dB 0
    outState 38923
    outStatePort 70663
   }
@@ -65,7 +65,7 @@ AudioClass {
    pi {
     1 0
    }
-   volume_dB 2
+   volume_dB 6
    outState 38923
    outStatePort 70663
   }
@@ -155,11 +155,11 @@ AudioClass {
   }
  }
  amplitudes {
-  AmplitudeClass : "{BA1F5E72DA797274}Sounds/_SharedData/Configs/Amplitude/_SharedData/Amplitude_-30LUFS_to_-25LUFS.conf" {
+  AmplitudeClass : "{6AF012E167B3F145}Sounds/_SharedData/Configs/Amplitude/_SharedData/Amplitude_-25LUFS_to_-20LUFS.conf" {
    id 237587
    version 5
    tl -1102 -1641
-   parent "{BA1F5E72DA797274}Sounds/_SharedData/Configs/Amplitude/_SharedData/Amplitude_-30LUFS_to_-25LUFS.conf"
+   parent "{6AF012E167B3F145}Sounds/_SharedData/Configs/Amplitude/_SharedData/Amplitude_-25LUFS_to_-20LUFS.conf"
   }
  }
  frequency {
