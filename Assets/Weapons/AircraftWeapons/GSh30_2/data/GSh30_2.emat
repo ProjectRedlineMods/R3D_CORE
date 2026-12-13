@@ -1,0 +1,4 @@
+MatPBRBasic {
+ BCRMap "{7EC3B01DA4378D02}Assets/Weapons/AircraftWeapons/GSh30_2/data/GSh30_2_BCR.edds"
+ NMOMap "{4604C6A7C8A6AA72}Assets/Weapons/AircraftWeapons/GSh30_2/data/GSh30_2_NMO.edds"
+}
