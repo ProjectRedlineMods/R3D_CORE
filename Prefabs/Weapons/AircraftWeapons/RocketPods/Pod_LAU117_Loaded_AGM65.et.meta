@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{C6DC515D08C7663E}Prefabs/Weapons/AircraftWeapons/RocketPods/Pod_LAU117_Loaded_AGM65.et"
+ Configurations {
+  EntityTemplateResourceClass PC {
+  }
+  EntityTemplateResourceClass XBOX_ONE : PC {
+  }
+  EntityTemplateResourceClass XBOX_SERIES : PC {
+  }
+  EntityTemplateResourceClass PS4 : PC {
+  }
+  EntityTemplateResourceClass PS5 : PC {
+  }
+  EntityTemplateResourceClass HEADLESS : PC {
+  }
+ }
+}

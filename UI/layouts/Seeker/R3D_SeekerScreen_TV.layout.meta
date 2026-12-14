@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{7E5EE4E25C0A65E1}UI/layouts/Seeker/R3D_SeekerScreen_TV.layout"
+ Configurations {
+  LayoutResourceClass PC {
+  }
+  LayoutResourceClass XBOX_ONE : PC {
+  }
+  LayoutResourceClass XBOX_SERIES : PC {
+  }
+  LayoutResourceClass PS4 : PC {
+  }
+  LayoutResourceClass PS5 : PC {
+  }
+  LayoutResourceClass HEADLESS : PC {
+  }
+ }
+}

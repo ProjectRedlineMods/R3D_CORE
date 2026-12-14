@@ -1,6 +1,7 @@
 enum R3D_ESeekerType
 {
 	LASER,		//!< semi-active laser: homes on the spot of the launching aircraft's R3D_LaserDesignatorComponent
+	TV,			//!< electro-optical, lock before launch: the aircraft's R3D_TVSeekerComponent hands its lock to the round, which then homes on its own (fire and forget)
 }
 
 //------------------------------------------------------------------------------------------------
@@ -52,6 +53,18 @@ class R3D_GuidedMissileComponent : ScriptGameComponent
 	[RplProp(onRplName: "OnSourceReplicated")]
 	protected RplId m_SourceId = RplId.Invalid();
 
+	//! A target of the round's own (fire and forget): an entity and the point on it (its space), or a world point
+	[RplProp(onRplName: "OnSourceReplicated")]
+	protected bool m_bOwnTarget;
+	[RplProp()]
+	protected RplId m_OwnTargetId = RplId.Invalid();
+	[RplProp(onRplName: "OnSourceReplicated")]
+	protected vector m_vOwnSpot;
+	protected IEntity m_OwnTarget;
+	protected vector m_vOwnLast, m_vOwnVel;
+	protected bool m_bOwnSeen;
+	protected bool m_bOwnHandoff;	// m_vOwnLast holds the target's world point from the handoff (fallback if it vanishes before the first frame)
+
 	protected R3D_GuidanceSourceComponent m_Source;
 	protected MissileMoveComponent m_Move;
 	protected float m_fMass = -1;
@@ -81,6 +94,62 @@ class R3D_GuidedMissileComponent : ScriptGameComponent
 		Replication.BumpMe();
 	}
 
+	//! Server: the round's own target from now on: a point on an entity (entity space), or with no entity a world point
+	void SetOwnTarget(IEntity target, vector spot)
+	{
+		m_bOwnTarget = true;
+		m_OwnTarget = target;
+		m_OwnTargetId = RplId.Invalid();
+		m_vOwnSpot = spot;
+		if (target)
+		{
+			RplComponent rpl = RplComponent.Cast(target.FindComponent(RplComponent));
+			if (rpl)
+				m_OwnTargetId = rpl.Id();
+			m_vOwnLast = target.CoordToParent(spot);
+			m_bOwnHandoff = true;
+		}
+		StartGuidance();
+		Replication.BumpMe();
+	}
+
+	bool HasOwnTarget()
+	{
+		return m_bOwnTarget;
+	}
+
+	//! The round's own target point now; a target that is gone leaves its last point
+	protected bool OwnPoint(float timeSlice, out vector point, out vector velocity)
+	{
+		if (m_OwnTargetId.IsValid())
+		{
+			if (!m_OwnTarget)
+			{
+				RplComponent rpl = RplComponent.Cast(Replication.FindItem(m_OwnTargetId));
+				if (rpl)
+					m_OwnTarget = rpl.GetEntity();
+			}
+			if (m_OwnTarget)
+			{
+				point = m_OwnTarget.CoordToParent(m_vOwnSpot);
+				if (m_bOwnSeen)
+					m_vOwnVel = vector.Lerp(m_vOwnVel, (point - m_vOwnLast) / timeSlice, Math.Min(timeSlice * 5, 1));
+				m_vOwnLast = point;
+				m_bOwnSeen = true;
+				velocity = m_vOwnVel;
+				return true;
+			}
+			if (!m_bOwnSeen && !m_bOwnHandoff)
+				return false;
+			point = m_vOwnLast;
+			velocity = vector.Zero;
+			return true;
+		}
+		point = m_vOwnSpot;
+		velocity = vector.Zero;
+		return true;
+	}
+
 	R3D_GuidanceSourceComponent GetSource()
 	{
 		return m_Source;
@@ -101,7 +170,7 @@ class R3D_GuidedMissileComponent : ScriptGameComponent
 	//! Frame updates start with the source (a round waiting in its launcher, or fired unguided, is never ticked)
 	protected void StartGuidance()
 	{
-		if (m_bTicking || !m_Move || !m_SourceId.IsValid())
+		if (m_bTicking || !m_Move || (!m_SourceId.IsValid() && !m_bOwnTarget))
 			return;
 		m_bTicking = true;
 		SetEventMask(GetOwner(), EntityEvent.FRAME);
@@ -111,6 +180,16 @@ class R3D_GuidedMissileComponent : ScriptGameComponent
 	protected void OnSourceReplicated()
 	{
 		StartGuidance();
+		if (m_bOwnTarget && !m_bOwnHandoff && m_OwnTargetId.IsValid())
+		{
+			// proxy: remember where the target was when the handoff arrived, in case it is gone before the first frame
+			RplComponent target = RplComponent.Cast(Replication.FindItem(m_OwnTargetId));
+			if (target && target.GetEntity())
+			{
+				m_vOwnLast = target.GetEntity().CoordToParent(m_vOwnSpot);
+				m_bOwnHandoff = true;
+			}
+		}
 		m_Source = null;
 		RplComponent rpl = RplComponent.Cast(Replication.FindItem(m_SourceId));
 		if (rpl)
@@ -170,14 +249,19 @@ class R3D_GuidedMissileComponent : ScriptGameComponent
 		m_fAge += timeSlice;
 		if (m_fAge < m_fDelay || speed < 1)
 			return;
-		if (!m_Source && m_SourceId.IsValid())
-			OnSourceReplicated();	// the source streamed in after the round
-		if (!m_Source)
-			return;
-
 		vector point, pointVel;
-		if (!m_Source.GetGuidancePoint(point, pointVel))
-			return;
+		if (m_bOwnTarget)
+		{
+			if (!OwnPoint(timeSlice, point, pointVel))
+				return;
+		}
+		else
+		{
+			if (!m_Source && m_SourceId.IsValid())
+				OnSourceReplicated();	// the source streamed in after the round
+			if (!m_Source || !m_Source.GetGuidancePoint(point, pointVel))
+				return;
+		}
 		vector r = point - owner.GetOrigin();
 		float range = r.Length();
 		if (range < 0.5)

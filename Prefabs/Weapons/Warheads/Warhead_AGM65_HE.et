@@ -1,0 +1,18 @@
+GenericEntity : "{A87ACDCAC9391013}Prefabs/Weapons/Warheads/Warhead_Bomb_FAB250M62.et" {
+ ID "F9B81811B891EA2F"
+ components {
+  BaseTriggerComponent "{55129E81CBAA1390}" {
+   PROJECTILE_EFFECTS {
+    ExplosionDamageContainer "{5E3E3536F71D4036}" {
+     ExplosionEffects {
+      ExplosionFragmentationEffect "{567CBC1D7AB652C7}" {
+       DamageFragmentCount 1500
+       CaseWeight 27000
+      }
+     }
+     ChargeWeight 30000
+    }
+   }
+  }
+ }
+}

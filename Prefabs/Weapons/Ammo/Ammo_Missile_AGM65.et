@@ -1,0 +1,49 @@
+EjectableProjectile : "{C9A1612DC5340613}Prefabs/Weapons/Ammo/Ammo_Rocket_S5.et" {
+ ID "AFA794E239C26B18"
+ components {
+  CollisionTriggerComponent "{549302EDFF95851E}" {
+   PROJECTILE_EFFECTS {
+    ExplosionEffect "{549302EDF30A9796}" {
+     EffectPrefab "{829326C27BDCC824}Prefabs/Weapons/Warheads/Warhead_AGM65_HE.et"
+    }
+   }
+  }
+  InventoryItemComponent "{526E87778842822F}" {
+   Attributes SCR_ItemAttributeCollection "{526E87778ACB229F}" {
+    ItemDisplayName UIInfo "{526E8777859BAACF}" {
+     Name "AGM-65B Maverick"
+     Description "TV-guided air-to-surface missile"
+    }
+    ItemPhysAttributes ItemPhysicalAttributes "{52CA8780DF5FBCFB}" {
+     Weight 210.0
+    }
+   }
+  }
+  MagazineComponent "{50F6614BB5D5B0A8}" {
+   ItemModel "{4952BA80B5DFF5C1}Assets/Weapons/HeavyWeapons/AGM65/AGM65.xob"
+  }
+  MeshObject "{851AA4A2AE0A56BF}" {
+   Object "{4952BA80B5DFF5C1}Assets/Weapons/HeavyWeapons/AGM65/AGM65.xob"
+  }
+  MissileMoveComponent "{0EF36690881261EF}" {
+   InitSpeed 30
+   Mass 210.0
+   ThrustTime 4.00
+   ThrustForce 14000
+  }
+  RigidBody "{529E88841E9EDFB4}" {
+   Mass 210.0
+  }
+  R3D_GuidedMissileComponent "{693FED77589E58A8}" {
+   m_eSeeker 1
+   m_fSeekerHalfAngle 30
+   m_fNavConstant 3.5
+   m_fMaxG 16
+   m_fDelay 0.4
+  }
+ }
+ ProjectileModel "{4952BA80B5DFF5C1}Assets/Weapons/HeavyWeapons/AGM65/AGM65.xob"
+ CartridgeModel "{4952BA80B5DFF5C1}Assets/Weapons/HeavyWeapons/AGM65/AGM65.xob"
+ EjectorInterface EjectorInterfaceAGM65 "{6DBC13A7234303E2}" {
+ }
+}

@@ -32,3 +32,11 @@ EjectorInterfaceKh25MLClass EjectorInterfaceKh25MLSource;
 class EjectorInterfaceKh25ML : BaseEjectorInterface
 {
 }
+
+// AGM-65B Maverick
+class EjectorInterfaceAGM65Class {};
+EjectorInterfaceAGM65Class EjectorInterfaceAGM65Source;
+
+class EjectorInterfaceAGM65 : BaseEjectorInterface
+{
+}
