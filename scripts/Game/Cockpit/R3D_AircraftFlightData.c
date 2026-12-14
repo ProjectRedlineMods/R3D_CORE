@@ -4,6 +4,9 @@
 //!   {TIME} hh:mm:ss  {IAS} {GS} kt  {ALT} {RALT} ft  {VS} ft/min  {HDG} 000-359  {PITCH} {ROLL} deg  {G} load factor
 //!   {RPMn} % of max RPM  {NPn} prop RPM  {BLADEn} blade angle deg  {LOADn} prop load %  {ENGn} RUN/OFF  (n = engine 1..)
 //!   {GEAR} DOWN/UP  {FLAPS} flap deflection deg  {PWR} {APU} ON/OFF  {SIG_Name} any vehicle signal
+//!   {KMH} km/h  {ALTM} {RALTM} m  {VSMS} m/s  {ACC} acceleration along the nose, m/s2
+//!   {AIMRNG} m  {AIMRNG_KM} km  {AIMRNG_HM} hundreds of metres: range to the gun pipper's impact point (R3D_HUDGunPipper;
+//!   no value while it has none)
 //!   {TAWS} terrain warning text (PULL UP, TERRAIN, SINK RATE, FLY UP or empty; R3D_TerrainAwarenessComponent)
 //!   {RALT} uses the terrain awareness system's down ray when the aircraft has one
 //! A field takes a decimal count after a colon, e.g. {VS:1}.
@@ -19,6 +22,8 @@ class R3D_AircraftFlightData
 	protected vector m_vLastVelocity;
 	protected bool m_bHasLastVelocity;
 	protected float m_fG = 1;
+	protected float m_fAcc;
+	protected float m_fAimRange = -1;
 
 	//------------------------------------------------------------------------------------------------
 	void R3D_AircraftFlightData(notnull IEntity owner)
@@ -50,6 +55,8 @@ class R3D_AircraftFlightData
 			vector up = m_Owner.VectorToParent(vector.Up);
 			float g = vector.Dot(acc + Vector(0, 9.81, 0), up) / 9.81;
 			m_fG += (g - m_fG) * Math.Clamp(timeSlice * 4, 0, 1);
+			float along = vector.Dot(acc, m_Owner.VectorToParent(vector.Forward));
+			m_fAcc += (along - m_fAcc) * Math.Clamp(timeSlice * 3, 0, 1);
 		}
 		m_vLastVelocity = vel;
 		m_bHasLastVelocity = true;
@@ -63,6 +70,12 @@ class R3D_AircraftFlightData
 		if (ph)
 			return ph.GetVelocity();
 		return vector.Zero;
+	}
+
+	//! Range to the gun pipper's impact point, metres (R3D_HUDGunPipper sets it each frame; -1: none)
+	void SetAimRange(float metres)
+	{
+		m_fAimRange = metres;
 	}
 
 	//! Load factor, g (1 in level flight)
@@ -279,6 +292,28 @@ class R3D_AircraftFlightData
 		}
 		if (f == "VS")
 			return vel[1] * 196.8504;
+		if (f == "KMH")
+			return vel.Length() * 3.6;
+		if (f == "ALTM")
+			return m_Owner.GetOrigin()[1];
+		if (f == "RALTM")
+		{
+			bool okRa;
+			return FieldValue("RALT", okRa) / 3.28084;
+		}
+		if (f == "VSMS")
+			return vel[1];
+		if (f == "ACC")
+			return m_fAcc;
+		if (f.StartsWith("AIMRNG"))
+		{
+			ok = m_fAimRange >= 0;
+			if (f == "AIMRNG_KM")
+				return m_fAimRange / 1000;
+			if (f == "AIMRNG_HM")
+				return m_fAimRange / 100;
+			return m_fAimRange;
+		}
 		if (f == "HDG")
 		{
 			float hdg = m_Owner.GetYawPitchRoll()[0];
