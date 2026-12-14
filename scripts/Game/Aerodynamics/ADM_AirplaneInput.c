@@ -139,8 +139,12 @@ class ADM_AirplaneInput : ScriptComponent
 	}
 
 	//! Flap lever -1..1 (the flaps travel toward input * max angle)
+	//! 0 means flaps up: a flap surface that does not auto-zero HOLDS its angle on an input of exactly 0 (the lever's
+	//! "no input"), so 0 here is passed on as a hair below it, which sends the flaps to their retracted angle
 	void SetPilotFlaps(float flap)
 	{
+		if (flap == 0)
+			flap = -0.001;
 		m_fFlapInput = Math.Clamp(flap, -1, 1);
 	}
 

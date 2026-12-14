@@ -115,6 +115,9 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("12", UIWidgets.EditBox, "Flare height: wheels above the runway, metres", category: "Landing")]
 	protected float m_fFlareHeight;
 
+	[Attribute("1", desc: "Part of the flare height below which the power goes to idle (1: from the start of the flare). Lower for an aircraft that loses speed quickly with the power off: it keeps its approach power until this close to the runway")]
+	protected float m_fFlareIdleFrac;
+
 	[Attribute("4", UIWidgets.EditBox, "Landing attitude the flare raises the nose to, so the main wheels touch first, degrees", category: "Landing")]
 	protected float m_fTouchdownPitch;
 
@@ -359,6 +362,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected float m_fLiftoffAlong = -1;
 	protected float m_fLiftoffKmh;
 	protected bool m_bTakeoffFlapsUp;
+	protected bool m_bTakeoffFlapsOut;	// takeoff flaps set and not yet taken up
 	// queued next commands (authority only)
 	protected ref R3D_AirfieldData m_NextTaxiAirfield;
 	protected string m_sNextTaxiNode;
@@ -1323,6 +1327,12 @@ class R3D_AutopilotComponent : ScriptComponent
 		// (stall protection still eases it), the climb not eased in, until the flaps come up
 		if (takeoff && m_fWheelAGL < m_fFlapsUpHeight)
 			goAround = true;
+		// a takeoff cut short by another command (a route, a hold) leaves its flaps out: up they come here
+		if (!takeoff && !landing && m_bTakeoffFlapsOut && (!m_Sim || m_Sim.GetWingStallMargin() > 3))
+		{
+			m_Input.SetPilotFlaps(0);
+			m_bTakeoffFlapsOut = false;
+		}
 
 		// where to: a direction to fly, and a bank to hold in a steady turn (the orbit)
 		float bankFF;
@@ -1500,7 +1510,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		if (spdErr > 25 || (landing && m_eLandPhase == R3D_ELandPhase.GOAROUND) || takeoff)
 			throttleTarget = 1;
 		throttleTarget = Math.Min(throttleTarget, 1);
-		if (flare)
+		if (flare && m_fFlareFrac <= m_fFlareIdleFrac)
 			throttleTarget = 0;	// power to idle in the flare
 		m_fThrottle = Slew(m_fThrottle, throttleTarget, m_fThrottleSlew * timeSlice);
 
@@ -2036,10 +2046,13 @@ class R3D_AutopilotComponent : ScriptComponent
 			// positive climb and clear of the runway: gear up; high enough with lift to spare: flaps up
 			if (vel[1] > 1.5 && m_fWheelAGL > m_fGearUpHeight)
 				RetractGear();
-			if (m_fWheelAGL > m_fFlapsUpHeight && (!m_Sim || m_Sim.GetStallMargin() > 3))
+			// (the wing's own margin: the tailplane's, with the elevator held over, is no measure of lift to spare
+			// and kept the flaps out for the whole flight)
+			if (m_fWheelAGL > m_fFlapsUpHeight && (!m_Sim || m_Sim.GetWingStallMargin() > 3))
 			{
 				m_Input.SetPilotFlaps(0);
 				m_bTakeoffFlapsUp = true;
+				m_bTakeoffFlapsOut = false;
 			}
 			// done at the clear height, clean: gear and flaps up (it holds the height meanwhile, gaining speed)
 			bool clean = m_bTakeoffFlapsUp && m_Controller && !m_Controller.IsGearDeployed();
@@ -2172,6 +2185,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			{
 				brake = 1;
 				m_Input.SetPilotFlaps(m_fTakeoffFlaps);
+				m_bTakeoffFlapsOut = true;
 				break;
 			}
 			case R3D_ETakeoffPhase.ROLL:
