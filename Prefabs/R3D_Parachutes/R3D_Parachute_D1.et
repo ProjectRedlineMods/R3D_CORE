@@ -1,0 +1,96 @@
+GenericEntity {
+ ID "9DDD0976C4329D11"
+ components {
+  MeshObject "{9B4587178C50F76F}" {
+   Object "{51CCD3746A034DFA}Assets/R3D_Parachutes/R3D_Parachute_D1/R3D_Parachute_D1.xob"
+  }
+  RigidBody "{BAFAC90F7C934B60}" {
+   Mass 15
+   CenterOfMass 0 4 0
+   ModelGeometry 1
+  }
+  Hierarchy "{0EA75297685BF903}" {
+  }
+  RplComponent "{97B0707A54331325}" {
+   "Rpl State Override" Runtime
+  }
+  NwkPlaneMovementComponent "{3D25D94FF47A4140}" {
+   m_bInterpolate 1
+   m_fStreamRange 0
+  }
+  ZEL_ParachuteComponent "{3FA480A5D312A63C}" {
+   m_fDragCoefficient 1
+   m_fArea 75
+   m_vCanopyCentre 0 11 0
+   m_fOpenTime 3.4
+   m_fCollapseTime 3
+   m_fRemoveDelay 2
+   m_fCollapseGround 0.9
+  }
+  ControllersManagerComponent "{DB60445208FD1922}" {
+  }
+  SCR_BaseCompartmentManagerComponent "{F71B2E91DD00C76C}" {
+   DoorInfoList {
+    CompartmentDoorInfo "{8F5D3A360EA22D06}" {
+     EntryPositionInfo PointInfo "{2681A7F086B17916}" {
+      PivotID "Scene_Root"
+     }
+     FakeDoor 1
+    }
+   }
+   CompartmentSlots {
+    CargoCompartmentSlot jumper {
+     CompartmentUniqueName "ZEL_Parachute_Jumper"
+     GetOutAction SCR_GetOutAction "{C7A69D0ED11DB374}" {
+      ParentContextList {
+       "Default"
+      }
+      Duration 0.1
+     }
+     JumpOutAction SCR_JumpOutAction "{306440937DC596CB}" {
+      ParentContextList {
+       "Default"
+      }
+      Duration 0.1
+     }
+     PassengerPositionInfo EntitySlotInfo JumperPos {
+     }
+     ForcedFreeLook 1
+     DoorInfoList {
+      0
+     }
+     OverrideExitPositionInfo PointInfo "{9A5B68AB6E8B70D5}" {
+     }
+     CanOccupantEquipGadget 0
+    }
+   }
+  }
+  SCR_VehicleCameraDataComponent "{45B8E63AAAE18997}" {
+   m_fHeight 0.5
+   m_fBobScale 0
+   m_3rdPersonRollFactor 1
+   m_fAngleFirstPerson 12
+  }
+  ActionsManagerComponent "{2ACCEE170C146322}" {
+   ActionContexts {
+    UserActionContext "{F79751C2838B3030}" {
+     ContextName "Default"
+     Position PointInfo "{A46660EB6ABD5904}" {
+     }
+    }
+   }
+   AllowCrossHierarchy 1
+  }
+  BaseItemAnimationComponent "{6A21E61ED3C3B1F3}" {
+   AnimGraph "{967CA6802A19C2BD}Assets/R3D_Parachutes/workspace/R3D_Canopy.agr"
+   AnimInstance "{FC903CE3E2F030B0}Assets/R3D_Parachutes/workspace/R3D_Parachute_D1.asi"
+   AlwaysActive 1
+   StartNode "MasterControl"
+   AnimInjection AnimationAttachmentInfo "{3774D0297598938F}" {
+    AnimGraph "{DBB63D26528D78D0}Assets/ZEL_Parachutes/Parachute/workspace/Parachute.agr"
+    AnimInstance "{1CB71EA6959DA2F4}Assets/ZEL_Parachutes/Parachute/workspace/Parachute_Player.asi"
+    BindingName "Vehicle"
+   }
+  }
+ }
+}

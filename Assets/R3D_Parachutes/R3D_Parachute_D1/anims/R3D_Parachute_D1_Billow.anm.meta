@@ -1,0 +1,19 @@
+MetaFileClass {
+ Name "{532640CDFE63A16F}Assets/R3D_Parachutes/R3D_Parachute_D1/anims/R3D_Parachute_D1_Billow.anm"
+ Configurations {
+  TXAResourceClass PC {
+   SourcePath "R3D_Parachute_D1.blend"
+   SourceProfile "R3D_Parachute_D1"
+  }
+  TXAResourceClass XBOX_ONE : PC {
+  }
+  TXAResourceClass XBOX_SERIES : PC {
+  }
+  TXAResourceClass PS4 : PC {
+  }
+  TXAResourceClass PS5 : PC {
+  }
+  TXAResourceClass HEADLESS : PC {
+  }
+ }
+}

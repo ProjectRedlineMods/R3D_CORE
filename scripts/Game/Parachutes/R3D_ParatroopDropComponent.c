@@ -74,7 +74,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	[Attribute("", UIWidgets.Object, "Exits, in the order they are used")]
 	protected ref array<ref R3D_ParachuteExit> m_aExits;
 
-	[Attribute("{9B197C3BB5E6B3D9}Prefabs/ZEL_Parachutes/ZEL_Parachute_Personnel.et", UIWidgets.ResourceNamePicker, "Personnel canopy", "et")]
+	[Attribute("{9B197C3BB5E6B3D9}Prefabs/ZEL_Parachutes/ZEL_Parachute_Personnel.et", UIWidgets.ResourceNamePicker, "Personnel canopy for jumpers whose faction has no entry in R3D_ParachuteCatalog", "et")]
 	protected ResourceName m_PersonnelCanopy;
 
 	[Attribute("1.5", desc: "Static line: seconds from leaving the aircraft to the canopy opening")]
@@ -104,7 +104,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	[Attribute("", UIWidgets.ResourceNamePicker, "Green jump lamp (a LightEntity prefab)", "et")]
 	protected ResourceName m_GreenLamp;
 
-	[Attribute("{F04BB478C4D3DE45}Prefabs/ZEL_Parachutes/ZEL_Parachute_Cargo.et", UIWidgets.ResourceNamePicker, "Cargo canopy", "et")]
+	[Attribute("{F04BB478C4D3DE45}Prefabs/ZEL_Parachutes/ZEL_Parachute_Cargo.et", UIWidgets.ResourceNamePicker, "Cargo canopy when the faction (the cargo's, else the aircraft's) has no entry in R3D_ParachuteCatalog", "et")]
 	protected ResourceName m_CargoCanopy;
 
 	[Attribute("1.5", desc: "Seconds after leaving the ramp before the cargo canopy opens (clear of the tail)")]
@@ -326,7 +326,9 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		Physics ph = owner.GetPhysics();
 		if (ph)
 			velocity = ph.GetVelocityAt(at);
-		IEntity canopy = ZEL_ParachuteComponent.DeployAt(character, m_PersonnelCanopy, m_fStaticLineDelay, spawn, velocity);
+		// the canopy is the jumper's faction's (R3D_ParachuteCatalog), whatever aircraft they jump from
+		ResourceName canopyPrefab = R3D_ParachuteCatalog.Personnel(R3D_ParachuteCatalog.FactionOf(character), m_PersonnelCanopy);
+		IEntity canopy = ZEL_ParachuteComponent.DeployAt(character, canopyPrefab, m_fStaticLineDelay, spawn, velocity);
 		if (canopy)
 		{
 			PruneJumped();
@@ -584,7 +586,11 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			mass = cp.GetMass();
 			EnableTunnelGuard(cargo, cp);
 		}
-		IEntity canopy = ZEL_ParachuteComponent.DeployAt(cargo, m_CargoCanopy, m_fCargoChuteDelay, mat, velocity);
+		// the cargo's own faction if it has one, else the aircraft's
+		string cargoFaction = R3D_ParachuteCatalog.FactionOf(cargo);
+		if (cargoFaction.IsEmpty())
+			cargoFaction = R3D_ParachuteCatalog.FactionOf(owner);
+		IEntity canopy = ZEL_ParachuteComponent.DeployAt(cargo, R3D_ParachuteCatalog.Cargo(cargoFaction, m_CargoCanopy), m_fCargoChuteDelay, mat, velocity);
 		if (canopy)
 		{
 			ZEL_ParachuteComponent chute = ZEL_ParachuteComponent.Cast(canopy.FindComponent(ZEL_ParachuteComponent));
