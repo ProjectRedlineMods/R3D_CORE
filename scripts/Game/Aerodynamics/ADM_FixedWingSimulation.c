@@ -35,6 +35,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 
 	[Attribute(defvalue: "3", params: "0 15 0.5", uiwidget: UIWidgets.Slider, category: "Fixed Wing Simulation", desc: "Stall warning (vehicle signal StallWarning) when a wing section comes within this many degrees of its stall angle of attack")]
 	protected float m_fStallWarnMargin;
+
+	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Measure each wing section's angle of attack against its own surface (the flow across the section's normal), not against the aircraft's up axis. An upright section (a fin) then answers to sideslip, as a fin does; off, it takes the aircraft's pitch for its angle of attack, so a single fin pushes sideways whenever the nose is raised (two mirrored fins cancel). Level sections are unchanged apart from dihedral, which now adds its roll response to sideslip. Off: as before (aircraft tuned around it). Fins need a symmetric lift curve with this on")]
+	protected bool m_bSectionAoA;
 	
 	//------------------------------------------------------------------------------------------------
 	protected ADM_FixedWingSimulationSystem m_UpdateSystem = null;
@@ -506,6 +509,18 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				
 				// the section's own angle of attack: the body's plus its incidence (twist)
 				float angleOfAttack = Math.Atan2(-sectionFlowVelocityLocal[1], sectionFlowVelocityLocal[2])*Math.RAD2DEG + curSection.GetIncidence();
+				if (m_bSectionAoA)
+				{
+					// the section's own normal: across the aircraft's forward axis and the section's span (twist is the
+					// incidence added above, sweep has no part in it). Up for a level section, sideways for a fin; the
+					// lift direction (flow x span) is along it for a positive angle
+					vector sectionNormal = vector.Forward * curSection.m_vSpan;
+					if (sectionNormal.LengthSq() > 0.0001)
+					{
+						sectionNormal.Normalize();
+						angleOfAttack = Math.Atan2(-vector.Dot(sectionFlowVelocityLocal, sectionNormal), sectionFlowVelocityLocal[2])*Math.RAD2DEG + curSection.GetIncidence();
+					}
+				}
 
 				float CL = 0;
 				float CD = 0;
