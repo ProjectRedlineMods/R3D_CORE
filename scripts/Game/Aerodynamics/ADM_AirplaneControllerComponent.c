@@ -259,6 +259,48 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	
 	//------------------------------------------------------------------------------------------------
 	//! Authority: power, APU and every engine running at this throttle, gear up: an aircraft that starts in the air
+	//! Authority: switches the power and every engine on the way a pilot does, so they spool up to idle over their
+	//! m_fSpinUpTime with the start-up sound (HotStart puts them at running speed at once, for aircraft spawned flying)
+	void StartEngines()
+	{
+		if (m_RplComponent && m_RplComponent.IsProxy())
+			return;
+		SignalsManagerComponent sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		if (!m_bIsPowerOn)
+		{
+			m_bIsPowerOn = true;
+			if (sigs)
+				sigs.SetSignalValue(sigs.AddOrFindMPSignal("AircraftIsPowerOn", 0, 30, 0, SignalCompressionFunc.Bool), true);
+		}
+		m_bIsEngineOn = false;
+		foreach (ADM_EngineComponent engine : m_Engines)
+		{
+			if (!engine.GetEngineStatus())
+				engine.Rpc_Owner_SetEngineStatus(true);	// the server's own handler: refuses a failed or dry engine
+			m_bIsEngineOn |= engine.GetEngineStatus();
+		}
+		if (m_bIsEngineOn && !IsEngineOn())
+			ForceStartEngine();
+		if (sigs)
+			sigs.SetSignalValue(sigs.AddOrFindMPSignal("AircraftIsEngineOn", 0, 30, 0, SignalCompressionFunc.Bool), m_bIsEngineOn);
+		Replication.BumpMe();
+	}
+
+	//! True when every engine that is switched on has spooled up to idle (and at least one is on)
+	bool AreEnginesAtIdle()
+	{
+		bool any;
+		foreach (ADM_EngineComponent engine : m_Engines)
+		{
+			if (!engine.GetEngineStatus())
+				continue;
+			if (!engine.IsAtIdle())
+				return false;
+			any = true;
+		}
+		return any;
+	}
+
 	void HotStart(float throttle, bool gearUp = true)
 	{
 		if (m_RplComponent && m_RplComponent.IsProxy())

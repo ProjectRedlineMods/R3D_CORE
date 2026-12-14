@@ -35,6 +35,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 
 	[Attribute(defvalue: "3", params: "0 15 0.5", uiwidget: UIWidgets.Slider, category: "Fixed Wing Simulation", desc: "Stall warning (vehicle signal StallWarning) when a wing section comes within this many degrees of its stall angle of attack")]
 	protected float m_fStallWarnMargin;
+
+	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Place the aerodynamic forces on the physics body instead of the entity. At speed the body is a step ahead of the entity (measured 1.5 m at 100 m/s), so forces placed from the entity act that far aft of the centre of mass: a nose-down moment growing with speed that holds the nose on the runway. Off: as before (aircraft tuned around it)")]
+	protected bool m_bForcesAtBody;
 	
 	//------------------------------------------------------------------------------------------------
 	protected ADM_FixedWingSimulationSystem m_UpdateSystem = null;
@@ -465,6 +468,14 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		
 		vector com = owner.CoordToParent(owner.GetPhysics().GetCenterOfMass());
 		vector coa = owner.CoordToParent(m_vAerodynamicCenter + m_vAerodynamicCenterOffset);
+		// where the forces are applied: the same model points carried by the physics body's own transform
+		vector bodyMat[4];
+		vector coaApply = coa;
+		if (m_bForcesAtBody)
+		{
+			owner.GetPhysics().GetDirectWorldTransform(bodyMat);
+			coaApply = (m_vAerodynamicCenter + m_vAerodynamicCenterOffset).Multiply4(bodyMat);
+		}
 		
 		vector wind = GetWindVector();
 		vector absoluteVelocity = owner.GetPhysics().GetVelocity();
@@ -574,8 +585,11 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				
 				if (simulates && absoluteVelocity.LengthSq() > 1)
 				{
-					owner.GetPhysics().ApplyImpulseAt(aerocenter, vLift * timeSlice);
-					owner.GetPhysics().ApplyImpulseAt(aerocenter, vDrag * timeSlice);
+					vector applyAt = aerocenter;
+					if (m_bForcesAtBody)
+						applyAt = curSection.m_vAerodynamicCenter.Multiply4(bodyMat);
+					owner.GetPhysics().ApplyImpulseAt(applyAt, vLift * timeSlice);
+					owner.GetPhysics().ApplyImpulseAt(applyAt, vDrag * timeSlice);
 				}
 				
 				//#ifdef WORKBENCH
@@ -616,8 +630,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		
 		if (simulates && absoluteVelocity.LengthSq() > 1)
 		{
-			owner.GetPhysics().ApplyImpulseAt(coa, vLongitudinalDrag * timeSlice);
-			owner.GetPhysics().ApplyImpulseAt(coa, vSideslipDrag * timeSlice);
+			owner.GetPhysics().ApplyImpulseAt(coaApply, vLongitudinalDrag * timeSlice);
+			owner.GetPhysics().ApplyImpulseAt(coaApply, vSideslipDrag * timeSlice);
 		}
 		
 		//#ifdef WORKBENCH
