@@ -263,6 +263,9 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		{
 			m_bIsEngineOn = false;
 			Replication.BumpMe();
+			ADM_AirplaneControllerComponent ctrl = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
+			if (ctrl)
+				ctrl.OnEngineStoppedByItself();
 		}
 		
 		#ifdef WORKBENCH

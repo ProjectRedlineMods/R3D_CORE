@@ -60,6 +60,7 @@ class ADM_AirplaneInput : ScriptComponent
 	protected ref array<float> m_aSharedSurfaceAngle = {};	// control surface angles (flaps hold theirs)
 	protected bool m_bSharedFromElsewhere;	// the shared values came from another machine
 	protected bool m_bWasControlActive;
+	protected bool m_bWasSimOwner;
 	protected float m_fNextSharePublish;
 	static const float SHARE_INTERVAL = 0.2;	// s between publishes
 
@@ -533,7 +534,8 @@ class ADM_AirplaneInput : ScriptComponent
 		if (m_AirplaneController.m_fMaxSteerAngle > 0)
 			m_WheeledSim.SetSteering(m_fSteeringAngle / m_AirplaneController.m_fMaxSteerAngle);
 
-		if (!m_AirplaneController.IsAirplaneEngineOn())
+		// (the vanilla engine is left running when the aircraft's engines stop by themselves: the brakes keep following too)
+		if (!m_AirplaneController.IsAirplaneEngineOn() && !m_AirplaneController.IsEngineOn())
 			return;
 
 		float brake = m_fWheelBrakeInput;
@@ -607,9 +609,13 @@ class ADM_AirplaneInput : ScriptComponent
 			m_fThrustInput = 0;
 
 		bool active = IsControlActive();
-		if (active && !m_bWasControlActive)
+		// the simulation of the aircraft came (back) to this machine, e.g. to the server when a client pilot got out: carry
+		// on from the levers and trim that pilot left, before this machine publishes its own old ones over them
+		bool simOwner = !m_RplComponent || m_RplComponent.IsOwner();
+		if ((active && !m_bWasControlActive) || (simOwner && !m_bWasSimOwner))
 			AdoptSharedLevers();
 		m_bWasControlActive = active;
+		m_bWasSimOwner = simOwner;
 		PublishSharedLevers();
 
 		InputManager inputManager = GetGame().GetInputManager();

@@ -8,7 +8,16 @@ enum R3D_RadarSignalType {
 class R3D_RadarTrackingInfo {
 	IEntity target = null;
 	float seenTime = g_Game.GetWorld().GetWorldTime();
-	vector seenLocation = target.GetOrigin();
+	vector seenLocation;
+
+	// The location used to be a member initializer reading target.GetOrigin() while target was still null, so
+	// every construction failed. It is now taken from the entity the track is created for, if one is given.
+	void R3D_RadarTrackingInfo(IEntity trackTarget = null)
+	{
+		target = trackTarget;
+		if (target)
+			seenLocation = target.GetOrigin();
+	}
 }
 
 class R3D_RadarReceiverComponentClass : ScriptComponentClass

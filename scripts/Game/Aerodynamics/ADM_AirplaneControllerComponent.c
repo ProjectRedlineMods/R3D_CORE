@@ -286,6 +286,35 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		Replication.BumpMe();
 	}
 
+	//! Authority: an engine stopped by itself (out of fuel, failed). The aircraft's own "engines on" flag and signal follow
+	//! the engines, so the start action works again after refuelling. The vanilla wheeled engine is left running: with it
+	//! off the wheels are held on full brake, which is not wanted on an aircraft still rolling or flying.
+	void OnEngineStoppedByItself()
+	{
+		if (m_RplComponent && m_RplComponent.IsProxy())
+			return;
+		bool any = IsAnyEngineOn();
+		if (any == m_bIsEngineOn)
+			return;
+		m_bIsEngineOn = any;
+		SignalsManagerComponent sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		if (sigs)
+			sigs.SetSignalValue(sigs.AddOrFindMPSignal("AircraftIsEngineOn", 0, 30, 0, SignalCompressionFunc.Bool), m_bIsEngineOn);
+		Replication.BumpMe();
+	}
+
+	//! True when at least one engine is switched on (running or spooling up). The controller's own engine flag can
+	//! still say "on" after every engine has stopped by itself (out of fuel, failed).
+	bool IsAnyEngineOn()
+	{
+		foreach (ADM_EngineComponent engine : m_Engines)
+		{
+			if (engine.GetEngineStatus())
+				return true;
+		}
+		return false;
+	}
+
 	//! True when every engine that is switched on has spooled up to idle (and at least one is on)
 	bool AreEnginesAtIdle()
 	{

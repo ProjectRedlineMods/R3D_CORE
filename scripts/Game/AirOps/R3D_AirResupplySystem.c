@@ -187,6 +187,53 @@ class R3D_AirResupplySystem : GameSystem
 		return best;
 	}
 
+	//! The line-up spot a flight takes off from: the one nearest the supply dump (shortest taxi), on a runway that allows
+	//! takeoffs
+	static R3D_AirfieldSpot PickLineup(R3D_AirfieldData af)
+	{
+		R3D_AirfieldSpot spot = af.FindSpotOfType(R3D_EAirfieldSpot.SUPPLY_DUMP);
+		vector dump;
+		if (spot && af.FindNode(spot.m_sNode) >= 0)
+			dump = af.GetNodePosition(spot.m_sNode);
+		R3D_AirfieldSpot best;
+		float bestDist;
+		foreach (R3D_AirfieldSpot s : af.m_aSpots)
+		{
+			if (s.m_eType != R3D_EAirfieldSpot.RUNWAY_HOLD || af.FindNode(s.m_sNode) < 0)
+				continue;
+			R3D_AirfieldRunway r = af.FindRunway(s.m_sRunway);
+			if (!r || !r.m_bTakeoff)
+				continue;
+			float d = vector.DistanceXZ(af.GetNodePosition(s.m_sNode), dump);
+			if (!best || d < bestDist)
+			{
+				best = s;
+				bestDist = d;
+			}
+		}
+		return best;
+	}
+
+	//! The aircraft that flies for a faction to this airfield: the highest priority one that can land there with
+	//! supplies on board (a higher priority one the runway is too short for does not block the others); null if none
+	protected static R3D_AirResupplyAircraft PickAircraft(string factionKey, R3D_AirfieldData af)
+	{
+		R3D_AirResupplyAircraft best;
+		foreach (R3D_AirResupplyAircraft a : R3D_AirResupplyCatalog.GetAll())
+		{
+			if (!a.UsableBy(factionKey) || (best && a.m_iPriority <= best.m_iPriority))
+				continue;
+			R3D_AircraftLandingProfile profile = R3D_AircraftLandingProfile.Get(a.m_sPrefab);
+			if (!profile)
+				continue;
+			int cap;
+			R3D_AirfieldRunway rwy = PickLandingRunway(af, profile, cap);
+			if (rwy && cap > 0)
+				best = a;
+		}
+		return best;
+	}
+
 	//------------------------------------------------------------------------------------------------
 	//! Server: why this station cannot order now ("" if it can, apart from rank and cooldown), and what a flight
 	//! would bring
@@ -209,6 +256,11 @@ class R3D_AirResupplySystem : GameSystem
 		aircraft = R3D_AirResupplyCatalog.FindFor(faction.GetFactionKey());
 		if (!aircraft)
 			return "No supply aircraft available (no aircraft mod loaded for this faction)";
+		// the faction's best aircraft may not fit this airfield while another one does: take that one (if none fits,
+		// the messages below name the best)
+		R3D_AirResupplyAircraft fits = PickAircraft(faction.GetFactionKey(), af);
+		if (fits)
+			aircraft = fits;
 		R3D_AircraftLandingProfile profile = R3D_AircraftLandingProfile.Get(aircraft.m_sPrefab);
 		if (!profile)
 			return "The supply aircraft has no landing data";
@@ -293,7 +345,11 @@ class R3D_AirResupplySystem : GameSystem
 		R3D_AirResupplyFlight f = new R3D_AirResupplyFlight();
 		string err = f.Start(this, playerId, base, af, aircraft, supplies);
 		if (!err.IsEmpty())
+		{
+			// the flight is not kept: remove the aircraft if it got as far as spawning one (e.g. no autopilot on it)
+			f.Cleanup();
 			return err;
+		}
 		m_aFlights.Insert(f);
 		m_mBaseReadyAt.Set(BaseKey(base), now.PlusSeconds(m_Settings.m_iCooldownSeconds));
 		foreach (R3D_AirResupplyStationComponent s : m_aStations)
@@ -415,10 +471,8 @@ class R3D_AirResupplyFlight
 		if (!m_LandRwy || !dump)
 			return "The airfield has no landing runway or supply dump";
 		m_sDumpNode = dump.m_sNode;
-		// takeoff: a line-up spot on a runway; the landing runway's own line-up first
-		R3D_AirfieldSpot hold = af.FindSpotOfType(R3D_EAirfieldSpot.RUNWAY_HOLD, m_LandRwy.m_sName);
-		if (!hold)
-			hold = af.FindSpotOfType(R3D_EAirfieldSpot.RUNWAY_HOLD);
+		// takeoff: the line-up spot nearest the dump
+		R3D_AirfieldSpot hold = R3D_AirResupplySystem.PickLineup(af);
 		if (!hold)
 			return "The airfield has no runway line-up spot for the takeoff";
 		m_sLineupNode = hold.m_sNode;

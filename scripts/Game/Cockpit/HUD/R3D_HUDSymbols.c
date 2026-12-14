@@ -89,6 +89,10 @@ class R3D_HUDPitchLadder : R3D_HUDSymbol
 
 	override void Draw(R3D_HUDDraw d)
 	{
+		// a zero step divides by zero and a negative one never reaches the loop's end (the client would hang); a tiny
+		// one would draw thousands of bars
+		if (m_fStep < 0.1)
+			return;
 		bool ok;
 		float pitch = d.m_Data.FieldValue("PITCH", ok);
 		float first = Math.Ceil((pitch - m_fRange) / m_fStep) * m_fStep;

@@ -480,6 +480,9 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			return "No cargo loaded";
 		if (!CargoExit())
 			return "Lower the ramp";
+		// a prefab error, caught here before the cargo is released: DropCargo divides by it for the canopy area
+		if (m_fMassPerCanopy <= 0)
+			return "Cargo canopy not set up (mass per canopy)";
 		if (HeightAboveGround() < m_fMinHeight)
 			return string.Format("Too low (%1 m, at least %2 m)", Math.Round(HeightAboveGround()), m_fMinHeight);
 		if (Airspeed() > m_fMaxSpeed)

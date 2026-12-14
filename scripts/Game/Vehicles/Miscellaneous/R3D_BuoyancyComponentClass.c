@@ -105,35 +105,79 @@ class R3D_BuoyancyComponentClass : R3D_VehiclePartBaseComponentClass
 		}
 		
 		FileHandle file = FileIO.OpenFile(path, FileMode.READ);
-		
+		if (!file)
+		{
+			return false;
+		}
+
+		// The mesh is rejected as a whole (the caller then falls back to the bounding box) when it does not fit
+		// the fixed point and index arrays or a face names a point that does not exist
+		bool valid = true;
 		string line;
-		while (file.ReadLine(line) >= 0)
+		while (valid && file.ReadLine(line) >= 0)
 		{
 			TStringArray tokens = new TStringArray;
 			line.Split(" ", tokens, true);
-			
+
+			// blank lines, comments and records shorter than "v x y z" / "f a b c"
+			if (tokens.Count() < 4)
+			{
+				continue;
+			}
+
 			if (tokens[0] == "v")
 			{
+				if (m_NumPoints >= MAX_POINTS)
+				{
+					valid = false;
+					break;
+				}
+
 				float x = tokens[1].ToFloat() * m_Size[0];
 				float y = tokens[2].ToFloat() * m_Size[1];
 				float z = tokens[3].ToFloat() * m_Size[2];
-				
+
 				m_Points[m_NumPoints] = Vector(x, y, z) + position;
 				m_NumPoints++;
 			}
 			else if (tokens[0] == "f")
 			{
-				int x = tokens[1].ToInt() - 1;
-				int y = tokens[2].ToInt() - 1;
-				int z = tokens[3].ToInt() - 1;
-				
-				m_Indices[m_NumIndices + 0] = x;
-				m_Indices[m_NumIndices + 1] = y;
-				m_Indices[m_NumIndices + 2] = z;
+				if (m_NumIndices + 3 > MAX_INDICES)
+				{
+					valid = false;
+					break;
+				}
+
+				int ix = tokens[1].ToInt() - 1;
+				int iy = tokens[2].ToInt() - 1;
+				int iz = tokens[3].ToInt() - 1;
+
+				m_Indices[m_NumIndices + 0] = ix;
+				m_Indices[m_NumIndices + 1] = iy;
+				m_Indices[m_NumIndices + 2] = iz;
 				m_NumIndices += 3;
 			}
 		}
-		
+
+		file.Close();
+
+		// faces may come before the points they use, so the indices are checked once everything is read
+		for (int i = 0; valid && i < m_NumIndices; i++)
+		{
+			if (m_Indices[i] < 0 || m_Indices[i] >= m_NumPoints)
+			{
+				valid = false;
+			}
+		}
+
+		if (!valid || m_NumIndices == 0)
+		{
+			Print(string.Format("R3D_BuoyancyComponent: mesh %1 is empty, too large (%2 points, %3 indices at most) or has a bad face index", path, MAX_POINTS, MAX_INDICES), LogLevel.WARNING);
+			m_NumPoints = 0;
+			m_NumIndices = 0;
+			return false;
+		}
+
 		return true;
 	}
 
