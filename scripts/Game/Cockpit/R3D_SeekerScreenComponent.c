@@ -46,6 +46,15 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 	[Attribute("3", UIWidgets.EditBox, "Field of view when the seeker gives none, degrees")]
 	float m_fFieldOfView;
 
+	[Attribute("{A68C509B19E2AD16}Common/Postprocess/R3D_SeekerColors.emat", UIWidgets.ResourceNamePicker, "Colour post-process on the seeker camera (the default is greyscale); empty: none", "emat")]
+	ResourceName m_sColorsMaterial;
+
+	[Attribute("{9DEECCABE8357209}Common/Postprocess/HDR.emat", UIWidgets.ResourceNamePicker, "Exposure (HDR) post-process on the seeker camera (the game's standard one); empty: none", "emat")]
+	ResourceName m_sHDRMaterial;
+
+	static const int PP_COLORS_PRIORITY = 5;	// the priorities vanilla screen effects use for the same effect types
+	static const int PP_HDR_PRIORITY = 16;
+
 	protected R3D_LaserDesignatorComponent m_Seeker;
 	protected Widget m_wRoot;
 	protected RTTextureWidget m_wRT;
@@ -146,6 +155,10 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 		world.SetCameraNearPlane(m_iCameraIndex, 0.5);
 		m_wRender.SetWorld(world, m_iCameraIndex);
 		m_wRender.SetResolutionScale(m_fResolutionScale, m_fResolutionScale);
+		if (!m_sColorsMaterial.IsEmpty())
+			world.SetCameraPostProcessEffect(m_iCameraIndex, PP_COLORS_PRIORITY, PostProcessEffectType.Colors, m_sColorsMaterial);
+		if (!m_sHDRMaterial.IsEmpty())
+			world.SetCameraPostProcessEffect(m_iCameraIndex, PP_HDR_PRIORITY, PostProcessEffectType.HDR, m_sHDRMaterial);
 		m_wRT.SetRenderTarget(m_Screen);
 		m_bOn = true;
 	}
@@ -155,6 +168,15 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 		if (m_wRT && m_Screen && !ownerDeleted)
 			m_wRT.RemoveRenderTarget(m_Screen);
 		m_Screen = null;
+		if (m_Camera && !ownerDeleted)
+		{
+			BaseWorld world = m_Camera.GetWorld();
+			if (world)
+			{
+				world.SetCameraPostProcessEffect(m_iCameraIndex, PP_COLORS_PRIORITY, PostProcessEffectType.Colors, string.Empty);
+				world.SetCameraPostProcessEffect(m_iCameraIndex, PP_HDR_PRIORITY, PostProcessEffectType.HDR, string.Empty);
+			}
+		}
 		if (m_Camera)
 			delete m_Camera;
 		m_Camera = null;
@@ -183,6 +205,9 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 		}
 		if (!m_bOn || !m_Seeker)
 			return;
+		// bound again each frame: another render-target widget on the same entity (an RT HUD, say) may have re-bound it
+		if (m_wRT && m_Screen)
+			m_wRT.SetRenderTarget(m_Screen);
 
 		// the camera at the seeker window, along the seeker line, upright with the aircraft
 		vector dir = m_Seeker.GetBoresight();
