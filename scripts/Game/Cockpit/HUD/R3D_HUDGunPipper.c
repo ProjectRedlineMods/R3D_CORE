@@ -248,6 +248,9 @@ class R3D_HUDClimbArc : R3D_HUDSymbol
 	[Attribute("0.9", UIWidgets.EditBox, "Text height, degrees")]
 	float m_fTextSize;
 
+	[Attribute("1", UIWidgets.EditBox, "Scale of the symbol's own marks (ticks, carets, bars, box margins)")]
+	float m_fSize;
+
 	protected vector At(R3D_HUDDraw d, vector c, float rate, float r)
 	{
 		float a = Math.Clamp(rate / Math.Max(m_fRange, 0.1), -1, 1) * m_fSweep * Math.DEG2RAD;
@@ -265,11 +268,11 @@ class R3D_HUDClimbArc : R3D_HUDSymbol
 		int ticks = Math.Floor(m_fRange / Math.Max(m_fTickStep, 0.1));
 		for (int k = -ticks; k <= ticks; k++)
 		{
-			float len = 0.25;
+			float len = 0.25 * m_fSize;
 			if (k == 0)
-				len = 0.5;
+				len = 0.5 * m_fSize;
 			else if (k % 2 == 0)
-				len = 0.35;
+				len = 0.35 * m_fSize;
 			float rate = k * m_fTickStep;
 			d.Seg(At(d, c, rate, m_fRadius), At(d, c, rate, m_fRadius - len));
 		}
@@ -278,9 +281,9 @@ class R3D_HUDClimbArc : R3D_HUDSymbol
 		float vs = d.m_Data.FieldValue("VSMS", ok);
 		// caret outside the arc pointing in at the present rate
 		float a = Math.Clamp(vs / Math.Max(m_fRange, 0.1), -1, 1) * m_fSweep * Math.DEG2RAD;
-		vector tip = At(d, c, vs, m_fRadius + 0.08);
-		vector outward = d.Off(vector.Zero, Math.Cos(a) * 0.55, Math.Sin(a) * 0.55);
-		vector side = d.Off(vector.Zero, -Math.Sin(a) * 0.25, Math.Cos(a) * 0.25);
+		vector tip = At(d, c, vs, m_fRadius + 0.08 * m_fSize);
+		vector outward = d.Off(vector.Zero, Math.Cos(a) * 0.55 * m_fSize, Math.Sin(a) * 0.55 * m_fSize);
+		vector side = d.Off(vector.Zero, -Math.Sin(a) * 0.25 * m_fSize, Math.Cos(a) * 0.25 * m_fSize);
 		array<vector> caret = {tip + outward + side, tip, tip + outward - side, tip + outward + side};
 		d.Line(caret);
 
@@ -288,7 +291,7 @@ class R3D_HUDClimbArc : R3D_HUDSymbol
 		vector b = d.Off(d.m_vBore, m_vBox[0], m_vBox[1]);
 		int shown = Math.Round(vs);
 		string s = shown.ToString();
-		float hw = Math.Max(3, s.Length()) * m_fTextSize * 0.3 + 0.35;
+		float hw = Math.Max(3, s.Length()) * m_fTextSize * 0.3 + 0.35 * m_fSize;
 		float hh = m_fTextSize * 0.75;
 		float cut = hh * 0.6;
 		array<vector> box = {d.Off(b, -hw + cut, hh), d.Off(b, hw - cut, hh), d.Off(b, hw, hh - cut), d.Off(b, hw, -hh + cut), d.Off(b, hw - cut, -hh), d.Off(b, -hw + cut, -hh), d.Off(b, -hw, -hh + cut), d.Off(b, -hw, hh - cut)};
@@ -328,6 +331,10 @@ class R3D_HUDPitchSpine : R3D_HUDSymbol
 	[Attribute("0.9", UIWidgets.EditBox, "Text height, degrees")]
 	float m_fTextSize;
 
+	[Attribute("1", UIWidgets.EditBox, "Scale of the symbol's own marks (ticks, carets, bars, box margins)")]
+	float m_fSize;
+
+
 	//! Glass point (degrees) dx along and dy across a line at angle roll (degrees, clockwise) through (x0, y0)
 	protected vector Rot(R3D_HUDDraw d, float x0, float y0, float dx, float dy, float roll)
 	{
@@ -354,29 +361,30 @@ class R3D_HUDPitchSpine : R3D_HUDSymbol
 			int labelStep = Math.Max(Math.Round(m_fLabelStep), 1);
 			bool major = pi % labelStep == 0;
 			// spine tick and label
-			float tick = 0.2;
+			float tick = 0.2 * m_fSize;
 			if (major)
-				tick = 0.35;
+				tick = 0.35 * m_fSize;
 			d.Seg(d.Off(d.m_vBore, m_fSpineX, y), d.Off(d.m_vBore, m_fSpineX - tick, y));
 			if (!major)
 				continue;
-			d.Text(pi.ToString(), d.Off(d.m_vBore, m_fSpineX - tick - 0.25, y), m_fTextSize, 2);
+			d.Text(pi.ToString(), d.Off(d.m_vBore, m_fSpineX - tick - 0.25 * m_fSize, y), m_fTextSize, 2);
 			if (pi == 0)
 			{
 				// dashed horizon
-				for (float x = 0.4; x < m_fHorizon; x += 0.65)
-					d.Seg(Rot(d, m_fSpineX, y, x, 0, roll), Rot(d, m_fSpineX, y, Math.Min(x + 0.4, m_fHorizon), 0, roll));
+				for (float x = 0.4 * m_fSize; x < m_fHorizon; x += 0.65 * m_fSize)
+					d.Seg(Rot(d, m_fSpineX, y, x, 0, roll), Rot(d, m_fSpineX, y, Math.Min(x + 0.4 * m_fSize, m_fHorizon), 0, roll));
 				continue;
 			}
 			// rung: two bars with a notch toward the horizon
-			float notch = -0.3;
+			float z = m_fSize;
+			float notch = -0.3 * z;
 			if (pi < 0)
-				notch = 0.3;
+				notch = 0.3 * z;
 			for (int b = 0; b < 2; b++)
 			{
-				float x0 = 0.6 + b * 2.9;
-				array<vector> bar = {Rot(d, m_fSpineX, y, x0, 0, roll), Rot(d, m_fSpineX, y, x0 + 0.9, 0, roll), Rot(d, m_fSpineX, y, x0 + 1.15, notch, roll),
-					Rot(d, m_fSpineX, y, x0 + 1.4, 0, roll), Rot(d, m_fSpineX, y, x0 + 2.2, 0, roll)};
+				float x0 = (0.6 + b * 2.9) * z;
+				array<vector> bar = {Rot(d, m_fSpineX, y, x0, 0, roll), Rot(d, m_fSpineX, y, x0 + 0.9 * z, 0, roll), Rot(d, m_fSpineX, y, x0 + 1.15 * z, notch, roll),
+					Rot(d, m_fSpineX, y, x0 + 1.4 * z, 0, roll), Rot(d, m_fSpineX, y, x0 + 2.2 * z, 0, roll)};
 				d.Line(bar);
 			}
 		}
@@ -416,6 +424,9 @@ class R3D_HUDVerticalScale : R3D_HUDSymbol
 	[Attribute("1", UIWidgets.CheckBox, "Draw the scale while the field has no value (the arrow only then hidden)")]
 	bool m_bAlways;
 
+	[Attribute("1", UIWidgets.EditBox, "Scale of the symbol's own marks (ticks, carets, bars, box margins)")]
+	float m_fSize;
+
 	override void Draw(R3D_HUDDraw d)
 	{
 		bool ok;
@@ -431,20 +442,21 @@ class R3D_HUDVerticalScale : R3D_HUDSymbol
 		for (float x = m_fMin; x <= m_fMax + step * 0.01; x += step)
 		{
 			float y = (x - m_fMin) / range * m_fLength;
-			d.Seg(d.Off(b, 0, y), d.Off(b, -0.3, y));
+			d.Seg(d.Off(b, 0, y), d.Off(b, -0.3 * m_fSize, y));
 			float lab = Math.Mod(x - m_fMin, Math.Max(m_fLabelStep, step));
 			if (lab < step * 0.01 || Math.Max(m_fLabelStep, step) - lab < step * 0.01)
 			{
 				int shown = Math.Round(x);
-				d.Text(shown.ToString(), d.Off(b, -0.55, y), m_fTextSize, 2);
+				d.Text(shown.ToString(), d.Off(b, -0.55 * m_fSize, y), m_fTextSize, 2);
 			}
 		}
 		if (!ok)
 			return;
 		float py = Math.Clamp((v - m_fMin) / range, 0, 1) * m_fLength;
-		vector tip = d.Off(b, 0.15, py);
+		float z = m_fSize;
+		vector tip = d.Off(b, 0.15 * z, py);
 		// hollow arrow pointing left at the line
-		array<vector> arrow = {tip, d.Off(tip, 0.4, 0.35), d.Off(tip, 0.4, 0.15), d.Off(tip, 0.9, 0.15), d.Off(tip, 0.9, -0.15), d.Off(tip, 0.4, -0.15), d.Off(tip, 0.4, -0.35)};
+		array<vector> arrow = {tip, d.Off(tip, 0.4 * z, 0.35 * z), d.Off(tip, 0.4 * z, 0.15 * z), d.Off(tip, 0.9 * z, 0.15 * z), d.Off(tip, 0.9 * z, -0.15 * z), d.Off(tip, 0.4 * z, -0.15 * z), d.Off(tip, 0.4 * z, -0.35 * z)};
 		d.Line(arrow, true);
 	}
 }
