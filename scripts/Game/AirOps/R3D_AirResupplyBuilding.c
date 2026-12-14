@@ -111,8 +111,15 @@ modded class SCR_CampaignBuildingPlacingEditorComponent
 	{
 		if (!m_Provider)
 			return "The resupply radio can only be built at a base";
+		// the provider is often a separate building table registered to the base, not the base entity itself
 		SCR_MilitaryBaseComponent base;
-		GetProviderBase(base);
+		SCR_CampaignBuildingProviderComponent provider = SCR_CampaignBuildingProviderComponent.Cast(m_Provider.FindComponent(SCR_CampaignBuildingProviderComponent));
+		if (provider)
+			base = provider.GetCampaignMilitaryBaseComponent();
+		if (!base && provider)
+			base = provider.GetMilitaryBaseComponent();
+		if (!base)
+			GetProviderBase(base);
 		return R3D_AirResupplyBuildables.WhyNotAt(base);
 	}
 }
