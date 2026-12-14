@@ -33,6 +33,9 @@ class R3D_HUDGunPipper : R3D_HUDSymbol
 	[Attribute("0.04", UIWidgets.EditBox, "Integration step, seconds")]
 	float m_fStep;
 
+	[Attribute("4000", UIWidgets.EditBox, "The round is not followed past this range, metres")]
+	float m_fMaxRange;
+
 	[Attribute("1000", UIWidgets.EditBox, "With no impact: the pipper sits on the round's path at this range, metres")]
 	float m_fFreeRange;
 
@@ -98,12 +101,15 @@ class R3D_HUDGunPipper : R3D_HUDSymbol
 				point = p + (pn - p) * hit;
 				return true;
 			}
-			if (!freeSet && vector.Distance(pn, start) >= m_fFreeRange)
+			float travelled = vector.Distance(pn, start);
+			if (!freeSet && travelled >= m_fFreeRange)
 			{
 				point = pn;
 				freeSet = true;
 			}
 			p = pn;
+			if (travelled > m_fMaxRange)
+				break;
 		}
 		if (!freeSet)
 			point = p;
@@ -113,12 +119,9 @@ class R3D_HUDGunPipper : R3D_HUDSymbol
 	//! Fraction of the segment a-b before it hits something other than the aircraft (1: nothing)
 	protected float Trace(BaseWorld world, IEntity owner, vector a, vector b)
 	{
-		// the ground first: cheap, and most steps are far above it
+		// objects (other aircraft, buildings, trees) and water on every step; the terrain by its height below
 		float ga = world.GetSurfaceY(a[0], a[2]);
 		float gb = world.GetSurfaceY(b[0], b[2]);
-		float lowest = Math.Min(a[1] - ga, b[1] - gb);
-		if (lowest > 60)
-			return 1;
 		TraceParam tp = new TraceParam();
 		tp.Start = a;
 		tp.End = b;
@@ -335,10 +338,11 @@ class R3D_HUDPitchSpine : R3D_HUDSymbol
 	float m_fSize;
 
 
-	//! Glass point (degrees) dx along and dy across a line at angle roll (degrees, clockwise) through (x0, y0)
+	//! Glass point (degrees) dx along and dy across a line through (x0, y0) turned with the bank: positive roll (right
+	//! wing down) raises the line toward the glass's right, as the real horizon does
 	protected vector Rot(R3D_HUDDraw d, float x0, float y0, float dx, float dy, float roll)
 	{
-		float r = -roll * Math.DEG2RAD;
+		float r = roll * Math.DEG2RAD;
 		float c = Math.Cos(r);
 		float s = Math.Sin(r);
 		return d.Off(d.m_vBore, x0 + dx * c - dy * s, y0 + dx * s + dy * c);
@@ -371,8 +375,9 @@ class R3D_HUDPitchSpine : R3D_HUDSymbol
 			if (pi == 0)
 			{
 				// dashed horizon
-				for (float x = 0.4 * m_fSize; x < m_fHorizon; x += 0.65 * m_fSize)
-					d.Seg(Rot(d, m_fSpineX, y, x, 0, roll), Rot(d, m_fSpineX, y, Math.Min(x + 0.4 * m_fSize, m_fHorizon), 0, roll));
+				float dz = Math.Max(m_fSize, 0.05);
+				for (float x = 0.4 * dz; x < m_fHorizon; x += 0.65 * dz)
+					d.Seg(Rot(d, m_fSpineX, y, x, 0, roll), Rot(d, m_fSpineX, y, Math.Min(x + 0.4 * dz, m_fHorizon), 0, roll));
 				continue;
 			}
 			// rung: two bars with a notch toward the horizon
