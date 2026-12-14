@@ -1,0 +1,234 @@
+FrameWidgetClass {
+ Name "rootFrame"
+ Color 0 0 0 0
+ {
+  RTTextureWidgetClass "{110D714271BA6B64}" {
+   Name "RTTexture0"
+   Slot FrameWidgetSlot "{DCCC420FEAC39C03}" {
+    PositionX 0
+    OffsetLeft 0
+    PositionY 0
+    OffsetTop 0
+    SizeX 512
+    OffsetRight -512
+    SizeY 512
+    OffsetBottom -512
+   }
+   Color 1 1 1 1
+   {
+    ImageWidgetClass "{334354AEA52F0F0E}" {
+     Name "Background"
+     Slot FrameWidgetSlot "{FE53C2F0F4A92E58}" {
+      PositionX 0
+      OffsetLeft 0
+      PositionY 0
+      OffsetTop 0
+      SizeX 512
+      OffsetRight -512
+      SizeY 512
+      OffsetBottom -512
+     }
+     Color 0 0 0 1
+    }
+    FrameWidgetClass "{CDDDB1903750E64A}" {
+     Name "Content"
+     Slot FrameWidgetSlot "{6E84A69B63930DEB}" {
+      PositionX 0
+      OffsetLeft 0
+      PositionY 0
+      OffsetTop 0
+      SizeX 512
+      OffsetRight -512
+      SizeY 512
+      OffsetBottom -512
+     }
+     {
+     RenderTargetWidgetClass "{D5F48D216C6B6C99}" {
+      Name "RenderTarget"
+      Slot FrameWidgetSlot "{E77A944B254CD179}" {
+       PositionX 0
+       OffsetLeft 0
+       PositionY 0
+       OffsetTop 0
+       SizeX 512
+       OffsetRight -512
+       SizeY 512
+       OffsetBottom -512
+      }
+     }
+     ImageWidgetClass "{3A05492941DE3F64}" {
+      Name "CrossL"
+      Slot FrameWidgetSlot "{C50FDBA20E04BE53}" {
+       PositionX 0
+       OffsetLeft 0
+       PositionY 254.5
+       OffsetTop 254.5
+       SizeX 228
+       OffsetRight -228
+       SizeY 3
+       OffsetBottom -257.5
+      }
+      Color 1 1 1 0.9
+     }
+     ImageWidgetClass "{C4ED54C14C32EAA8}" {
+      Name "CrossR"
+      Slot FrameWidgetSlot "{96AEE468E38D8208}" {
+       PositionX 284
+       OffsetLeft 284
+       PositionY 254.5
+       OffsetTop 254.5
+       SizeX 228
+       OffsetRight -512
+       SizeY 3
+       OffsetBottom -257.5
+      }
+      Color 1 1 1 0.9
+     }
+     ImageWidgetClass "{DDC7CA1748F545F3}" {
+      Name "CrossT"
+      Slot FrameWidgetSlot "{0C701DF5954F2F08}" {
+       PositionX 254.5
+       OffsetLeft 254.5
+       PositionY 0
+       OffsetTop 0
+       SizeX 3
+       OffsetRight -257.5
+       SizeY 228
+       OffsetBottom -228
+      }
+      Color 1 1 1 0.9
+     }
+     ImageWidgetClass "{720DFFCD510A3ACA}" {
+      Name "CrossB"
+      Slot FrameWidgetSlot "{B41EDB6DB5B03ACF}" {
+       PositionX 254.5
+       OffsetLeft 254.5
+       PositionY 284
+       OffsetTop 284
+       SizeX 3
+       OffsetRight -257.5
+       SizeY 228
+       OffsetBottom -512
+      }
+      Color 1 1 1 0.9
+     }
+     FrameWidgetClass "{A96EA5509198494F}" {
+      Name "Gate"
+      Slot FrameWidgetSlot "{8A5FAA911EA5B0B3}" {
+       PositionX 0
+       OffsetLeft 0
+       PositionY 0
+       OffsetTop 0
+       SizeX 512
+       OffsetRight -512
+       SizeY 512
+       OffsetBottom -512
+      }
+      {
+      ImageWidgetClass "{124575908E0AFBA7}" {
+       Name "GateT"
+       Slot FrameWidgetSlot "{E17B51422B12E572}" {
+        PositionX 212
+        OffsetLeft 212
+        PositionY 212
+        OffsetTop 212
+        SizeX 88
+        OffsetRight -300
+        SizeY 3
+        OffsetBottom -215
+       }
+       Color 1 1 1 0.9
+      }
+      ImageWidgetClass "{D6FDE65D5A869AA9}" {
+       Name "GateB"
+       Slot FrameWidgetSlot "{7F2B1730698028BD}" {
+        PositionX 212
+        OffsetLeft 212
+        PositionY 297
+        OffsetTop 297
+        SizeX 88
+        OffsetRight -300
+        SizeY 3
+        OffsetBottom -300
+       }
+       Color 1 1 1 0.9
+      }
+      ImageWidgetClass "{44F906D0601CDAB4}" {
+       Name "GateL"
+       Slot FrameWidgetSlot "{A5460A91C02199F5}" {
+        PositionX 212
+        OffsetLeft 212
+        PositionY 212
+        OffsetTop 212
+        SizeX 3
+        OffsetRight -215
+        SizeY 88
+        OffsetBottom -300
+       }
+       Color 1 1 1 0.9
+      }
+      ImageWidgetClass "{AFE6869206E1BB4C}" {
+       Name "GateR"
+       Slot FrameWidgetSlot "{D1EC336111C610AA}" {
+        PositionX 297
+        OffsetLeft 297
+        PositionY 212
+        OffsetTop 212
+        SizeX 3
+        OffsetRight -300
+        SizeY 88
+        OffsetBottom -300
+       }
+       Color 1 1 1 0.9
+      }
+      }
+     }
+     FrameWidgetClass "{5EDCC93B07534F22}" {
+      Name "Pointing"
+      Slot FrameWidgetSlot "{923A50080385A93D}" {
+       PositionX 244
+       OffsetLeft 244
+       PositionY 244
+       OffsetTop 244
+       SizeX 24
+       OffsetRight -268
+       SizeY 24
+       OffsetBottom -268
+      }
+      {
+      ImageWidgetClass "{06297F25E3A9B2FE}" {
+       Name "PointH"
+       Slot FrameWidgetSlot "{B96F2A0E91E0E9C8}" {
+        PositionX 0
+        OffsetLeft 0
+        PositionY 10
+        OffsetTop 10
+        SizeX 24
+        OffsetRight -24
+        SizeY 4
+        OffsetBottom -14
+       }
+       Color 1 1 1 0.9
+      }
+      ImageWidgetClass "{88E25986AA78AD88}" {
+       Name "PointV"
+       Slot FrameWidgetSlot "{16FBA49F574CF772}" {
+        PositionX 10
+        OffsetLeft 10
+        PositionY 0
+        OffsetTop 0
+        SizeX 4
+        OffsetRight -14
+        SizeY 24
+        OffsetBottom -24
+       }
+       Color 1 1 1 0.9
+      }
+      }
+     }
+     }
+    }
+   }
+  }
+ }
+}

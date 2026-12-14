@@ -244,7 +244,7 @@ class R3D_LaserDesignatorComponent : R3D_GuidanceSourceComponent
 			if (!m_aRounds[i])
 				m_aRounds.Remove(i);
 		}
-		if (m_aRounds.IsEmpty())
+		if (m_aRounds.IsEmpty() && !HoldsWithoutRounds())
 		{
 			m_fNoRoundTime += timeSlice;
 			if (m_fNoRoundTime > m_fHoldAfterRounds)
@@ -279,6 +279,12 @@ class R3D_LaserDesignatorComponent : R3D_GuidanceSourceComponent
 		Angles(point, az, el, range);
 		float w = m_fLimitWarning;
 		return Math.AbsFloat(az) > m_fAzimuthLimit - w || el > m_fElevationUp - w || el < -m_fElevationDown + w;
+	}
+
+	//! The spot is kept with no round in flight (a seeker that is locked before launch)
+	protected bool HoldsWithoutRounds()
+	{
+		return false;
 	}
 
 	//! Server: the held spot is still inside the gimbal limits, in range and in sight of the laser window
