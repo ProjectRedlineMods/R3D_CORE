@@ -154,6 +154,17 @@ class R3D_HUDComponent : ScriptComponent
 		m_bDebugOutline = outline;
 	}
 
+	//! First symbol of a type (null when none), for tests: e.g. the gun pipper's computed impact
+	R3D_HUDSymbol FindSymbol(typename type)
+	{
+		foreach (R3D_HUDSymbol sym : m_aSymbols)
+		{
+			if (sym && sym.IsInherited(type))
+				return sym;
+		}
+		return null;
+	}
+
 	//! Unit shown now (null when none), for tests
 	R3D_HUDUnit GetActiveUnit()
 	{

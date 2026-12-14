@@ -250,12 +250,31 @@ class R3D_HUDDraw
 	}
 
 	//! Text centred vertically on p; align 0 left, 1 centre, 2 right of p; size is the letter height in degrees.
-	//! Drawn only when the whole text box is inside the window.
+	//! Drawn only when the whole text box is inside the window. Cyrillic capitals (which the canvas font lacks) are
+	//! drawn as strokes (see Glyph); other characters with the canvas font.
 	void Text(string text, vector p, float sizeDeg, int align = 1)
 	{
 		float size = Deg(sizeDeg);
-		float width = text.Length() * size * 0.6;
-		vector topLeft = p - m_vUp * (size * 0.5);
+		// characters: one byte each, or a two byte UTF-8 Cyrillic letter
+		array<string> chars = {};
+		array<int> codes = {};
+		int n = text.Length();
+		for (int i = 0; i < n; i++)
+		{
+			int b = Byte(text, i);
+			if ((b == 0xD0 || b == 0xD1) && i + 1 < n)
+			{
+				codes.Insert(b * 256 + Byte(text, i + 1));
+				chars.Insert("");
+				i++;
+				continue;
+			}
+			codes.Insert(b);
+			chars.Insert(text.Get(i));
+		}
+		float advance = size * 0.6;
+		float width = codes.Count() * advance;
+		vector topLeft = p + m_vUp * (size * 0.5);
 		if (align == 1)
 			topLeft = topLeft - m_vRight * (width * 0.5);
 		else if (align == 2)
@@ -264,14 +283,112 @@ class R3D_HUDDraw
 		vector down = -m_vUp * size;
 		if (!Inside(topLeft) || !Inside(topRight) || !Inside(topLeft + down) || !Inside(topRight + down))
 			return;
+		float rotation = Math.Atan2(m_vRight[1], m_vRight[0]) * Math.RAD2DEG;
+		string run;
+		vector runStart = topLeft;
+		foreach (int k, int code : codes)
+		{
+			vector at = topLeft + m_vRight * (advance * k);
+			if (code < 256)
+			{
+				if (run.IsEmpty())
+					runStart = at;
+				run += chars[k];
+				continue;
+			}
+			TextRun(run, runStart, size, rotation);
+			run = "";
+			Glyph(code, at, size);
+		}
+		TextRun(run, runStart, size, rotation);
+	}
+
+	protected void TextRun(string run, vector topLeft, float size, float rotation)
+	{
+		if (run.IsEmpty())
+			return;
 		TextDrawCommand cmd = new TextDrawCommand();
 		cmd.m_iColor = m_iColor;
 		cmd.m_Position = topLeft;
-		cmd.m_sText = text;
+		cmd.m_sText = run;
 		cmd.m_fSize = size;
 		cmd.m_iFontPropertiesId = 0;
-		cmd.m_fRotation = Math.Atan2(m_vRight[1], m_vRight[0]) * Math.RAD2DEG;
+		cmd.m_fRotation = rotation;
 		m_aCommands.Insert(cmd);
+	}
+
+	//! Byte i of a string, 0-255
+	static int Byte(string s, int i)
+	{
+		int b = s.Get(i).ToAscii();
+		if (b < 0)
+			b += 256;
+		return b;
+	}
+
+	//! Strokes of the Cyrillic capitals HUD labels use, by UTF-8 code (lead byte x 256 + second byte): polylines in a
+	//! letter box x 0..1 (left to right), y 0..1 (top to bottom), separated by -1
+	protected static ref map<int, string> s_mGlyphs;
+
+	protected static array<float> GlyphStrokes(int code)
+	{
+		if (!s_mGlyphs)
+		{
+			s_mGlyphs = new map<int, string>();
+			s_mGlyphs.Insert(0xD090, "0 1 0.5 0 1 1 -1 0.2 0.62 0.8 0.62");				// А
+			s_mGlyphs.Insert(0xD092, "0 0 0 1 0.75 1 1 0.75 0.75 0.5 0 0.5 -1 0 0 0.7 0 0.9 0.25 0.7 0.5");	// В
+			s_mGlyphs.Insert(0xD093, "1 0 0 0 0 1");										// Г
+			s_mGlyphs.Insert(0xD094, "0 1.15 0 1 1 1 1 1.15 -1 0.15 1 0.35 0 0.75 0 0.85 1");	// Д
+			s_mGlyphs.Insert(0xD095, "1 0 0 0 0 1 1 1 -1 0 0.5 0.8 0.5");					// Е
+			s_mGlyphs.Insert(0xD097, "0 0.1 0.2 0 0.8 0 1 0.2 0.8 0.5 0.3 0.5 -1 0.8 0.5 1 0.75 0.8 1 0.2 1 0 0.9");	// З
+			s_mGlyphs.Insert(0xD098, "0 0 0 1 1 0 1 1");								// И
+			s_mGlyphs.Insert(0xD09A, "0 0 0 1 -1 1 0 0 0.5 1 1");							// К
+			s_mGlyphs.Insert(0xD09B, "0 1 0.35 0 1 0 1 1");								// Л
+			s_mGlyphs.Insert(0xD09C, "0 1 0 0 0.5 0.6 1 0 1 1");							// М
+			s_mGlyphs.Insert(0xD09D, "0 0 0 1 -1 1 0 1 1 -1 0 0.5 1 0.5");					// Н
+			s_mGlyphs.Insert(0xD09E, "0.25 0 0.75 0 1 0.25 1 0.75 0.75 1 0.25 1 0 0.75 0 0.25 0.25 0");	// О
+			s_mGlyphs.Insert(0xD09F, "0 1 0 0 1 0 1 1");								// П
+			s_mGlyphs.Insert(0xD0A0, "0 1 0 0 0.8 0 1 0.2 1 0.35 0.8 0.55 0 0.55");				// Р
+			s_mGlyphs.Insert(0xD0A1, "1 0.15 0.8 0 0.25 0 0 0.25 0 0.75 0.25 1 0.8 1 1 0.85");		// С
+			s_mGlyphs.Insert(0xD0A2, "0 0 1 0 -1 0.5 0 0.5 1");							// Т
+			s_mGlyphs.Insert(0xD0A3, "0 0 0.5 0.6 -1 1 0 0.2 1");							// У
+			s_mGlyphs.Insert(0xD0A5, "0 0 1 1 -1 1 0 0 1");								// Х
+			s_mGlyphs.Insert(0xD0A6, "0 0 0 1 0.9 1 0.9 0 -1 0.9 1 1.1 1 1.1 1.2");				// Ц
+			s_mGlyphs.Insert(0xD0A8, "0 0 0 1 1 1 1 0 -1 0.5 0 0.5 1");						// Ш
+		}
+		string def;
+		if (!s_mGlyphs.Find(code, def))
+			return null;
+		array<string> parts = {};
+		def.Split(" ", parts, true);
+		array<float> strokes = {};
+		foreach (string part : parts)
+			strokes.Insert(part.ToFloat());
+		return strokes;
+	}
+
+	//! One stroke drawn letter in a box of height size (units) and width 0.6 size, top left at topLeft; an empty box for
+	//! a letter without strokes
+	protected void Glyph(int code, vector topLeft, float size)
+	{
+		array<float> strokes = GlyphStrokes(code);
+		if (!strokes)
+			strokes = {0, 0, 1, 0, 1, 1, 0, 1, 0, 0};
+		float w = size * 0.48;
+		vector origin = topLeft + m_vRight * (size * 0.06);
+		array<vector> pts = {};
+		for (int i = 0; i + 1 < strokes.Count(); i += 2)
+		{
+			if (strokes[i] < 0)
+			{
+				Line(pts);
+				pts.Clear();
+				i--;	// the separator is one value
+				continue;
+			}
+			pts.Insert(origin + m_vRight * (strokes[i] * w) - m_vUp * (strokes[i + 1] * size));
+		}
+		Line(pts);
 	}
 
 	//------------------------------------------------------------------------------------------------
