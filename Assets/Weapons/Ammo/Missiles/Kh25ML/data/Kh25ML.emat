@@ -1,0 +1,4 @@
+MatPBRBasic {
+ BCRMap "{B23F3941B06DB34A}Assets/Weapons/Ammo/Missiles/Kh25ML/data/Kh25ML_BCR.edds"
+ NMOMap "{AB030402C1DACFA2}Assets/Weapons/Ammo/Missiles/Kh25ML/data/Kh25ML_NMO.edds"
+}

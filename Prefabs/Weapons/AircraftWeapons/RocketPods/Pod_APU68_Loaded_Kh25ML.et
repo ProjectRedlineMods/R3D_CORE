@@ -1,0 +1,16 @@
+GenericEntity : "{D9934686CAC4DAE8}Prefabs/Weapons/AircraftWeapons/RocketPods/Pod_APU68.et" {
+ ID "BA705A8A2D6CC531"
+ components {
+  WeaponComponent "{CFBAA4B706BA66E8}" {
+   components {
+    SCR_RocketEjectorMuzzleComponent "{61A6977B6DC1FE72}" {
+     ProjectilePositions {
+      InventoryStorageSlot Rocket01 {
+       Prefab "{6A1B25E0AA25ED01}Prefabs/Weapons/Ammo/Ammo_Missile_Kh25ML.et"
+      }
+     }
+    }
+   }
+  }
+ }
+}
