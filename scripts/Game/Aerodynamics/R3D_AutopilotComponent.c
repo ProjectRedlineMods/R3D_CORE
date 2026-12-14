@@ -831,8 +831,10 @@ class R3D_AutopilotComponent : ScriptComponent
 			return;
 		if (threshold[1] <= 0)
 			threshold[1] = GetOwner().GetWorld().GetSurfaceY(threshold[0], threshold[2]);
+		// a cold aircraft is started the way a pilot starts it: the engines spool up to idle with their start-up sound,
+		// and the run-up waits for them (see the LINEUP to RUNUP step)
 		if (m_Controller && !m_Controller.IsEngineOn())
-			m_Controller.HotStart(0, false);
+			m_Controller.StartEngines();
 		m_eMode = R3D_EAutopilotMode.TAKEOFF;
 		m_vRwyThreshold = threshold;
 		m_fRwyHeading = heading;
@@ -2079,7 +2081,8 @@ class R3D_AutopilotComponent : ScriptComponent
 		nose[1] = 0;	// heading only: a sloping runway must not count as misaligned
 		float hdgErr = Math.Acos(Math.Clamp(vector.Dot(nose.Normalized(), dir), -1, 1)) * Math.RAD2DEG;
 		bool aligned = hdgErr < 4 && Math.AbsFloat(x) < 4;
-		if (m_eTakeoffPhase == R3D_ETakeoffPhase.LINEUP && (aligned || phaseTime > 120) && kmh < 2)
+		// the run-up (flaps, power) starts only once the engines have reached idle
+		if (m_eTakeoffPhase == R3D_ETakeoffPhase.LINEUP && (aligned || phaseTime > 120) && kmh < 2 && m_Controller.AreEnginesAtIdle())
 		{
 			if (!aligned)
 				Print(string.Format("R3D_AutopilotComponent: line-up not finished in 120 s (heading off %1 deg, %2 m off the centreline): taking off from here", hdgErr, x), LogLevel.WARNING);
