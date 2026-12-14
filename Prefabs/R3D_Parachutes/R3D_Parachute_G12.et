@@ -1,0 +1,31 @@
+GenericEntity {
+ ID "2D785B5462112AE3"
+ components {
+  MeshObject "{88D68758AC465D39}" {
+   Object "{CA3167AF7D555DB3}Assets/R3D_Parachutes/R3D_Parachute_G12/R3D_Parachute_G12.xob"
+  }
+  Hierarchy "{372E44D63D379F73}" {
+  }
+  RplComponent "{EAFF516663B81BA5}" {
+   "Rpl State Override" Runtime
+  }
+  ZEL_ParachuteComponent "{8AB5C4888A7147CD}" {
+   m_fDragCoefficient 1
+   m_fArea 280
+   m_vCanopyCentre 0 22 0
+   m_fOpenTime 4
+   m_fCollapseTime 3
+   m_fRemoveDelay 2
+   m_fCollapseGround 0
+   m_fLandHeight 0.5
+   m_fStartArea 0.02
+   m_fPackedArea 3
+  }
+  BaseItemAnimationComponent "{A43DDCDCDC20C634}" {
+   AnimGraph "{967CA6802A19C2BD}Assets/R3D_Parachutes/workspace/R3D_Canopy.agr"
+   AnimInstance "{B0C51B23751960A1}Assets/R3D_Parachutes/workspace/R3D_Parachute_G12.asi"
+   AlwaysActive 1
+   StartNode "MasterControl"
+  }
+ }
+}

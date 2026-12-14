@@ -1,0 +1,19 @@
+MetaFileClass {
+ Name "{D8198CE656C4856A}Assets/R3D_Parachutes/R3D_Parachute_PGS500/anims/R3D_Parachute_PGS500_Billow.anm"
+ Configurations {
+  TXAResourceClass PC {
+   SourcePath "R3D_Parachute_PGS500.blend"
+   SourceProfile "R3D_Parachute_PGS500"
+  }
+  TXAResourceClass XBOX_ONE : PC {
+  }
+  TXAResourceClass XBOX_SERIES : PC {
+  }
+  TXAResourceClass PS4 : PC {
+  }
+  TXAResourceClass PS5 : PC {
+  }
+  TXAResourceClass HEADLESS : PC {
+  }
+ }
+}

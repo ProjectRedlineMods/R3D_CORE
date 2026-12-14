@@ -237,9 +237,18 @@ class NwkPlaneMovementComponent : ScriptGameComponent
 	// a jitter for a camera following close, and no HUD for a player aboard.
 	// (Before: it was moved from the previous update to the last over a fixed 50 ms, so it stood still a frame or two
 	// before each update and jumped when one came late.)
+	//! Stops (or resumes) placing the remote copy from the movement it receives: for something that has come to rest
+	//! and is then posed by its own code on each machine (a landed parachute canopy collapsing)
+	void SetRemotePlacement(bool on)
+	{
+		m_bPlacementOff = !on;
+	}
+
+	protected bool m_bPlacementOff;
+
 	void PlaceRemote()
 	{
-		if (!m_bHasRemote || !m_bInterpolate || !m_RplComponent || m_RplComponent.IsOwner() || !m_Owner || m_Owner.GetParent())
+		if (m_bPlacementOff || !m_bHasRemote || !m_bInterpolate || !m_RplComponent || m_RplComponent.IsOwner() || !m_Owner || m_Owner.GetParent())
 			return;
 		Physics physics = m_Owner.GetPhysics();
 		if (physics)

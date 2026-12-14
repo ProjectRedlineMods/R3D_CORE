@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{E16D889E657D4C07}Assets/R3D_Parachutes/R3D_Parachute_PGS500/Data/R3D_Parachute_PGS500.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

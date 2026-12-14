@@ -1,0 +1,28 @@
+AnimSrcGraph {
+ AnimSetTemplate "{848EC0801DDC164E}Assets/R3D_Parachutes/workspace/R3D_Canopy.ast"
+ ControlTemplate AnimSrcGCT "{90CCC88964EA2258}" {
+  Variables {
+   AnimSrcGCTVarFloat Open {
+    DefaultValue 0
+    MinValue 0
+    MaxValue 1
+   }
+   AnimSrcGCTVarFloat Wind {
+    DefaultValue 0
+    MinValue 0
+    MaxValue 1
+   }
+   AnimSrcGCTVarFloat Collapse {
+    DefaultValue 0
+    MinValue 0
+    MaxValue 1
+   }
+  }
+ }
+ Debug AnimSrcGD "{A6BE8A33B7C987F4}" {
+ }
+ GraphFilesResourceNames {
+  "{B972B83AB4BAAB8D}Assets/R3D_Parachutes/workspace/R3D_Canopy.agf"
+ }
+ DefaultRunNode "MasterControl"
+}

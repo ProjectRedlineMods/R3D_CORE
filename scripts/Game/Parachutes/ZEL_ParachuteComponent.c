@@ -38,7 +38,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	[Attribute("0.8", UIWidgets.EditBox, "Height above ground at which the load counts as landed, m (the jumper's seat, the bottom of cargo)", category: "Landing")]
 	protected float m_fLandHeight;
 
-	[Attribute("10", UIWidgets.EditBox, "Seconds the empty canopy stays after landing", category: "Landing")]
+	[Attribute("2", UIWidgets.EditBox, "Seconds the collapsed canopy stays on the ground before it is removed (counted from the end of the collapse)", category: "Landing")]
 	protected float m_fRemoveDelay;
 
 	[Attribute("2.5", UIWidgets.EditBox, "Seconds the canopy takes to fall over and collapse after landing (0: it stays as it is)", category: "Landing")]
@@ -62,11 +62,17 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	[Attribute("2", UIWidgets.EditBox, "Angular damping that keeps the load from spinning", category: "Canopy")]
 	protected float m_fSpinDamping;
 
-	[Attribute("1.2", UIWidgets.EditBox, "A jumper's canopy: how fast (1/s) it turns to hang against the airflow, overhead in still air (0: left to the drag's own torque, which swings it about the centre of mass)", category: "Canopy")]
+	[Attribute("1.2", UIWidgets.EditBox, "How fast (1/s) the canopy with its jumper or cargo turns to hang against the airflow, overhead in still air (0: left to the drag's own torque, which swings it about the centre of mass)", category: "Canopy")]
 	protected float m_fAlignRate;
 
-	[Attribute("35", UIWidgets.EditBox, "A jumper's canopy: most it leans from overhead, degrees (it trails back while the aircraft's speed bleeds off)", category: "Canopy")]
+	[Attribute("35", UIWidgets.EditBox, "Most the canopy with its jumper or cargo leans from overhead, degrees (it trails back while the aircraft's speed bleeds off)", category: "Canopy")]
 	protected float m_fMaxTilt;
+
+	[Attribute("8", UIWidgets.EditBox, "Animated canopy: wind speed (m/s) at which the billow is at its liveliest (the graph's Wind variable goes 0..1)", category: "Animation")]
+	protected float m_fGustWind;
+
+	[Attribute("0", UIWidgets.EditBox, "Animated canopy: height of the canopy's origin above the ground that the collapse animation was made for, m (the canopy is lowered by the difference as it collapses)", category: "Animation")]
+	protected float m_fCollapseGround;
 
 	[Attribute("0.7", UIWidgets.EditBox, "Drag area of the load falling with the canopy packed, m2 (a jumper in free fall about 0.7: about 50 m/s)", category: "Canopy")]
 	protected float m_fPackedArea;
@@ -114,6 +120,27 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	protected int m_iCollapseBone = -1;
 	protected vector m_aCollapseRest[4];		// the bone's rest pose in the model, or the canopy's local transform
 	protected vector m_vPivotHere;				// the pivot on this machine (a jumper's: on the ground where they landed)
+
+	// Animated canopy (a rig with the Open / Wind / Collapse graph variables): each machine drives its own copy
+	static const string ANIM_VAR_OPEN = "Open";			// 0 packed .. 1 full: scrubs the opening clip
+	static const string ANIM_VAR_WIND = "Wind";			// 0 calm .. 1 gusty: blends the two billow loops
+	static const string ANIM_VAR_COLLAPSE = "Collapse";	// 0 flying .. 1 on the ground: scrubs the collapse clip
+	protected AnimationControllerComponent m_AnimCtrl;
+	protected int m_iVarOpen = -1;
+	protected int m_iVarWind = -1;
+	protected int m_iVarCollapse = -1;
+	protected float m_fAnimOpenedAt = -1;		// world time, s, on this machine
+	protected int m_iAnimBindTries;
+	protected bool m_bAnimOpenSettled;			// it reached this machine already open: shown full, no opening played
+	protected float m_fAnimWind;
+	protected vector m_vAnimLastPos;
+	protected bool m_bAnimLastPosSet;
+	protected vector m_vCollapseUp;				// world: the ground's normal where the canopy comes to lie
+	protected vector m_vCollapseToZ;			// world: where the canopy's Z points once it has turned for the collapse
+	protected float m_fShownOpen = -1;			// last values given to the graph
+	protected float m_fShownWind = -1;
+	protected float m_fShownCollapse = -1;
+	protected float m_fCollapseDrop;			// m the canopy is lowered so the cloth lies on the ground here
 
 	//------------------------------------------------------------------------------------------------
 	//! Server: attach a canopy to a load (a character, or cargo such as a pallet) as it leaves the aircraft. It opens
@@ -480,6 +507,20 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		return weather.GetWindSpeed() * mat[2];
 	}
 
+	//! The slope of the ground (or water) around a point: its normal, from the heights 3 m to each side
+	protected vector GroundNormal(vector pos)
+	{
+		float span = 3;
+		float dx = GroundBelow(pos + Vector(span, 0, 0)) - GroundBelow(pos - Vector(span, 0, 0));
+		float dz = GroundBelow(pos + Vector(0, 0, span)) - GroundBelow(pos - Vector(0, 0, span));
+		vector normal = Vector(-dx, 2 * span, -dz);
+		normal.Normalize();
+		// steeper than cloth would lie on: no more than 35 degrees from level
+		if (normal[1] < 0.82)
+			return vector.Up;
+		return normal;
+	}
+
 	protected float GroundBelow(vector pos)
 	{
 		BaseWorld world = GetOwner().GetWorld();
@@ -552,16 +593,20 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		float speed = flow.Length();
 		if (speed > 0.01)
 		{
-			float rho = ADM_InternationalStandardAtmosphere.GetValue(centre[1] / 1000, ADM_ISAProperties.Density);
+			float rho = ADM_InternationalStandardAtmosphere.GetValue(centre[1], ADM_ISAProperties.Density);
 			float drag = 0.5 * rho * speed * speed * m_fDragCoefficient * area;
 			// no more than stops the flow in one step: stable at any frame time
 			float dt = Math.Max(timeSlice, 0.001);
 			drag = Math.Min(drag, ph.GetMass() * speed / dt);
 			vector force = flow * (-drag / speed);
-			if (asImpulse)
+			// with AlignCanopy turning the body the drag has no lever about the centre of mass: nothing swings the
+			// jumper or tumbles the cargo under the canopy
+			if (asImpulse && m_fAlignRate > 0)
+				ph.ApplyImpulse(force * dt);
+			else if (asImpulse)
 				ph.ApplyImpulseAt(centre, force * dt);
-			else if (m_bJumper && m_fAlignRate > 0)
-				ph.ApplyForce(force);	// AlignCanopy turns it: no lever about the centre of mass to swing it
+			else if (m_fAlignRate > 0)
+				ph.ApplyForce(force);
 			else
 				ph.ApplyForceAt(centre, force);
 		}
@@ -604,13 +649,13 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			m_fDeployedAt = Now();
 		}
 		ApplyDrag(ph, timeSlice, false);
-		AlignCanopy(ph);
+		AlignCanopy(ph, GetOwner());
 	}
 
 	//! A jumper's canopy turns smoothly to hang against the airflow (no pendulum about the jumper): trailing back just
 	//! after it opens at the aircraft's speed, then overhead; the jumper is held upright until it opens. It turns about
 	//! the centre of mass (the prefab's, between jumper and canopy), so the jumper swings under the canopy.
-	protected void AlignCanopy(Physics ph)
+	protected void AlignCanopy(Physics ph, IEntity body)
 	{
 		if (m_fAlignRate <= 0)
 			return;
@@ -631,7 +676,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 				}
 			}
 		}
-		vector up = GetOwner().GetWorldTransformAxis(1);
+		vector up = body.GetWorldTransformAxis(1);
 		vector axis = Vector(up[1] * want[2] - up[2] * want[1], up[2] * want[0] - up[0] * want[2], up[0] * want[1] - up[1] * want[0]);
 		float s = axis.Length();
 		float angle = Math.Atan2(s, vector.Dot(up, want));
@@ -661,7 +706,9 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			m_bPackedChecked = true;
 			if (!IsOpen())
 				ShowCanopy(false);
+			ShowStreamedState();
 		}
+		UpdateAnimation(timeSlice);
 		// jumper on their own machine: get into the seat once the canopy is theirs
 		if (m_bJumper && !m_bBoarded && !m_bLanded && !m_bLandSent)
 			Board();
@@ -698,7 +745,16 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		if (m_bJumper && !m_bBoarded)
 			return;
 		if (!m_bJumper)
+		{
 			ApplyDrag(ph, timeSlice, true);
+			// cargo hangs under its canopy as one: the load is turned with the canopy against the airflow (upright
+			// until it opens, then leaning back at most m_fMaxTilt while the aircraft's speed bleeds off), not left
+			// to tumble under it
+			IEntity cargo = GetLoad();
+			// not once it is down to the ground (or resting on a roof or a tree): the contact settles it
+			if (cargo && !m_bLanded && !m_bLandSent && HeightAboveGround() > m_fLandHeight + 1 && ph.GetVelocity().Length() > 1)
+				AlignCanopy(ph, cargo);
+		}
 
 		// landed: near the ground, or (a roof, a tree) not coming down any more
 		float now = Now();
@@ -787,7 +843,8 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		Replication.BumpMe();
 		StopCanopy();
 		StartCollapse();
-		GetGame().GetCallqueue().CallLater(RemoveCanopy, m_fRemoveDelay * 1000);
+		// cleaned up shortly after the collapse has finished
+		GetGame().GetCallqueue().CallLater(RemoveCanopy, (Math.Max(m_fCollapseTime, 0) + m_fRemoveDelay) * 1000);
 	}
 
 	//! Every machine: the landed canopy collapses where it is, its physics stopped (the owner would keep simulating it)
@@ -842,7 +899,24 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		// on the ground below the canopy's origin (a jumper's seat, the top of the cargo): it lies flat there
 		vector origin = canopy.GetOrigin();
 		m_vPivotHere[1] = m_vPivotHere[1] - Math.Clamp(origin[1] - GroundBelow(origin), 0, 5);
-		if (!m_sCollapseBone.IsEmpty())
+		if (IsAnimated())
+		{
+			// the clip does the crumpling and falls toward the canopy's -Z: the canopy is turned so that is downwind,
+			// and lowered so the cloth ends on the ground here
+			m_fCollapseDrop = Math.Clamp(origin[1] - GroundBelow(origin), 0, 8) - m_fCollapseGround;
+			// a jumper's canopy has its own movement replication, which would keep putting a remote copy back where
+			// it landed: it has stopped, so that is switched off here and the collapse places it on each machine
+			NwkPlaneMovementComponent movement = NwkPlaneMovementComponent.Cast(canopy.FindComponent(NwkPlaneMovementComponent));
+			if (movement)
+				movement.SetRemotePlacement(false);
+			// placed in the world from here on (cargo may have tipped over, and may still roll): from how the canopy
+			// stands now to upright with its -Z downwind
+			canopy.GetWorldTransform(m_aCollapseRest);
+			m_vCollapseToZ = -dir.Normalized();
+			// it ends lying flat on the ground it fell on: along the slope there, never standing up from it
+			m_vCollapseUp = GroundNormal(origin - m_vCollapseToZ * 4);
+		}
+		else if (!m_sCollapseBone.IsEmpty())
 		{
 			Animation anim = canopy.GetAnimation();
 			if (anim)
@@ -861,11 +935,23 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 
 	protected void UpdateCollapse()
 	{
-		if (m_fCollapseStart < 0 || m_bCollapsed)
+		if (m_fCollapseStart < 0)
 			return;
+		if (m_bCollapsed)
+		{
+			// cloth on the ground stays where it fell, also when the cargo it is attached to still slides or rolls
+			if (IsAnimated() && GetOwner().GetParent())
+				UpdateAnimatedCollapse(1);
+			return;
+		}
 		float k = Math.Clamp((Now() - m_fCollapseStart) / m_fCollapseTime, 0, 1);
 		if (k >= 1)
 			m_bCollapsed = true;
+		if (IsAnimated())
+		{
+			UpdateAnimatedCollapse(k);
+			return;
+		}
 		// it leans slowly, then flops down; it crumples as it goes
 		float angle = m_fCollapseTilt * Math.DEG2RAD * k * k;
 		float ease = k * (2 - k);
@@ -891,6 +977,169 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			canopy.SetLocalTransform(res);
 		}
 		canopy.Update();
+	}
+
+	//! An animated canopy: turned about its own up axis toward downwind while it is still standing (the first third),
+	//! and lowered to the ground as the clip brings it down
+	protected void UpdateAnimatedCollapse(float k)
+	{
+		float turn = Math.Clamp(k * 3, 0, 1);
+		turn = turn * turn * (3 - 2 * turn);
+		vector res[4];
+		UprightBasis(vector.Lerp(m_aCollapseRest[1], m_vCollapseUp, turn), vector.Lerp(m_aCollapseRest[2], m_vCollapseToZ, turn), m_vCollapseToZ, res);
+		res[3] = m_aCollapseRest[3] - vector.Up * (m_fCollapseDrop * k * k);
+		IEntity canopy = GetOwner();
+		canopy.SetWorldTransform(res);
+		canopy.Update();
+	}
+
+	//! Axes with the given up and, as near as that allows, the given forward (`spare` when forward runs along up)
+	protected void UprightBasis(vector up, vector forward, vector spare, out vector mat[4])
+	{
+		if (up.Length() < 0.001)
+			up = vector.Up;
+		up.Normalize();
+		vector z = forward - up * vector.Dot(forward, up);
+		if (z.Length() < 0.01)
+			z = spare - up * vector.Dot(spare, up);
+		if (z.Length() < 0.01)
+			z = Vector(up[1], -up[0], 0);
+		z.Normalize();
+		mat[0] = Cross(up, z);
+		mat[1] = up;
+		mat[2] = z;
+	}
+
+	protected vector Cross(vector a, vector b)
+	{
+		return Vector(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! The canopy has a rig and an animation graph with the Open variable (the R3D canopies); the plain ones do not
+	bool IsAnimated()
+	{
+		return m_iVarOpen >= 0;
+	}
+
+	protected void BindAnimation(IEntity owner)
+	{
+		m_AnimCtrl = AnimationControllerComponent.Cast(owner.FindComponent(AnimationControllerComponent));
+		if (!m_AnimCtrl)
+			return;
+		m_iVarOpen = m_AnimCtrl.BindFloatVariable(ANIM_VAR_OPEN);
+		m_iVarWind = m_AnimCtrl.BindFloatVariable(ANIM_VAR_WIND);
+		m_iVarCollapse = m_AnimCtrl.BindFloatVariable(ANIM_VAR_COLLAPSE);
+	}
+
+	//! Every machine that draws: opening (timed from when this machine saw it open, over m_fOpenTime like the drag),
+	//! the billow's liveliness from the wind and from how fast the canopy is carried sideways, and the collapse
+	protected void UpdateAnimation(float timeSlice)
+	{
+		if (System.IsConsoleApp())
+			return;
+		// a copy created by replication can have its graph ready only after the first frames: bound again until it is
+		if (!IsAnimated() && m_AnimCtrl && m_iAnimBindTries < 120)
+		{
+			m_iAnimBindTries++;
+			BindAnimation(GetOwner());
+		}
+		if (!IsAnimated())
+			return;
+		float now = Now();
+		if (IsOpen() && m_fAnimOpenedAt < 0)
+			m_fAnimOpenedAt = now;
+		float open = 0;
+		if (m_bAnimOpenSettled)
+			open = 1;
+		else if (m_fAnimOpenedAt >= 0)
+		{
+			open = 1;
+			if (m_fOpenTime > 0)
+				open = Math.Clamp((now - m_fAnimOpenedAt) / m_fOpenTime, 0, 1);
+		}
+		float collapse = 0;
+		if (m_bCollapsed)
+			collapse = 1;
+		else if (m_fCollapseStart >= 0 && m_fCollapseTime > 0)
+			collapse = Math.Clamp((now - m_fCollapseStart) / m_fCollapseTime, 0, 1);
+		// the billow only shows on a full canopy in the air: packed, opening or coming down it costs nothing
+		if (open >= 1 && collapse <= 0)
+			UpdateAnimWind(timeSlice);
+		ShowAnimVariable(m_iVarOpen, open, m_fShownOpen);
+		ShowAnimVariable(m_iVarWind, m_fAnimWind, m_fShownWind);
+		ShowAnimVariable(m_iVarCollapse, collapse, m_fShownCollapse);
+	}
+
+	//! Airflow across the canopy: the wind, and the canopy's own drift (from its movement on this machine, which a
+	//! remote copy has too)
+	protected void UpdateAnimWind(float timeSlice)
+	{
+		vector pos = GetOwner().GetOrigin();
+		vector vel = vector.Zero;
+		if (m_bAnimLastPosSet && timeSlice > 0.0001)
+			vel = (pos - m_vAnimLastPos) * (1 / timeSlice);
+		m_vAnimLastPos = pos;
+		m_bAnimLastPosSet = true;
+		vector wind = WindVector();
+		vector across = vel + wind;
+		across[1] = 0;
+		float want = 0;
+		if (m_fGustWind > 0)
+			want = Math.Clamp((wind.Length() * 0.7 + across.Length() * 0.3) / m_fGustWind, 0, 1);
+		m_fAnimWind = m_fAnimWind + (want - m_fAnimWind) * Math.Clamp(timeSlice * 0.8, 0, 1);
+	}
+
+	//! A graph variable is written only when it has changed
+	protected void ShowAnimVariable(int id, float value, inout float shown)
+	{
+		// small steps are skipped, but never the last one onto 0 or 1 (the clip's end pose)
+		if (id < 0 || value == shown || (value > 0 && value < 1 && Math.AbsFloat(value - shown) < 0.0005))
+			return;
+		shown = value;
+		m_AnimCtrl.SetFloatVariable(id, value);
+	}
+
+	//! A canopy that reaches this machine already open or already down (streamed in, or a late joiner) is shown that
+	//! way at once: the opening and the collapse are only played for a change this machine saw happen
+	protected void ShowStreamedState()
+	{
+		if (!IsAnimated() || Simulates())
+			return;
+		if (m_bOpen && m_fOpenedAt < 0)
+			m_bAnimOpenSettled = true;
+		if (m_bLanded && m_fCollapseStart < 0)
+		{
+			StopCanopy();
+			StartCollapse();
+			if (m_fCollapseStart >= 0)
+			{
+				m_bCollapsed = true;
+				UpdateAnimatedCollapse(1);
+			}
+		}
+	}
+
+	//! Tests: what this machine's copy is showing (0..1 each; -1 when the canopy is not animated)
+	float GetAnimOpen()
+	{
+		if (!IsAnimated())
+			return -1;
+		return m_AnimCtrl.GetFloatVariable(m_iVarOpen);
+	}
+
+	float GetAnimWind()
+	{
+		if (m_iVarWind < 0)
+			return -1;
+		return m_AnimCtrl.GetFloatVariable(m_iVarWind);
+	}
+
+	float GetAnimCollapse()
+	{
+		if (m_iVarCollapse < 0)
+			return -1;
+		return m_AnimCtrl.GetFloatVariable(m_iVarCollapse);
 	}
 
 	//! In the canopy's frame: turned by angle (radians) about the level axis through the pivot that tips its top
@@ -970,6 +1219,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	override void OnPostInit(IEntity owner)
 	{
 		m_Rpl = RplComponent.Cast(owner.FindComponent(RplComponent));
+		BindAnimation(owner);
 		SetEventMask(owner, EntityEvent.FRAME | EntityEvent.SIMULATE);
 	}
 

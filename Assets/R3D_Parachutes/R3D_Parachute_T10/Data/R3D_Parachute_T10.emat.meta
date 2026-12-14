@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{C7AA11523AFC6802}Assets/R3D_Parachutes/R3D_Parachute_T10/Data/R3D_Parachute_T10.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

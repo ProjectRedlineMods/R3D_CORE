@@ -1,0 +1,16 @@
+AnimSetTemplateSource {
+ Groups {
+  AnimSetTemplateSource_AnimationGroup "{7C3A6C0F7BEAA0D1}" {
+   Name "Canopy"
+   Animations {
+    "Billow"
+    "BillowGust"
+    "Collapse"
+    "Open"
+   }
+   Columns {
+    "Main"
+   }
+  }
+ }
+}

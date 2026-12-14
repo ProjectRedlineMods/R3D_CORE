@@ -1,0 +1,46 @@
+AnimSrcGraphFile {
+ Sheets {
+  AnimSrcGraphSheet Canopy {
+   Nodes {
+    AnimSrcNodeBlend MasterControl {
+     EditorPos 0 0
+     BlendWeight "clamp(Collapse * 8, 0, 1)"
+     Child0 "Flying"
+     Child1 "CollapsePose"
+    }
+    AnimSrcNodeBlend Flying {
+     EditorPos -3 -2
+     BlendWeight "clamp((Open - 0.85) / 0.15, 0, 1)"
+     Child0 "OpenPose"
+     Child1 "Billow"
+    }
+    AnimSrcNodeBlend Billow {
+     EditorPos -6 0
+     BlendWeight "Wind"
+     Child0 "BillowCalm"
+     Child1 "BillowGust"
+    }
+    AnimSrcNodeSource BillowCalm {
+     EditorPos -9 -1
+     Source "Canopy.Main.Billow"
+     Looptype Loop
+    }
+    AnimSrcNodeSource BillowGust {
+     EditorPos -9 1
+     Source "Canopy.Main.BillowGust"
+     Looptype Loop
+    }
+    AnimSrcNodePose OpenPose {
+     EditorPos -6 -3
+     Source "Canopy.Main.Open"
+     Time "Open"
+    }
+    AnimSrcNodePose CollapsePose {
+     EditorPos -3 2
+     Source "Canopy.Main.Collapse"
+     Time "Collapse"
+    }
+   }
+  }
+ }
+}
