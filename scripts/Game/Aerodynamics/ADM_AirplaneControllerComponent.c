@@ -75,6 +75,11 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		m_AirplaneInput = ADM_AirplaneInput.Cast(owner.FindComponent(ADM_AirplaneInput));
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
 		m_CameraManager = GetGame().GetCameraManager();
+
+		// The damage manager reference the vanilla VehicleControllerComponent.OnPostInit sets, without calling it (its event
+		// handlers would also hand empty aircraft to the garbage system). Vanilla's ValidateCanMove, called from the vehicle
+		// damage manager's collision handling, reads it unchecked, so every hard collision threw a null pointer.
+		m_DamageManager = SCR_VehicleDamageManagerComponent.Cast(owner.FindComponent(SCR_VehicleDamageManagerComponent));
 		
 		if (m_CameraManager)
 			m_fFOVMax = m_CameraManager.GetVehicleFOV();
