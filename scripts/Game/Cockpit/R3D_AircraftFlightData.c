@@ -62,6 +62,13 @@ class R3D_AircraftFlightData
 		m_bHasLastVelocity = true;
 	}
 
+	//! Call when Update() resumes after a pause: the velocity kept from before the pause would otherwise be read as
+	//! one frame's change (a spike in G and acceleration)
+	void ResetHistory()
+	{
+		m_bHasLastVelocity = false;
+	}
+
 	//------------------------------------------------------------------------------------------------
 	//! World velocity, m/s
 	vector GetVelocity()

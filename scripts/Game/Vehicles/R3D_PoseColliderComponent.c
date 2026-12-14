@@ -20,7 +20,7 @@ class R3D_PoseCollider
 }
 
 [ComponentEditorProps(category: "R3D/Vehicles", description: "Switches body colliders of moving parts (ramps, hatches) on only while the part is in the pose they were modelled in")]
-class R3D_PoseColliderComponentClass : ScriptComponentClass
+class R3D_PoseColliderComponentClass : ScriptGameComponentClass
 {
 }
 
@@ -30,13 +30,22 @@ class R3D_PoseColliderComponentClass : ScriptComponentClass
 //! ramp closed). This component removes each listed collider from all collision while its signal is away from the
 //! modelled pose and restores the model's own layers when the part returns to it.
 //! Runs on every machine from the replicated signals, so the server simulation and the clients agree.
-class R3D_PoseColliderComponent : ScriptComponent
+class R3D_PoseColliderComponent : ScriptGameComponent
 {
 	[Attribute("", UIWidgets.Object, "Body colliders of moving parts and the signals that move them")]
 	protected ref array<ref R3D_PoseCollider> m_aColliders;
 
 	protected SignalsManagerComponent m_Signals;
 	protected bool m_bBound;
+
+	//------------------------------------------------------------------------------------------------
+	//! A plain ScriptComponent gets no EOnFrame on a remote proxy (see R3D_AircraftFrameComponent), so a passenger
+	//! of an aircraft another machine owns kept every collider in its modelled pose. The frame code only switches
+	//! the local collision layers of the listed colliders from the replicated signals, which is right on every machine.
+	override event protected bool OnTicksOnRemoteProxy()
+	{
+		return true;
+	}
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)

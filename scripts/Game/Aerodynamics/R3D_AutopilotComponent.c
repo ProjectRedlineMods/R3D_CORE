@@ -118,6 +118,15 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("1", desc: "Part of the flare height below which the power goes to idle (1: from the start of the flare). Lower for an aircraft that loses speed quickly with the power off: it keeps its approach power until this close to the runway")]
 	protected float m_fFlareIdleFrac;
 
+	[Attribute("0", desc: "Crosswind landing: wheel height (m) below which the flare turns the nose onto the runway heading with the rudder, so the wheels touch pointing down the runway and not across it. 0: no rudder in the flare (the aircraft lands with whatever crab the wind gives it). Set per aircraft: a second or so before touchdown at its flare sink rate")]
+	protected float m_fDecrabHeight;
+
+	[Attribute("0.1", desc: "Crosswind landing: rudder (0..1) per degree the nose is off the runway heading, below m_fDecrabHeight")]
+	protected float m_fDecrabGain;
+
+	[Attribute("0", desc: "Rudder (0..1) taken off per degree a second the nose is swinging, in the flare alignment and on the landing roll. 0: none. For an aircraft whose rudder swings the nose from side to side on the runway at speed (a strong crosswind)")]
+	protected float m_fYawDamping;
+
 	[Attribute("4", UIWidgets.EditBox, "Landing attitude the flare raises the nose to, so the main wheels touch first, degrees", category: "Landing")]
 	protected float m_fTouchdownPitch;
 
@@ -346,6 +355,8 @@ class R3D_AutopilotComponent : ScriptComponent
 	[RplProp()]
 	protected bool m_bColdStart;		// the last taxi or takeoff command started the engines: wait m_fEngineStartTime
 	[RplProp()]
+	protected int m_iColdStartSeq;		// bumped by every cold start: each machine arms its wait once per start
+	[RplProp()]
 	protected int m_iTakeoffSeq;		// bumped by every takeoff command
 
 	// taxi and takeoff (on the simulating machine)
@@ -360,6 +371,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected int m_iTakeoffSeqSeen;
 	protected R3D_ETakeoffPhase m_eTakeoffPhase;
 	protected float m_fTakeoffPhaseAt;
+	protected int m_iColdStartSeqSeen;
 	protected float m_fEngineStartAt = -1;	//!< when this machine first saw the engines starting (-1: not starting)
 	protected float m_fAirborneSince = -1;
 	protected float m_fFlapsUpAt = -1;
@@ -493,6 +505,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	{
 		if (!IsAuthority())
 			return;
+		ClearQueued();
 		m_eMode = R3D_EAutopilotMode.HOLD;
 		m_fHeading = heading;
 		m_fAltitude = altitude;
@@ -506,6 +519,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	{
 		if (!IsAuthority() || points.IsEmpty())
 			return;
+		ClearQueued();
 		m_eMode = R3D_EAutopilotMode.ROUTE;
 		m_aRoute.Copy(points);
 		m_iRouteIndex = 0;
@@ -521,6 +535,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	{
 		if (!IsAuthority())
 			return;
+		ClearQueued();
 		SetSpeed(speedKmh);
 		m_eMode = R3D_EAutopilotMode.ORBIT;
 		m_vOrbitCentre = centre;
@@ -594,6 +609,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			return;
 		if (threshold[1] <= 0)
 			threshold[1] = GetOwner().GetWorld().GetSurfaceY(threshold[0], threshold[2]);
+		ClearQueued();	// (SetTaxiAfterLanding is called after this)
 		m_eMode = R3D_EAutopilotMode.LAND;
 		m_vRwyThreshold = threshold;
 		m_fRwyHeading = heading;
@@ -615,6 +631,28 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_bStopSent = false;
 		m_sGoAroundReason = "";
 		ResetLanding();
+	}
+
+	//! This machine takes over an aircraft that is landing (or flies it again after a pilot let go): its landing state
+	//! is this machine's old one, or none. On the wheels it is the rollout; just above the runway it climbs away for another
+	//! approach (the flare cannot be picked up half-way); otherwise the approach starts afresh from where it is.
+	//! A landing commanded while already on the wheels or just above the runway is treated the same way on every machine.
+	protected void ResumeLandingLocal(IEntity owner, float pitch)
+	{
+		StartLandingLocal();
+		vector pos = owner.GetOrigin();
+		BaseWorld world = owner.GetWorld();
+		float wheelAGL = pos[1] - Math.Max(world.GetSurfaceY(pos[0], pos[2]), 0) - m_fWheelHeight;
+		float now = world.GetWorldTime() / 1000.0;
+		if (wheelAGL < 0.6)
+		{
+			m_eLandPhase = R3D_ELandPhase.ROLLOUT;
+			m_fRolloutAt = now;
+			m_fGroundSince = now;
+			m_fPitchWant = pitch;
+		}
+		else if (wheelAGL < Math.Max(FlareHeight() * 2, 40))
+			m_eLandPhase = R3D_ELandPhase.GOAROUND;
 	}
 
 	protected void ResetLanding()
@@ -726,9 +764,11 @@ class R3D_AutopilotComponent : ScriptComponent
 	}
 
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
-	protected void RpcAsk_AbortLanding()
+	protected void RpcAsk_AbortLanding(int landingSeq)
 	{
-		AbortLanding();
+		// a late request from an earlier landing does not replace a newer command with an orbit
+		if (landingSeq == m_iLandingSeq && m_eMode == R3D_EAutopilotMode.LAND)
+			AbortLanding();
 	}
 
 	//! Simulating owner (a client) reached waypoint index: the authority moves on (only if it is still that one)
@@ -808,11 +848,12 @@ class R3D_AutopilotComponent : ScriptComponent
 	{
 		if (!IsAuthority() || path.IsEmpty())
 			return;
+		ClearQueued();	// (SetTakeoffAfterTaxi is called after this)
 		// a cold aircraft is started first; the taxi waits for the engines (see EnginesReady)
-		if (m_Controller && !m_Controller.IsEngineOn())
+		if (m_Controller && (!m_Controller.IsEngineOn() || !m_Controller.IsAnyEngineOn()))
 		{
 			m_bColdStart = true;
-			m_fEngineStartAt = -1;	// the wait runs afresh from this start
+			m_iColdStartSeq++;	// the wait runs afresh from this start, on whichever machine simulates
 			m_Controller.StartEngines();
 		}
 		else if (m_fEngineStartAt < 0 || GetOwner().GetWorld().GetWorldTime() / 1000.0 - m_fEngineStartAt >= m_fEngineStartTime)
@@ -853,14 +894,20 @@ class R3D_AutopilotComponent : ScriptComponent
 	{
 		if (!IsAuthority())
 			return;
+		if (!m_Input)
+		{
+			Print("R3D_AutopilotComponent: no ADM_AirplaneInput on this aircraft, takeoff not started", LogLevel.ERROR);
+			return;
+		}
+		ClearQueued();
 		if (threshold[1] <= 0)
 			threshold[1] = GetOwner().GetWorld().GetSurfaceY(threshold[0], threshold[2]);
 		// a cold aircraft is started the way a pilot starts it: the engines spool up to idle with their start-up sound,
 		// and the run-up waits for them (see the LINEUP to RUNUP step)
-		if (m_Controller && !m_Controller.IsEngineOn())
+		if (m_Controller && (!m_Controller.IsEngineOn() || !m_Controller.IsAnyEngineOn()))
 		{
 			m_bColdStart = true;
-			m_fEngineStartAt = -1;	// the wait runs afresh from this start
+			m_iColdStartSeq++;	// the wait runs afresh from this start, on whichever machine simulates
 			m_Controller.StartEngines();
 		}
 		else if (m_fEngineStartAt < 0 || GetOwner().GetWorld().GetWorldTime() / 1000.0 - m_fEngineStartAt >= m_fEngineStartTime)
@@ -886,6 +933,14 @@ class R3D_AutopilotComponent : ScriptComponent
 	void EngageTakeoffRunway(notnull R3D_AirfieldRunway runway)
 	{
 		EngageTakeoff(runway.GetThreshold(GetOwner().GetWorld()), runway.m_fHeading, runway.m_fLength);
+	}
+
+	//! A fresh command: nothing queued behind the command it replaces is carried over (a landing replaced by one at
+	//! another airfield went on to taxi toward the first airfield's node)
+	protected void ClearQueued()
+	{
+		m_NextTaxiAirfield = null;
+		m_NextTakeoffRunway = null;
 	}
 
 	//! After the landing now flown: taxi on to an airfield node as the rollout slows to taxi speed, without stopping
@@ -914,9 +969,13 @@ class R3D_AutopilotComponent : ScriptComponent
 			return false;
 		R3D_AirfieldData af = m_NextTaxiAirfield;
 		string node = m_sNextTaxiNode;
+		R3D_AirfieldRunway thenTakeoff = m_NextTakeoffRunway;	// a takeoff queued behind this taxi stays queued
 		m_NextTaxiAirfield = null;
 		if (EngageTaxiTo(af, node))
+		{
+			m_NextTakeoffRunway = thenTakeoff;
 			return true;
+		}
 		Print(string.Format("R3D_AutopilotComponent: no taxi path to %1 after the landing", node), LogLevel.WARNING);
 		return false;
 	}
@@ -1009,8 +1068,10 @@ class R3D_AutopilotComponent : ScriptComponent
 			m_fEngineStartAt = -1;
 			return;
 		}
-		if (m_fEngineStartAt >= 0)
-			return;	// already waiting: a repeated command does not restart or cut the wait
+		if (m_iColdStartSeq == m_iColdStartSeqSeen)
+			return;	// this start's wait is already running or done here: a repeated command does not restart or cut it
+		m_iColdStartSeqSeen = m_iColdStartSeq;
+		m_fEngineStartAt = -1;
 		IEntity owner = GetOwner();
 		if (owner.GetPhysics() && owner.GetPhysics().GetVelocity().Length() > 1)
 			return;
@@ -1330,6 +1391,8 @@ class R3D_AutopilotComponent : ScriptComponent
 				StartTaxiLocal();
 			else if (m_eMode == R3D_EAutopilotMode.TAKEOFF)
 				StartTakeoffLocal();
+			else if (m_eMode == R3D_EAutopilotMode.LAND)
+				ResumeLandingLocal(owner, pitch);
 		}
 		m_bFlying = true;
 		// rates for the damping, lightly filtered over a fixed time (a per-frame factor delays them more at a higher
@@ -1591,7 +1654,16 @@ class R3D_AutopilotComponent : ScriptComponent
 			throttleTarget = 0;	// power to idle in the flare
 		m_fThrottle = Slew(m_fThrottle, throttleTarget, m_fThrottleSlew * timeSlice);
 
-		m_Input.SetPilotControls(m_fAileron * m_iRollRightSign, m_fElevator * m_iPullSign, 0);
+		// crosswind: just before the wheels touch, the nose onto the runway heading (m_fDecrabHeight, per aircraft)
+		float rudder = 0;
+		if (flare && m_fDecrabHeight > 0 && m_fWheelAGL < m_fDecrabHeight)
+		{
+			float rh = m_fRwyHeading * Math.DEG2RAD;
+			vector rwyLocal = owner.VectorToLocal(Vector(Math.Sin(rh), 0, Math.Cos(rh)));
+			float noseOff = Math.Atan2(rwyLocal[0], rwyLocal[2]) * Math.RAD2DEG;	// runway right of the nose: positive
+			rudder = Math.Clamp(noseOff * m_fDecrabGain - m_fTurnRate * m_fYawDamping, -1, 1) * m_iYawRightSign;
+		}
+		m_Input.SetPilotControls(m_fAileron * m_iRollRightSign, m_fElevator * m_iPullSign, rudder);
 		m_Input.SetPilotThrust(m_fThrottle);
 		m_Input.SetPilotSteer(0);
 	}
@@ -1682,7 +1754,7 @@ class R3D_AutopilotComponent : ScriptComponent
 					if (IsAuthority())
 						AbortLanding();
 					else
-						Rpc(RpcAsk_AbortLanding);
+						Rpc(RpcAsk_AbortLanding, m_iLandingSeqSeen);
 				}
 			}
 			return false;
@@ -1877,7 +1949,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		if (kmh > 60)
 			steerLim = 0.25;
 		float steer = Math.Clamp(e * 0.05, -steerLim, steerLim) * m_iYawRightSign;
-		float rudder = Math.Clamp(e * 0.08, -1, 1) * m_iYawRightSign;
+		float rudder = Math.Clamp(e * 0.08 - m_fTurnRate * m_fYawDamping, -1, 1) * m_iYawRightSign;
 
 		// idle on touchdown, reverse once the nose is down, idle again when slow; brakes after the nose is down
 		float throttleTarget = 0;

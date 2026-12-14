@@ -144,6 +144,14 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			written.Insert(surfaces[s].m_sSignal);
 		}
 
+		// a gear entry without its point is dropped (it would stop the whole aircraft's set-up here, and the frame code after)
+		for (int g = m_Gear.Count() - 1; g >= 0; g--)
+		{
+			if (m_Gear[g] && m_Gear[g].m_vPosition)
+				continue;
+			Print("ADM_FixedWingSimulation: landing gear entry " + g + " has no m_vPosition point and is ignored: " + owner.GetPrefabData().GetPrefabName(), LogLevel.ERROR);
+			m_Gear.RemoveOrdered(g);
+		}
 		foreach (ADM_LandingGear gear: m_Gear)
 		{
 			gear.m_vPosition.Init(owner);
@@ -697,12 +705,12 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			
 			if (simulates && m_bGearDeployed[i] && m_fGearStates[i] < 1 && !(gear.m_fRotationRate <= 0 || gear.m_fRotationAngle == 0))
 			{
-				m_fGearStates[i] = Math.Clamp(m_fGearStates[i] + gear.m_fRotationRate/gear.m_fRotationAngle * timeSlice, 0, 1);
+				m_fGearStates[i] = Math.Clamp(m_fGearStates[i] + gear.m_fRotationRate/Math.AbsFloat(gear.m_fRotationAngle) * timeSlice, 0, 1);
 			}
 			
 			if (simulates && !m_bGearDeployed[i] && m_fGearStates[i] > 0 && !(gear.m_fRotationRate <= 0 || gear.m_fRotationAngle == 0))
 			{
-				m_fGearStates[i] = Math.Clamp(m_fGearStates[i] - gear.m_fRotationRate/gear.m_fRotationAngle * timeSlice, 0, 1);
+				m_fGearStates[i] = Math.Clamp(m_fGearStates[i] - gear.m_fRotationRate/Math.AbsFloat(gear.m_fRotationAngle) * timeSlice, 0, 1);
 			}
 			
 			i++;

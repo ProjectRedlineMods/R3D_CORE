@@ -150,9 +150,24 @@ class R3D_StoresFire
 
 		for (int i = 0; i < shots; i++)
 		{
-			BaseMuzzleComponent muzzle = NextLoadedStore(stores);
-			if (!muzzle)
-				break;	// group is empty
+			BaseMuzzleComponent muzzle;
+			if (mode == EWeaponGroupFireMode.SALVO)
+			{
+				// every station once: an empty station is skipped, not replaced by a second round from another
+				muzzle = stores[i];
+				if (FreeRounds(muzzle) <= 0)
+					continue;
+			}
+			else
+			{
+				muzzle = NextLoadedStore(stores);
+				if (!muzzle)
+					break;	// group is empty
+			}
+
+			// The ammo count only drops when the queued shot runs, so the round is booked now: otherwise every shot
+			// of this press (and of a ripple still running) is planned against the same unchanged counts
+			Book(muzzle);
 
 			// Every round launches from the call queue, outside the frame update that read the fire input
 			GetGame().GetCallqueue().CallLater(FireOne, interval * i, false, muzzle, gunner);
@@ -160,7 +175,51 @@ class R3D_StoresFire
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! Next station, round robin, that still has a loaded barrel
+	// Rounds of each station already given to a queued shot that has not run yet
+	protected ref map<BaseMuzzleComponent, int> m_mBooked = new map<BaseMuzzleComponent, int>();
+	protected int m_iBookedTotal;
+
+	//------------------------------------------------------------------------------------------------
+	//! Loaded rounds of the station that no queued shot has taken yet
+	protected int FreeRounds(BaseMuzzleComponent muzzle)
+	{
+		if (!muzzle)
+			return 0;
+
+		int booked;
+		m_mBooked.Find(muzzle, booked);
+		return muzzle.GetAmmoCount() - booked;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void Book(BaseMuzzleComponent muzzle)
+	{
+		int booked;
+		m_mBooked.Find(muzzle, booked);
+		m_mBooked.Set(muzzle, booked + 1);
+		m_iBookedTotal++;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! A queued shot runs (or finds its store gone): its round is no longer booked
+	protected void Unbook(BaseMuzzleComponent muzzle)
+	{
+		m_iBookedTotal--;
+		if (m_iBookedTotal <= 0)
+		{
+			// nothing queued: also drops entries of stores deleted meanwhile
+			m_iBookedTotal = 0;
+			m_mBooked.Clear();
+			return;
+		}
+
+		int booked;
+		if (muzzle && m_mBooked.Find(muzzle, booked) && booked > 0)
+			m_mBooked.Set(muzzle, booked - 1);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Next station, round robin, that still has a loaded barrel no queued shot has taken
 	protected BaseMuzzleComponent NextLoadedStore(array<BaseMuzzleComponent> stores)
 	{
 		int count = stores.Count();
@@ -168,15 +227,25 @@ class R3D_StoresFire
 		{
 			BaseMuzzleComponent muzzle = stores[m_iNextStation % count];
 			m_iNextStation = (m_iNextStation + 1) % count;
-			if (muzzle.GetAmmoCount() > 0)
+			if (FreeRounds(muzzle) > 0)
 				return muzzle;
 		}
 		return null;
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! The character the released rounds are credited to: the occupant of the pilot seat the vehicle controller
+	//! is flown from, else of any occupied pilot seat (the first pilot slot in the list can be an empty one)
 	protected IEntity GetPilot()
 	{
+		Vehicle vehicle = Vehicle.Cast(m_Vehicle);
+		if (vehicle)
+		{
+			IEntity pilot = vehicle.GetPilot();
+			if (pilot)
+				return pilot;
+		}
+
 		BaseCompartmentManagerComponent compartments = BaseCompartmentManagerComponent.Cast(m_Vehicle.FindComponent(BaseCompartmentManagerComponent));
 		if (!compartments)
 			return null;
@@ -185,7 +254,7 @@ class R3D_StoresFire
 		compartments.GetCompartments(slots);
 		foreach (BaseCompartmentSlot slot : slots)
 		{
-			if (PilotCompartmentSlot.Cast(slot))
+			if (PilotCompartmentSlot.Cast(slot) && slot.GetOccupant())
 				return slot.GetOccupant();
 		}
 		return null;
@@ -195,7 +264,14 @@ class R3D_StoresFire
 	//! Server: empty one loaded barrel of the store and launch its projectile
 	protected void FireOne(BaseMuzzleComponent muzzle, IEntity gunner)
 	{
+		Unbook(muzzle);
 		if (!muzzle || !m_Vehicle)
+			return;
+
+		// A ripple still queued when the aircraft is destroyed stops there: the wreck is still this entity and
+		// still carries its stores
+		SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.Cast(m_Vehicle.FindComponent(SCR_DamageManagerComponent));
+		if (damage && damage.IsDestroyed())
 			return;
 
 		IEntity store = muzzle.GetOwner();

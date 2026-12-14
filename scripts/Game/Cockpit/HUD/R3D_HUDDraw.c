@@ -329,6 +329,7 @@ class R3D_HUDDraw
 	//! Strokes of the Cyrillic capitals HUD labels use, by UTF-8 code (lead byte x 256 + second byte): polylines in a
 	//! letter box x 0..1 (left to right), y 0..1 (top to bottom), separated by -1
 	protected static ref map<int, string> s_mGlyphs;
+	protected static ref map<int, ref array<float>> s_mStrokes = new map<int, ref array<float>>();	// parsed s_mGlyphs
 
 	protected static array<float> GlyphStrokes(int code)
 	{
@@ -356,14 +357,19 @@ class R3D_HUDDraw
 			s_mGlyphs.Insert(0xD0A6, "0 0 0 1 0.9 1 0.9 0 -1 0.9 1 1.1 1 1.1 1.2");				// Ц
 			s_mGlyphs.Insert(0xD0A8, "0 0 0 1 1 1 1 0 -1 0.5 0 0.5 1");						// Ш
 		}
+		// parsed once per letter, not at every draw of it (callers only read the array)
+		array<float> strokes;
+		if (s_mStrokes.Find(code, strokes))
+			return strokes;
 		string def;
 		if (!s_mGlyphs.Find(code, def))
 			return null;
 		array<string> parts = {};
 		def.Split(" ", parts, true);
-		array<float> strokes = {};
+		strokes = {};
 		foreach (string part : parts)
 			strokes.Insert(part.ToFloat());
+		s_mStrokes.Insert(code, strokes);
 		return strokes;
 	}
 

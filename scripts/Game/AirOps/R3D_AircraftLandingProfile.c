@@ -64,27 +64,35 @@ class R3D_AircraftLandingProfile
 		if (!src)
 			return;
 		bool hasAutopilot;
+		// fuel weight is worked out after the loop: the mass component (its density) may come after the fuel manager
+		float fuelLitres = 0;
+		float kgPerLitre = 0.8;	// R3D_AircraftMassComponent's default
 		for (int i = 0, n = src.GetComponentCount(); i < n; i++)
 		{
 			IEntityComponentSource comp = src.GetComponent(i);
 			if (!comp)
 				continue;
 			string cls = comp.GetClassName();
+			// an aircraft mod may derive its own autopilot or mass component: match those by inheritance, as the
+			// flight's FindComponent does (the type is empty for engine classes scripts do not know)
+			typename type = cls.ToType();
 			if (cls == "RigidBody")
 				m_fEmptyKg = GetF(comp, "Mass", 0);
-			else if (cls == "R3D_AircraftMassComponent")
+			else if (cls == "R3D_AircraftMassComponent" || (type && type.IsInherited(R3D_AircraftMassComponent)))
 			{
 				m_fKgPerSupply = GetF(comp, "m_fKgPerSupply", 1.25);
 				m_fMaxPayloadKg = GetF(comp, "m_fMaxPayload", 19051);
+				kgPerLitre = GetF(comp, "m_fKgPerLitre", 0.8);
 			}
 			else if (cls.Contains("FuelManagerComponent"))
-				m_fFuelKg = InitialFuelLitres(comp) * 0.8;
-			else if (cls == "R3D_AutopilotComponent")
+				fuelLitres = InitialFuelLitres(comp);
+			else if (cls == "R3D_AutopilotComponent" || (type && type.IsInherited(R3D_AutopilotComponent)))
 			{
 				hasAutopilot = true;
 				ReadAutopilot(comp);
 			}
 		}
+		m_fFuelKg = fuelLitres * kgPerLitre;
 		if (m_fReferenceMass <= 0)
 			m_fReferenceMass = m_fEmptyKg;
 		m_bValid = hasAutopilot && m_fEmptyKg > 0;

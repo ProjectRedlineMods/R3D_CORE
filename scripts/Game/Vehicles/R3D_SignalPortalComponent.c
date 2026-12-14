@@ -28,7 +28,7 @@ class R3D_SignalPortal
 }
 
 [ComponentEditorProps(category: "R3D/Vehicles", description: "Opens light portals from animation signals, for parts that are not compartment doors (ramps, hatches)")]
-class R3D_SignalPortalComponentClass : ScriptComponentClass
+class R3D_SignalPortalComponentClass : ScriptGameComponentClass
 {
 }
 
@@ -36,7 +36,7 @@ class R3D_SignalPortalComponentClass : ScriptComponentClass
 //! ramp, a tail door) do not. This component maps those signals onto the portal opening of the vehicle's
 //! VehicleLightPortalComponent, so light and sound pass while the part is open.
 //! Visual and audio only: runs on every machine from the replicated signals and does nothing on a dedicated server.
-class R3D_SignalPortalComponent : ScriptComponent
+class R3D_SignalPortalComponent : ScriptGameComponent
 {
 	[Attribute("", UIWidgets.Object, "Portals and the signals that open them")]
 	protected ref array<ref R3D_SignalPortal> m_aPortals;
@@ -44,6 +44,15 @@ class R3D_SignalPortalComponent : ScriptComponent
 	protected SignalsManagerComponent m_Signals;
 	protected WorldSubsceneComponent m_Subscene;
 	protected bool m_bBound;
+
+	//------------------------------------------------------------------------------------------------
+	//! A plain ScriptComponent gets no EOnFrame on a remote proxy (see R3D_AircraftFrameComponent), so for a
+	//! passenger of an aircraft another machine owns the portals never opened. The frame code is visual and audio
+	//! only (local portal opening from the replicated signals), so it runs on every machine.
+	override event protected bool OnTicksOnRemoteProxy()
+	{
+		return true;
+	}
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
