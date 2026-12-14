@@ -1,0 +1,88 @@
+GenericEntity : "{1B915F6E9787F965}Prefabs/Weapons/Core/RocketPod_Base.et" {
+ ID "B6E655704EE770E2"
+ components {
+  WeaponSoundComponent "{5A8685198A9AEEDD}" {
+   Filenames {
+    "{EEAE2427DD990D12}Sounds/Weapons/AircraftWeapons/RocketPods/Weapons_RocketPods_Generic_Handling.acp"
+   }
+  }
+  InventoryItemComponent "{61B28C67FEC7ABBA}" {
+   Attributes SCR_ItemAttributeCollection "{61B2A217F4C03790}" {
+    ItemDisplayName UIInfo "{40626267B39D0A17}" {
+     Name "FAB-500 M-62"
+     Description "Ejector rack, 500 kg low-drag general purpose bomb"
+    }
+   }
+  }
+  MeshObject "{CFBAA4B701F95D69}" {
+   Object "{748DEB066F2B30F9}Assets/Weapons/HeavyWeapons/FAB500M62/FAB500M62_Rack.xob"
+  }
+  RigidBody "{D4F0A0B7ED53B8E7}" {
+   ModelGeometry 1
+   Static 1
+  }
+  WeaponComponent "{CFBAA4B706BA66E8}" {
+   components {
+    SCR_RocketEjectorMuzzleComponent "{61A6977B6DC1FE72}" {
+     components {
+      MultiBarrelMuzzleEffectComponent "{61A6977B64FD4BE6}" {
+       Enabled 0
+      }
+     }
+     MuzzleEndPositions {
+      PointInfo "{CF29BBA21DAF9AF4}" {
+       Offset 0 -0.2870 0.1
+      }
+     }
+     ProjectileSpawnPositions {
+      PointInfo "{FEC472FB3E6899DA}" {
+       Offset 0 -0.2870 0
+      }
+     }
+     ProjectilePositions {
+      InventoryStorageSlot rocket01 {
+       Offset 0 -0.2870 0
+       DisablePhysicsInteraction 1
+      }
+     }
+     EjectorInterface EjectorInterfaceFAB500M62 "{27C7259BBAF07D8D}" {
+     }
+     m_sDefaultAmmoPrefab "{D488DBEED1E04BF2}Prefabs/Weapons/Ammo/Ammo_Bomb_FAB500M62.et"
+    }
+   }
+   UIInfo WeaponUIInfo "{CC3BA6A2C42F09F4}" {
+    m_MagIndicator SCR_MagazineIndicatorConfiguration "{565ECA2FE3F0F3FB}" {
+     m_sMagazineLayout "{8A98061335A620E1}UI/layouts/HUD/WeaponInfo/SingleMagazineWidget_RocketPod.layout"
+     m_sOutline "magazine-rockets-outline"
+     m_sBackground "magazine-rockets-background"
+     m_sProgress "magazine-rockets-fill"
+     m_sProgressAlphaMask "magazine-rockets-alpha"
+     m_sEmptyMagazine "magazine-rockets-disabled"
+    }
+   }
+  }
+  ActionsManagerComponent "{A29AE67FF4D82B0F}" {
+   ActionContexts {
+    UserActionContext "{BBA30C2483FEC6D5}" {
+     ContextName "default"
+     Position PointInfo "{5A5AC463D89AA0B4}" {
+      Offset 0 -0.2870 0
+     }
+    }
+   }
+   additionalActions {
+    SCR_ResupplyRocketPodSupportStationAction "{62B2B72BF58B3573}" {
+     ActionTitle "Load FAB-500 M-62"
+     "Sort Priority" -100
+     m_ResupplyData SCR_ResupplyItemSupportStationData "{926C4C1C2B11E697}" {
+      m_sItemPrefab "{D488DBEED1E04BF2}Prefabs/Weapons/Ammo/Ammo_Bomb_FAB500M62.et"
+     }
+    }
+    SCR_RefundVehicleAmmoSupportStationAction "{62B2D3B0476BF33D}" {
+     CanAggregate 1
+     m_sSoundProject "{9DD9C6279F4489B4}Sounds/SupportStations/SupportStations_Vehicles.acp"
+    }
+   }
+  }
+ }
+}

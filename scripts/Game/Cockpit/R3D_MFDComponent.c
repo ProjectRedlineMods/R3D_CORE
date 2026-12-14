@@ -105,6 +105,7 @@ class R3D_MFDScreen
 	Widget m_wDimmer;
 	RTTextureWidget m_wRT;
 	IEntity m_Screen;
+	bool m_bFailed;	// layout or its RTTextureWidget missing: a prefab error, not tried again
 	ref array<TextWidget> m_aTextWidgets = {};	// of the current page, in line order
 	ref array<ref R3D_FlightText> m_aParsed = {};	// the current page's line texts, parsed once at BindPage
 	float m_fNextText;	// time of this screen's next text update (screens take turns, see EOnFrame)
@@ -144,6 +145,7 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 	protected vector m_vScreensCentre;	// model space, middle of the bound screens (the draw distance is measured from it)
 	protected bool m_bHasCentre;
 	protected bool m_bBound;
+	protected float m_fNextSetup;	// time of the next Setup while a screen is still unbound
 	protected bool m_bDrawing;
 	protected bool m_bAttached;	// render targets attached for the current m_bDrawing
 	protected bool m_bPowered;
@@ -257,7 +259,7 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 		bool all = true;
 		foreach (R3D_MFDScreen s : m_aScreens)
 		{
-			if (s.m_wRT)
+			if (s.m_wRT || s.m_bFailed)
 				continue;
 			EntitySlotInfo slot;
 			if (slots)
@@ -272,12 +274,17 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 			if (!s.m_wRoot)
 			{
 				Print("R3D_MFDComponent: cannot load layout " + s.m_sLayout, LogLevel.WARNING);
+				s.m_bFailed = true;	// while another screen's part is still awaited Setup runs again: not this one
 				continue;
 			}
 			s.m_wRT = RTTextureWidget.Cast(s.m_wRoot.FindAnyWidget(s.m_sRTWidget));
 			if (!s.m_wRT)
 			{
 				Print("R3D_MFDComponent: no RTTextureWidget " + s.m_sRTWidget + " in " + s.m_sLayout, LogLevel.WARNING);
+				// the layout is of no use without it: remove it, or each later Setup would create one more
+				s.m_wRoot.RemoveFromHierarchy();
+				s.m_wRoot = null;
+				s.m_bFailed = true;
 				continue;
 			}
 			s.m_wContent = s.m_wRoot.FindAnyWidget(s.m_sContentWidget);
@@ -341,6 +348,13 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 			return;
 		foreach (TextWidget t : s.m_aAllText)
 			t.SetText("");
+		// a blinking line of the page being left may be in its hidden half: show its widget again, the next page may
+		// use it for a line that does not blink (UpdateText only sets the visibility of blinking lines)
+		foreach (int b, R3D_FlightText old : s.m_aParsed)
+		{
+			if (old.m_bBlink && s.m_aTextWidgets.IsIndexValid(b) && s.m_aTextWidgets[b])
+				s.m_aTextWidgets[b].SetVisible(true);
+		}
 		s.m_aTextWidgets.Clear();
 		s.m_aParsed.Clear();
 		if (!s.m_aPages || !s.m_aPages.IsIndexValid(s.m_iPage))
@@ -440,8 +454,12 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 	{
 		super.EOnFrame(owner, timeSlice);
 		m_fTime += timeSlice;
-		if (!m_bBound)
+		// a screen part not attached yet (or never): look again twice a second, not every frame
+		if (!m_bBound && m_fTime >= m_fNextSetup)
+		{
+			m_fNextSetup = m_fTime + 0.5;
 			Setup(owner);
+		}
 		if (CheckWrecked(owner))
 			return;
 
@@ -469,9 +487,11 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 			m_fNextGauges = 0;
 			m_fBrightness = -1;
 			m_bPowered = !(m_bIgnorePower || m_Data.HasPower());	// apply the power state below
+			m_Data.ResetHistory();	// not updated while the screens were not drawn
 		}
 		if (!m_bDrawing)
 			return;
+		m_Data.Update(timeSlice);	// {G}, {ACC} and their gauges need the velocity history
 
 		// power: content shown or hidden on every screen the moment it changes
 		bool powered = m_bIgnorePower || m_Data.HasPower();

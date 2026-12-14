@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{91CA22AB4FB46D0E}Assets/Weapons/AircraftWeapons/APU68/data/APU68.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

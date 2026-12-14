@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{DDE2B29DF0982C5E}Configs/Weapons/Ammo/Ammo_30x165.conf"
+ Configurations {
+  ConfResourceClass PC {
+  }
+  ConfResourceClass XBOX_ONE : PC {
+  }
+  ConfResourceClass XBOX_SERIES : PC {
+  }
+  ConfResourceClass PS4 : PC {
+  }
+  ConfResourceClass PS5 : PC {
+  }
+  ConfResourceClass HEADLESS : PC {
+  }
+ }
+}

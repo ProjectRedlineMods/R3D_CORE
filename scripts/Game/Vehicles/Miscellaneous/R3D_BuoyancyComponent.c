@@ -51,7 +51,8 @@ class R3D_BuoyancyComponent : R3D_VehiclePartBaseComponent
 	vector m_rPoints[MAX_POINTS];
 	
 	int m_rNumSubmergedTriangles;
-	vector m_rSubmergedTrianglePoints[MAX_INDICES];
+	// MAX_PARTICLES = 2 x MAX_INDICES: a triangle cut by the water line is written as up to two triangles
+	vector m_rSubmergedTrianglePoints[MAX_PARTICLES];
 	float m_rTriangleAreas[MAX_INDICES];
 
 	float m_rWaterLineSize;

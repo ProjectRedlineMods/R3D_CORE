@@ -593,7 +593,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		float speed = flow.Length();
 		if (speed > 0.01)
 		{
-			float rho = ADM_InternationalStandardAtmosphere.GetValue(centre[1], ADM_ISAProperties.Density);
+			float rho = ADM_InternationalStandardAtmosphere.GetValue(centre[1], ADM_ISAProperties.Density);	// takes metres (it converts to km itself)
 			float drag = 0.5 * rho * speed * speed * m_fDragCoefficient * area;
 			// no more than stops the flow in one step: stable at any frame time
 			float dt = Math.Max(timeSlice, 0.001);

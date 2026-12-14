@@ -1,0 +1,4 @@
+MatPBRBasic {
+ BCRMap "{EDFC93F4780D4EB3}Assets/Weapons/AircraftWeapons/APU68/data/APU68_BCR.edds"
+ NMOMap "{341A0890863F8450}Assets/Weapons/AircraftWeapons/APU68/data/APU68_NMO.edds"
+}

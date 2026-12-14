@@ -49,7 +49,15 @@ class R3D_WeaponRecoilComponent : ScriptComponent
 				IEntity weapon = weaponSlot.GetWeaponEntity();
 				if (!weapon) return;
 				m_Muzzle = BaseMuzzleComponent.Cast(weapon.FindComponent(BaseMuzzleComponent));
-				m_iPreviousAmmoCount = m_Muzzle.GetAmmoCount();
+				if (!m_Muzzle)
+				{
+					// the muzzle is a child of the weapon component: ask the weapon for it
+					BaseWeaponComponent weaponComponent = BaseWeaponComponent.Cast(weapon.FindComponent(BaseWeaponComponent));
+					if (weaponComponent)
+						m_Muzzle = weaponComponent.GetCurrentMuzzle();
+				}
+				if (m_Muzzle)
+					m_iPreviousAmmoCount = m_Muzzle.GetAmmoCount();
 				
 				return;
 			}

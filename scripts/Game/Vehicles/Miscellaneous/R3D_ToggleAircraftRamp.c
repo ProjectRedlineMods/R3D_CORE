@@ -69,8 +69,22 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 		return best;
 	}
 
+	//! False for a prefab with no ramp states or without the airplane controller: the action then does nothing
+	//! and is not shown, instead of indexing an empty list (modulo zero in NextState) or calling a null controller
+	protected bool IsSetUp()
+	{
+		return m_AirplaneController && m_RampStates && !m_RampStates.IsEmpty();
+	}
+
 	int NextState(int from, bool inflight)
 	{
+		if (!m_RampStates || m_RampStates.IsEmpty())
+			return -1;
+
+		// a negative index would stay negative through the modulo
+		if (from < 0)
+			from = 0;
+
 		int idx = (from + 1) % m_RampStates.Count();
 		if (inflight)
 		{
@@ -99,16 +113,39 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 			}
 		}
 		
+		if (!IsSetUp())
+		{
+			Print(string.Format("R3D_ToggleAircraftRampAction: %1 has no ramp states or no ADM_AirplaneControllerComponent, action disabled", pOwnerEntity), LogLevel.WARNING);
+			return;
+		}
+
+		// A default state outside the list falls back to the first state
 		m_CurrentState = m_DefaultState;
+		if (!m_RampStates.IsIndexValid(m_CurrentState))
+		{
+			Print(string.Format("R3D_ToggleAircraftRampAction: default state %1 is not in the state list of %2, using 0", m_DefaultState, pOwnerEntity), LogLevel.WARNING);
+			m_CurrentState = 0;
+		}
+
 		if (Replication.IsServer())
 		{
 			m_AirplaneController.Rpc_Server_SetSignalValue(m_sSignal, m_RampStates[m_CurrentState].RampAngle);
 		}
 	}
-	
+
+	//! The vehicle moves: only states marked CanSetInFlight can be chosen. Without physics it counts as standing.
+	protected bool IsMoving()
+	{
+		Physics physics = GetOwner().GetPhysics();
+		return physics && physics.GetVelocity().LengthSq() > 1;
+	}
+
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		int idx = NextState(CurrentState(), GetOwner().GetPhysics().GetVelocity().LengthSq() > 1);
+		if (!IsSetUp())
+			return;
+
+		int idx = NextState(CurrentState(), IsMoving());
 		if (idx < 0) return;
 		m_CurrentState = idx;
 		if (Replication.IsServer())
@@ -168,7 +205,10 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 
 	override bool GetActionNameScript(out string outName)
 	{
-		int idx = NextState(CurrentState(), GetOwner().GetPhysics().GetVelocity().LengthSq() > 1);
+		if (!IsSetUp())
+			return false;
+
+		int idx = NextState(CurrentState(), IsMoving());
 		if (idx < 0) return false;
 		outName = string.Format("Set %1: %2", m_RampName, m_RampStates[idx].Name);
 		return true;
@@ -176,6 +216,6 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 	
 	override bool CanBeShownScript(IEntity user)
 	{
-		return true; // TODO: Would be better to have a check for hydraulics here
+		return IsSetUp(); // TODO: Would be better to have a check for hydraulics here
 	}
 }
