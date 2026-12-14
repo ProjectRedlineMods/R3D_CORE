@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{A4C999367D4C9BB1}Assets/Weapons/Ammo/Missiles/Kh25ML/data/Kh25ML.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

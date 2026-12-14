@@ -1,0 +1,61 @@
+MetaFileClass {
+ Name "{96DF1755E2D2369B}Assets/Weapons/Ammo/Missiles/Kh25ML/Kh25ML.xob"
+ Configurations {
+  FBXResourceClass PC {
+   MergeMeshes 0
+   ExportSkinning 0
+   ExportSceneHierarchy 1
+   MaterialAssigns {
+    MaterialAssignClass "{442EDBBDC538BD61}" {
+     SourceMaterial "Kh25ML"
+     AssignedMaterial "{A4C999367D4C9BB1}Assets/Weapons/Ammo/Missiles/Kh25ML/data/Kh25ML.emat"
+    }
+   }
+   MeshParams {
+    MeshParam Kh25ML {
+    }
+   }
+   GeometryParams {
+    GeometryParam UCX_Main {
+     LayerPreset "Prop"
+     SurfaceProperties {
+      "{CE9253778DD8FBDE}Common/Materials/Game/metal.gamemat"
+     }
+     Mass 0
+     Margin 0
+    }
+    GeometryParam UCX_Fire {
+     LayerPreset "FireView"
+     SurfaceProperties {
+      "{CE9253778DD8FBDE}Common/Materials/Game/metal.gamemat"
+     }
+     Mass 0
+     Margin 0
+    }
+   }
+   Common TXOCommonClass "{FBFF160DFEDBBFD6}" : "{0877E7C4BB2B2C9A}Configs/System/ResourceTypes/PC/MeshObjectCommon.conf" {
+   }
+   ApplicationVendor "Blender Foundation"
+   ApplicationName "Blender (stable FBX IO)"
+   ApplicationVersion "5.3.1"
+  }
+  FBXResourceClass XBOX_ONE : PC {
+   Common TXOCommonClass "{C5CD17E0E5C42641}" : "{9D5B6207F7628CE2}Configs/System/ResourceTypes/XBOX_ONE/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_SERIES : PC {
+   Common TXOCommonClass "{03ADF318428ED7C4}" : "{DD9F02115C764647}Configs/System/ResourceTypes/XBOX_SERIES/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS4 : PC {
+   Common TXOCommonClass "{0F8000EDCF569014}" : "{53EC476BC921D99A}Configs/System/ResourceTypes/PS4/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass HEADLESS : PC {
+   Common TXOCommonClass "{2913A224D2E911A2}" : "{3A5B3356978039E8}Configs/System/ResourceTypes/HEADLESS/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS5 : PC {
+  }
+ }
+}

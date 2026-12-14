@@ -24,3 +24,11 @@ EjectorInterfaceS8KOMClass EjectorInterfaceS8KOMSource;
 class EjectorInterfaceS8KOM : BaseEjectorInterface
 {
 }
+
+// Kh-25ML
+class EjectorInterfaceKh25MLClass {};
+EjectorInterfaceKh25MLClass EjectorInterfaceKh25MLSource;
+
+class EjectorInterfaceKh25ML : BaseEjectorInterface
+{
+}
