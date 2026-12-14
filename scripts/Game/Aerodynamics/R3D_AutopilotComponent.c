@@ -166,6 +166,9 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("3", UIWidgets.EditBox, "Run-up: seconds on the brakes with the power coming up and the flaps going out before the brakes come off", category: "Takeoff")]
 	protected float m_fRunupTime;
 
+	[Attribute("0", UIWidgets.EditBox, "Cold start: seconds from the engines being switched on until the autopilot lets the aircraft move (taxi, line-up, run-up). It holds on the parking brake with the power off until then, and until every running engine has reached idle. Set per aircraft to its engine start time (the engines' m_fSpinUpTime, plus any wait wanted on top); 0: move as soon as the engines are at idle", category: "Takeoff")]
+	protected float m_fEngineStartTime;
+
 	[Attribute("280", UIWidgets.EditBox, "Climb-out speed at the reference weight, km/h", category: "Takeoff")]
 	protected float m_fClimbOutSpeed;
 
@@ -341,6 +344,8 @@ class R3D_AutopilotComponent : ScriptComponent
 	[RplProp()]
 	protected int m_iTaxiSeq;			// bumped by every taxi command: the simulating owner starts it afresh
 	[RplProp()]
+	protected bool m_bColdStart;		// the last taxi or takeoff command started the engines: wait m_fEngineStartTime
+	[RplProp()]
 	protected int m_iTakeoffSeq;		// bumped by every takeoff command
 
 	// taxi and takeoff (on the simulating machine)
@@ -355,6 +360,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected int m_iTakeoffSeqSeen;
 	protected R3D_ETakeoffPhase m_eTakeoffPhase;
 	protected float m_fTakeoffPhaseAt;
+	protected float m_fEngineStartAt = -1;	//!< when this machine first saw the engines starting (-1: not starting)
 	protected float m_fAirborneSince = -1;
 	protected float m_fFlapsUpAt = -1;
 	protected bool m_bTakeoffDoneSent;
@@ -802,6 +808,20 @@ class R3D_AutopilotComponent : ScriptComponent
 	{
 		if (!IsAuthority() || path.IsEmpty())
 			return;
+		// a cold aircraft is started first; the taxi waits for the engines (see EnginesReady)
+		if (m_Controller && !m_Controller.IsEngineOn())
+		{
+			m_bColdStart = true;
+			m_fEngineStartAt = -1;	// the wait runs afresh from this start
+			m_Controller.StartEngines();
+		}
+		else if (m_fEngineStartAt < 0 || GetOwner().GetWorld().GetWorldTime() / 1000.0 - m_fEngineStartAt >= m_fEngineStartTime)
+		{
+			// warm (a wait still running is kept: a repeated command must not cut it short; by the clock, since with a
+			// client simulating the aircraft nothing here clears the start time)
+			m_bColdStart = false;
+			m_fEngineStartAt = -1;
+		}
 		m_eMode = R3D_EAutopilotMode.TAXI;
 		m_aTaxiPath.Copy(path);
 		m_fSpeed = m_fTaxiSpeed;
@@ -838,7 +858,18 @@ class R3D_AutopilotComponent : ScriptComponent
 		// a cold aircraft is started the way a pilot starts it: the engines spool up to idle with their start-up sound,
 		// and the run-up waits for them (see the LINEUP to RUNUP step)
 		if (m_Controller && !m_Controller.IsEngineOn())
+		{
+			m_bColdStart = true;
+			m_fEngineStartAt = -1;	// the wait runs afresh from this start
 			m_Controller.StartEngines();
+		}
+		else if (m_fEngineStartAt < 0 || GetOwner().GetWorld().GetWorldTime() / 1000.0 - m_fEngineStartAt >= m_fEngineStartTime)
+		{
+			// warm (a wait still running is kept: a repeated command must not cut it short; by the clock, since with a
+			// client simulating the aircraft nothing here clears the start time)
+			m_bColdStart = false;
+			m_fEngineStartAt = -1;
+		}
 		m_eMode = R3D_EAutopilotMode.TAKEOFF;
 		m_vRwyThreshold = threshold;
 		m_fRwyHeading = heading;
@@ -966,6 +997,51 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_bTaxiDoneSent = false;
 		m_fTaxiThrottleTrim = m_fTaxiThrottleStart;
 		m_fTaxiRemaining = 0;
+		ArmEngineStartWait();
+	}
+
+	//! A taxi or takeoff begins on this machine: after a cold start the wait runs from now (in full again on a machine
+	//! that takes the aircraft over while it still stands), not once the aircraft is moving
+	protected void ArmEngineStartWait()
+	{
+		if (!m_bColdStart)
+		{
+			m_fEngineStartAt = -1;
+			return;
+		}
+		if (m_fEngineStartAt >= 0)
+			return;	// already waiting: a repeated command does not restart or cut the wait
+		IEntity owner = GetOwner();
+		if (owner.GetPhysics() && owner.GetPhysics().GetVelocity().Length() > 1)
+			return;
+		m_fEngineStartAt = owner.GetWorld().GetWorldTime() / 1000.0;
+	}
+
+	//! Seconds this aircraft stands still after a cold start before the autopilot moves it (the prefab's value):
+	//! whatever times a taxi or takeoff from outside (a mission, a test) adds this to its own limit
+	float GetEngineStartTime()
+	{
+		return m_fEngineStartTime;
+	}
+
+	//! True once the aircraft may move under its own power: every running engine at idle, and m_fEngineStartTime
+	//! passed since this machine saw them starting. With no engine running it stays false (nothing to move with).
+	protected bool EnginesReady(float now)
+	{
+		if (!m_Controller)
+			return true;
+		if (!m_Controller.AreEnginesAtIdle())
+		{
+			if (m_fEngineStartAt < 0)
+				m_fEngineStartAt = now;
+			return false;
+		}
+		if (m_fEngineStartAt < 0)
+			return true;
+		if (now - m_fEngineStartAt < m_fEngineStartTime)
+			return false;
+		m_fEngineStartAt = -1;
+		return true;
 	}
 
 	protected void StartTakeoffLocal()
@@ -973,6 +1049,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_iTakeoffSeqSeen = m_iTakeoffSeq;
 		m_eTakeoffPhase = R3D_ETakeoffPhase.LINEUP;
 		m_fTakeoffPhaseAt = GetOwner().GetWorld().GetWorldTime() / 1000.0;
+		ArmEngineStartWait();
 		m_fAirborneSince = -1;
 		m_fFlapsUpAt = -1;
 		m_bTakeoffDoneSent = false;
@@ -1892,6 +1969,18 @@ class R3D_AutopilotComponent : ScriptComponent
 			return;
 		}
 
+		// engines still starting: wait on the parking brake with the power off
+		if (!EnginesReady(owner.GetWorld().GetWorldTime() / 1000.0))
+		{
+			m_fThrottle = 0;
+			m_fTaxiThrottleTrim = m_fTaxiThrottleStart;
+			m_Input.SetPilotControls(0, 0, 0);
+			m_Input.SetPilotThrust(0);
+			m_Input.SetPilotSteer(0);
+			m_Input.SetPilotBrakes(1, true);
+			return;
+		}
+
 		// look-ahead point: further ahead the faster it goes, along the path (around the corners), never past its end
 		float speed = kmh / 3.6;
 		float look = Math.Clamp(speed * 2.5, 8, 20);
@@ -2095,7 +2184,18 @@ class R3D_AutopilotComponent : ScriptComponent
 		float hdgErr = Math.Acos(Math.Clamp(vector.Dot(nose.Normalized(), dir), -1, 1)) * Math.RAD2DEG;
 		bool aligned = hdgErr < 4 && Math.AbsFloat(x) < 4;
 		// the run-up (flaps, power) starts only once the engines have reached idle
-		if (m_eTakeoffPhase == R3D_ETakeoffPhase.LINEUP && (aligned || phaseTime > 120) && kmh < 2 && m_Controller.AreEnginesAtIdle())
+		// (and the line-up's own 120 s only count from when the aircraft may move: m_fEngineStartTime per aircraft)
+		bool enginesReady = true;
+		if (m_eTakeoffPhase == R3D_ETakeoffPhase.LINEUP)
+		{
+			enginesReady = EnginesReady(now);
+			if (!enginesReady)
+			{
+				m_fTakeoffPhaseAt = now;
+				phaseTime = 0;
+			}
+		}
+		if (m_eTakeoffPhase == R3D_ETakeoffPhase.LINEUP && (aligned || phaseTime > 120) && kmh < 2 && enginesReady)
 		{
 			if (!aligned)
 				Print(string.Format("R3D_AutopilotComponent: line-up not finished in 120 s (heading off %1 deg, %2 m off the centreline): taking off from here", hdgErr, x), LogLevel.WARNING);
@@ -2164,7 +2264,13 @@ class R3D_AutopilotComponent : ScriptComponent
 				// slowly toward a point on the centreline ahead in the takeoff direction (full lock while it is behind),
 				// then stop once lined up
 				throttleTarget = 0;
-				if (aligned || phaseTime > 120)
+				if (!enginesReady)
+				{
+					// engines still starting: wait on the parking brake with the power off
+					brake = 1;
+					parking = true;
+				}
+				else if (aligned || phaseTime > 120)
 					brake = 1;	// lined up (or given up on it): stop, then the run-up
 				else if (kmh < m_fTaxiTurnSpeed * 0.8)
 					throttleTarget = Math.Min(m_fTaxiThrottleStart + 0.1, m_fTaxiMaxThrottle);
