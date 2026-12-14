@@ -1,0 +1,340 @@
+GenericEntity : "{1B915F6E9787F965}Prefabs/Weapons/Core/RocketPod_Base.et" {
+ ID "846C85E8008012A8"
+ components {
+  InventoryItemComponent "{61B28C67FEC7ABBA}" {
+   Attributes SCR_ItemAttributeCollection "{61B2A217F4C03790}" {
+    ItemDisplayName UIInfo "{AF9328C4051364F4}" {
+     Name "B-8M1"
+     Description "20-round 80 mm rocket pod"
+    }
+   }
+  }
+  MeshObject "{CFBAA4B701F95D69}" {
+   Object "{4F0139F6322106AD}Assets/Weapons/AircraftWeapons/B8M1/B8M1.xob"
+  }
+  RigidBody "{EB260472B08799E2}" {
+   ModelGeometry 1
+   Static 1
+  }
+  WeaponComponent "{CFBAA4B706BA66E8}" {
+   components {
+    SCR_RocketEjectorMuzzleComponent "{61A6977B6DC1FE72}" {
+     components {
+      MultiBarrelMuzzleEffectComponent "{61A6977B64FD4BE6}" {
+       ParticleEffect "{6827C9C356E224D7}Particles/Weapon/Muzzle_Rocket_Pod_UB1657_Front.ptc"
+       EffectPositions {
+        EntitySlotInfo Rocket01 {
+         PivotID "barrel_muzzle_01"
+        }
+        EntitySlotInfo Rocket02 {
+         PivotID "barrel_muzzle_02"
+        }
+        EntitySlotInfo Rocket03 {
+         PivotID "barrel_muzzle_03"
+        }
+        EntitySlotInfo Rocket04 {
+         PivotID "barrel_muzzle_04"
+        }
+        EntitySlotInfo Rocket05 {
+         PivotID "barrel_muzzle_05"
+        }
+        EntitySlotInfo Rocket06 {
+         PivotID "barrel_muzzle_06"
+        }
+        EntitySlotInfo Rocket07 {
+         PivotID "barrel_muzzle_07"
+        }
+        EntitySlotInfo Rocket08 {
+         PivotID "barrel_muzzle_08"
+        }
+        EntitySlotInfo Rocket09 {
+         PivotID "barrel_muzzle_09"
+        }
+        EntitySlotInfo Rocket10 {
+         PivotID "barrel_muzzle_10"
+        }
+        EntitySlotInfo Rocket11 {
+         PivotID "barrel_muzzle_11"
+        }
+        EntitySlotInfo Rocket12 {
+         PivotID "barrel_muzzle_12"
+        }
+        EntitySlotInfo Rocket13 {
+         PivotID "barrel_muzzle_13"
+        }
+        EntitySlotInfo Rocket14 {
+         PivotID "barrel_muzzle_14"
+        }
+        EntitySlotInfo Rocket15 {
+         PivotID "barrel_muzzle_15"
+        }
+        EntitySlotInfo Rocket16 {
+         PivotID "barrel_muzzle_16"
+        }
+        EntitySlotInfo Rocket17 {
+         PivotID "barrel_muzzle_17"
+        }
+        EntitySlotInfo Rocket18 {
+         PivotID "barrel_muzzle_18"
+        }
+        EntitySlotInfo Rocket19 {
+         PivotID "barrel_muzzle_19"
+        }
+        EntitySlotInfo Rocket20 {
+         PivotID "barrel_muzzle_20"
+        }
+       }
+      }
+      MuzzleEffectComponent "{B34728F2E31BA2F8}" {
+       ParticleEffect "{3D36027A37FD85EC}Particles/Weapon/Muzzle_Rocket_Pod_UB1657_Back.ptc"
+       EffectPosition EntitySlotInfo particle {
+        Offset 0 -0.300 -1.580
+        Angles 0 180 0
+       }
+       ResetOnFire 0
+      }
+     }
+     MuzzleEndPositions {
+      PointInfo "{C834B32EE66FF9AB}" {
+       PivotID "barrel_muzzle_01"
+      }
+      PointInfo "{289EED326BE6DE4A}" {
+       PivotID "barrel_muzzle_02"
+      }
+      PointInfo "{3D55207D2A4BF1CF}" {
+       PivotID "barrel_muzzle_03"
+      }
+      PointInfo "{F0930905E67BD4A2}" {
+       PivotID "barrel_muzzle_04"
+      }
+      PointInfo "{AD98D25E96ABEC6D}" {
+       PivotID "barrel_muzzle_05"
+      }
+      PointInfo "{AE20C2E1466E56DE}" {
+       PivotID "barrel_muzzle_06"
+      }
+      PointInfo "{691BF0E6690DFA0E}" {
+       PivotID "barrel_muzzle_07"
+      }
+      PointInfo "{C8CE56B2E22E0927}" {
+       PivotID "barrel_muzzle_08"
+      }
+      PointInfo "{3EE8A7F8E93A09A7}" {
+       PivotID "barrel_muzzle_09"
+      }
+      PointInfo "{A2DDE2363A4A9D98}" {
+       PivotID "barrel_muzzle_10"
+      }
+      PointInfo "{93A42A50E615F0AE}" {
+       PivotID "barrel_muzzle_11"
+      }
+      PointInfo "{94B6742152F78FDE}" {
+       PivotID "barrel_muzzle_12"
+      }
+      PointInfo "{114FCFA2F3F1FF42}" {
+       PivotID "barrel_muzzle_13"
+      }
+      PointInfo "{A61A9FE602460C52}" {
+       PivotID "barrel_muzzle_14"
+      }
+      PointInfo "{98F6FE2307B92F16}" {
+       PivotID "barrel_muzzle_15"
+      }
+      PointInfo "{51621D31D41D86EF}" {
+       PivotID "barrel_muzzle_16"
+      }
+      PointInfo "{3EF67AB91E0F6FAF}" {
+       PivotID "barrel_muzzle_17"
+      }
+      PointInfo "{67145C5CB026782C}" {
+       PivotID "barrel_muzzle_18"
+      }
+      PointInfo "{758EBED5AE720322}" {
+       PivotID "barrel_muzzle_19"
+      }
+      PointInfo "{A6F6358134FBDFF2}" {
+       PivotID "barrel_muzzle_20"
+      }
+     }
+     ProjectileSpawnPositions {
+      PointInfo "{1421DD9376E625A5}" {
+       PivotID "barrel_chamber_01"
+      }
+      PointInfo "{4234462B69D5E490}" {
+       PivotID "barrel_chamber_02"
+      }
+      PointInfo "{F064165356397B39}" {
+       PivotID "barrel_chamber_03"
+      }
+      PointInfo "{E48CEA1E0D8FDEF7}" {
+       PivotID "barrel_chamber_04"
+      }
+      PointInfo "{0865CFDCB662D207}" {
+       PivotID "barrel_chamber_05"
+      }
+      PointInfo "{AEE9CF88ED42E241}" {
+       PivotID "barrel_chamber_06"
+      }
+      PointInfo "{1BB9A0E71635F8E4}" {
+       PivotID "barrel_chamber_07"
+      }
+      PointInfo "{58423AD932A502E0}" {
+       PivotID "barrel_chamber_08"
+      }
+      PointInfo "{2A64AD514A246DCD}" {
+       PivotID "barrel_chamber_09"
+      }
+      PointInfo "{22101465454AB38D}" {
+       PivotID "barrel_chamber_10"
+      }
+      PointInfo "{98B3A48990275249}" {
+       PivotID "barrel_chamber_11"
+      }
+      PointInfo "{C0C984162098566A}" {
+       PivotID "barrel_chamber_12"
+      }
+      PointInfo "{3C3C77470F8C7A9A}" {
+       PivotID "barrel_chamber_13"
+      }
+      PointInfo "{9BD953A77CDA21B0}" {
+       PivotID "barrel_chamber_14"
+      }
+      PointInfo "{09BF7FCFBD6894DC}" {
+       PivotID "barrel_chamber_15"
+      }
+      PointInfo "{9FCBC486B219BF9F}" {
+       PivotID "barrel_chamber_16"
+      }
+      PointInfo "{7A4B231EC314E59C}" {
+       PivotID "barrel_chamber_17"
+      }
+      PointInfo "{45EC3601563D9A53}" {
+       PivotID "barrel_chamber_18"
+      }
+      PointInfo "{DBD11FBFEA3C64D3}" {
+       PivotID "barrel_chamber_19"
+      }
+      PointInfo "{4E4426CA643B18BB}" {
+       PivotID "barrel_chamber_20"
+      }
+     }
+     ProjectilePositions {
+      InventoryStorageSlot Rocket01 {
+       PivotID "barrel_chamber_01"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket02 {
+       PivotID "barrel_chamber_02"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket03 {
+       PivotID "barrel_chamber_03"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket04 {
+       PivotID "barrel_chamber_04"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket05 {
+       PivotID "barrel_chamber_05"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket06 {
+       PivotID "barrel_chamber_06"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket07 {
+       PivotID "barrel_chamber_07"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket08 {
+       PivotID "barrel_chamber_08"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket09 {
+       PivotID "barrel_chamber_09"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket10 {
+       PivotID "barrel_chamber_10"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket11 {
+       PivotID "barrel_chamber_11"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket12 {
+       PivotID "barrel_chamber_12"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket13 {
+       PivotID "barrel_chamber_13"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket14 {
+       PivotID "barrel_chamber_14"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket15 {
+       PivotID "barrel_chamber_15"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket16 {
+       PivotID "barrel_chamber_16"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket17 {
+       PivotID "barrel_chamber_17"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket18 {
+       PivotID "barrel_chamber_18"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket19 {
+       PivotID "barrel_chamber_19"
+       DisablePhysicsInteraction 1
+      }
+      InventoryStorageSlot Rocket20 {
+       PivotID "barrel_chamber_20"
+       DisablePhysicsInteraction 1
+      }
+     }
+     EjectorInterface EjectorInterfaceS8KOM "{ADBFE5553D6FE760}" {
+     }
+     m_sDefaultAmmoPrefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+    }
+   }
+   UIInfo WeaponUIInfo "{CC3BA6A2C42F09F4}" {
+    m_MagIndicator SCR_MagazineIndicatorConfiguration "{565ECA2FE3F0F3FB}" {
+     m_sMagazineLayout "{8A98061335A620E1}UI/layouts/HUD/WeaponInfo/SingleMagazineWidget_RocketPod.layout"
+     m_sOutline "magazine-rockets-outline"
+     m_sBackground "magazine-rockets-background"
+     m_sProgress "magazine-rockets-fill"
+     m_sProgressAlphaMask "magazine-rockets-alpha"
+     m_sEmptyMagazine "magazine-rockets-disabled"
+    }
+   }
+  }
+  ActionsManagerComponent "{A29AE67FF4D82B0F}" {
+   ActionContexts {
+    UserActionContext "{CD7D7FA671CAA5EA}" {
+     ContextName "default"
+     Position PointInfo "{D9B4A1EC0CD9D73D}" {
+      Offset 0 -0.300 0.8
+     }
+    }
+   }
+   additionalActions {
+    SCR_ResupplyRocketPodSupportStationAction "{62B2B72BF58B3573}" {
+     ActionTitle "Load S-8KOM"
+     "Sort Priority" -100
+     m_fLoopActionHoldDuration 0.07
+     m_ResupplyData SCR_ResupplyItemSupportStationData "{CE3E19EC4EFC1448}" {
+      m_sItemPrefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+     }
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,42 @@
+EjectableProjectile : "{C9A1612DC5340613}Prefabs/Weapons/Ammo/Ammo_Rocket_S5.et" {
+ ID "E8FA55AF22703D48"
+ components {
+  CollisionTriggerComponent "{549302EDFF95851E}" {
+   PROJECTILE_EFFECTS {
+    ExplosionEffect "{549302EDF30A9796}" {
+     EffectPrefab "{4B7E76845B2067DC}Prefabs/Weapons/Warheads/Warhead_S8KOM_HEAT.et"
+    }
+   }
+  }
+  InventoryItemComponent "{526E87778842822F}" {
+   Attributes SCR_ItemAttributeCollection "{526E87778ACB229F}" {
+    ItemDisplayName UIInfo "{526E8777859BAACF}" {
+     Name "S-8KOM"
+     Description "80 mm HEAT-fragmentation rocket"
+    }
+    ItemPhysAttributes ItemPhysicalAttributes "{52CA8780DF5FBCFB}" {
+     Weight 11.3
+    }
+   }
+  }
+  MagazineComponent "{50F6614BB5D5B0A8}" {
+   ItemModel "{1C6A09A458719813}Assets/Weapons/Ammo/Rockets/S8KOM/S8KOM.xob"
+  }
+  MeshObject "{851AA4A2AE0A56BF}" {
+   Object "{1C6A09A458719813}Assets/Weapons/Ammo/Rockets/S8KOM/S8KOM.xob"
+  }
+  MissileMoveComponent "{0EF36690881261EF}" {
+   InitSpeed 50
+   Mass 11.3
+   ThrustTime 0.90
+   ThrustForce 7000
+  }
+  RigidBody "{529E88841E9EDFB4}" {
+   Mass 11.3
+  }
+ }
+ ProjectileModel "{5B67D065CB397695}Assets/Weapons/Ammo/Rockets/S8KOM/S8KOM_flight.xob"
+ CartridgeModel "{1C6A09A458719813}Assets/Weapons/Ammo/Rockets/S8KOM/S8KOM.xob"
+ EjectorInterface EjectorInterfaceS8KOM "{9EFD891C612CABFA}" {
+ }
+}

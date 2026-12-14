@@ -364,8 +364,10 @@ class R3D_AirfieldData
 		fwd[1] = 0;
 		fwd.Normalize();
 		float nearest = 1e12;
+		float nearestAny = 1e12;	// ... of all nodes, also those with no way to the target
 		for (int n = 0; n < count; n++)
 		{
+			nearestAny = Math.Min(nearestAny, vector.DistanceXZ(m_aTaxiNodes[n].m_vPosition, from));
 			if (dist[n] < 1e12)
 				nearest = Math.Min(nearest, vector.DistanceXZ(m_aTaxiNodes[n].m_vPosition, from));
 		}
@@ -386,6 +388,10 @@ class R3D_AirfieldData
 		{
 		if (pass == 0 && nearestPaved >= 1e12)
 			continue;
+		// the aircraft stands on a part of the network with no way to the target (its own nodes are much nearer than
+		// any that lead there): no path, rather than a leg off the tarmac across to the other network
+		if (pass == 1 && nearest > nearestAny + JOIN_SLACK)
+			break;
 		for (int s = 0; s < count; s++)
 		{
 			if (dist[s] >= 1e12)

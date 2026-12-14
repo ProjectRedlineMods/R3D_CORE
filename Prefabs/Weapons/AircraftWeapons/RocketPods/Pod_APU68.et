@@ -1,0 +1,93 @@
+GenericEntity : "{1B915F6E9787F965}Prefabs/Weapons/Core/RocketPod_Base.et" {
+ ID "BA705A8A2D6CC531"
+ components {
+  InventoryItemComponent "{61B28C67FEC7ABBA}" {
+   Attributes SCR_ItemAttributeCollection "{61B2A217F4C03790}" {
+    ItemDisplayName UIInfo "{CE26C3B658F90C0C}" {
+     Name "APU-68UM2"
+     Description "Launch rail for Kh-25 missiles"
+    }
+   }
+  }
+  MeshObject "{CFBAA4B701F95D69}" {
+   Object "{E4BB1C43F047B9C0}Assets/Weapons/AircraftWeapons/APU68/APU68.xob"
+  }
+  RigidBody "{55BF9E6D793CF124}" {
+   ModelGeometry 1
+   Static 1
+  }
+  WeaponComponent "{CFBAA4B706BA66E8}" {
+   components {
+    SCR_RocketEjectorMuzzleComponent "{61A6977B6DC1FE72}" {
+     components {
+      MultiBarrelMuzzleEffectComponent "{61A6977B64FD4BE6}" {
+       ParticleEffect "{6827C9C356E224D7}Particles/Weapon/Muzzle_Rocket_Pod_UB1657_Front.ptc"
+       EffectPositions {
+        EntitySlotInfo Rocket01 {
+         PivotID "barrel_muzzle_01"
+        }
+       }
+      }
+      MuzzleEffectComponent "{7C5E706FECE8F0B1}" {
+       ParticleEffect "{3D36027A37FD85EC}Particles/Weapon/Muzzle_Rocket_Pod_UB1657_Back.ptc"
+       EffectPosition EntitySlotInfo particle {
+        Offset 0 -0.330 -1.830
+        Angles 0 180 0
+       }
+       ResetOnFire 0
+      }
+     }
+     MuzzleEndPositions {
+      PointInfo "{2BD928B35BD6434B}" {
+       PivotID "barrel_muzzle_01"
+      }
+     }
+     ProjectileSpawnPositions {
+      PointInfo "{E1C25E38FCAC81E0}" {
+       PivotID "barrel_chamber_01"
+      }
+     }
+     ProjectilePositions {
+      InventoryStorageSlot Rocket01 {
+       PivotID "barrel_chamber_01"
+       DisablePhysicsInteraction 1
+      }
+     }
+     EjectorInterface EjectorInterfaceKh25ML "{9EBF8A82F38499A8}" {
+     }
+     m_sDefaultAmmoPrefab "{6A1B25E0AA25ED01}Prefabs/Weapons/Ammo/Ammo_Missile_Kh25ML.et"
+    }
+   }
+   UIInfo WeaponUIInfo "{CC3BA6A2C42F09F4}" {
+    m_MagIndicator SCR_MagazineIndicatorConfiguration "{565ECA2FE3F0F3FB}" {
+     m_sMagazineLayout "{8A98061335A620E1}UI/layouts/HUD/WeaponInfo/SingleMagazineWidget_RocketPod.layout"
+     m_sOutline "magazine-rockets-outline"
+     m_sBackground "magazine-rockets-background"
+     m_sProgress "magazine-rockets-fill"
+     m_sProgressAlphaMask "magazine-rockets-alpha"
+     m_sEmptyMagazine "magazine-rockets-disabled"
+    }
+   }
+  }
+  ActionsManagerComponent "{A29AE67FF4D82B0F}" {
+   ActionContexts {
+    UserActionContext "{6820E4CC8B0A05D5}" {
+     ContextName "default"
+     Position PointInfo "{3AE106C101459C45}" {
+      Offset 0 -0.330 0.8
+     }
+    }
+   }
+   additionalActions {
+    SCR_ResupplyRocketPodSupportStationAction "{62B2B72BF58B3573}" {
+     ActionTitle "Load Kh-25ML"
+     "Sort Priority" -100
+     m_fLoopActionHoldDuration 0.07
+     m_ResupplyData SCR_ResupplyItemSupportStationData "{C3C0242674113069}" {
+      m_sItemPrefab "{6A1B25E0AA25ED01}Prefabs/Weapons/Ammo/Ammo_Missile_Kh25ML.et"
+     }
+    }
+   }
+  }
+ }
+}

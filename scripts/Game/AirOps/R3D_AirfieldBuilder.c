@@ -54,6 +54,9 @@ class R3D_AirfieldBuilder
 		m_Af.m_aRunways = {};
 		m_Af.m_aTaxiNodes = {};
 		m_Af.m_aSpots = {};
+		// a builder used for a second airfield starts with no nodes or links of the first
+		m_aPos.Clear();
+		m_aLinks.Clear();
 		array<vector> pts = {};
 
 		// runways: both directions from each outline

@@ -1,0 +1,21 @@
+GenericEntity : "{627F225E34E4B5F1}Prefabs/Weapons/Warheads/Warhead_HEIT_M792.et" {
+ ID "241034BAF73E654B"
+ components {
+  BaseTriggerComponent "{55129E81CBAA1390}" {
+   PROJECTILE_EFFECTS {
+    ExplosionDamageContainer "{5D38C8F8C6A477C7}" {
+     ExplosionEffects {
+      ExplosionFragmentationEffect "{567CBC1D7AB652C7}" {
+       DamageFragmentCount 260
+       CaseWeight 300
+      }
+     }
+     ChargeWeight 49
+    }
+    SpawnDecalEffect "{5D5727F06F70F2E3}" {
+     Scale 0.5
+    }
+   }
+  }
+ }
+}

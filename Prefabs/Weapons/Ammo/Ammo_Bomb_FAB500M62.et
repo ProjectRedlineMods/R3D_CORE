@@ -1,0 +1,82 @@
+EjectableProjectile : "{C0BDA86B5AA5648C}Prefabs/Weapons/Core/Ammo_Rocket_Base.et" {
+ ID "8647457E68A6809C"
+ components {
+  SCR_ShellSoundComponent "{60C2960B45ABE97D}" {
+   Filenames {
+    "{5690822984961E30}Sounds/Weapons/_SharedData/ProjectileTravelling/Weapons_ProjectileTravelling_Mortar_Generic.acp"
+   }
+  }
+  CollisionTriggerComponent "{DF8FE9B39B918A84}" {
+   PROJECTILE_EFFECTS {
+    ExplosionEffect "{0E170D3EE33B7619}" {
+     EffectPrefab "{227754F1BDA28C70}Prefabs/Weapons/Warheads/Warhead_Bomb_FAB500M62.et"
+     ParticleEffect "{AD5DE75242B5E4DA}Particles/Weapons/HeavyWeapons/Mk82/Explosion_Mk82.ptc"
+     SoundEvent "SOUND_EXPLOSION"
+    }
+   }
+   SafetyDistance 4
+  }
+  InventoryItemComponent "{526E87778842822F}" {
+   Attributes SCR_ItemAttributeCollection "{526E87778ACB229F}" {
+    ItemDisplayName UIInfo "{526E8777859BAACF}" {
+     Name "FAB-500 M-62"
+     Description "500 kg low-drag general purpose bomb"
+    }
+    ItemPhysAttributes ItemPhysicalAttributes "{8409EAFF53ACBCF9}" {
+     Weight 497
+     SizeSetupStrategy Manual
+     ItemDimensions 40 40 40
+     ItemVolume 10000
+    }
+    CustomAttributes {
+     PreviewRenderAttributes "{52D6F6A5FB82EE10}" {
+      CameraPreset Right
+      CameraOrbitAngles 0 0 0
+      CameraDistanceToItem 3.0
+      CameraOffset 0 0 0
+      ItemRenderRotation 0 0 -20
+      FOV 22
+      AspectRatio 1
+     }
+    }
+    m_SlotType SLOT_BACKPACK
+    m_bVisible 0
+   }
+  }
+  MagazineComponent "{50F6614BB5D5B0A8}" {
+   UIInfo MagazineUIInfo "{560AE4EBFA0176D4}" {
+    m_eAmmoTypeFlags HE
+   }
+   ItemModel "{7AB576AB4CF53D29}Assets/Weapons/HeavyWeapons/FAB500M62/FAB500M62.xob"
+  }
+  MeshObject "{851AA4A2AE0A56BF}" {
+   Object "{7AB576AB4CF53D29}Assets/Weapons/HeavyWeapons/FAB500M62/FAB500M62.xob"
+  }
+  MissileMoveComponent "{0EF36690881261EF}" {
+   InitSpeed 2
+   InitSpeedVariation 0
+   DispersionMultiplier 0
+   Mass 497
+   TimeToLive 30
+   ProjectileEffects {
+    HitSoundEffect "{5ADCBBC4B2F96245}" {
+     Filename "{EBD4926A12EF4CBF}Sounds/Weapons/_SharedData/RocketHits/Weapons_HeliRocketHits.acp"
+    }
+   }
+   SonicCracks "{C3A0B35219284289}Sounds/Weapons/_SharedData/BulletSonicCracks/HeliRocket/Weapons_BulletSonicCracks_HeliRocket.acp"
+   ThrustInitTime 0.1
+   ThrustTime 1
+   ThrustForce 0
+   ForwardAirFriction 0.01
+   AlignTorque 1
+   DistanceEnableGravitation 0
+  }
+  RigidBody "{529E88841E9EDFB4}" {
+   Mass 497
+  }
+ }
+ ProjectileModel "{7AB576AB4CF53D29}Assets/Weapons/HeavyWeapons/FAB500M62/FAB500M62.xob"
+ CartridgeModel "{7AB576AB4CF53D29}Assets/Weapons/HeavyWeapons/FAB500M62/FAB500M62.xob"
+ EjectorInterface EjectorInterfaceFAB500M62 "{9545023EF5F817B7}" {
+ }
+}

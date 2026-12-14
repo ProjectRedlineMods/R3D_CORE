@@ -36,6 +36,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	[Attribute(defvalue: "3", params: "0 15 0.5", uiwidget: UIWidgets.Slider, category: "Fixed Wing Simulation", desc: "Stall warning (vehicle signal StallWarning) when a wing section comes within this many degrees of its stall angle of attack")]
 	protected float m_fStallWarnMargin;
 
+	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Place the aerodynamic forces on the physics body instead of the entity. At speed the body is a step ahead of the entity (measured 1.5 m at 100 m/s), so forces placed from the entity act that far aft of the centre of mass: a nose-down moment growing with speed that holds the nose on the runway. Off: as before (aircraft tuned around it)")]
+	protected bool m_bForcesAtBody;
+
 	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Measure each wing section's angle of attack against its own surface (the flow across the section's normal), not against the aircraft's up axis. An upright section (a fin) then answers to sideslip, as a fin does; off, it takes the aircraft's pitch for its angle of attack, so a single fin pushes sideways whenever the nose is raised (two mirrored fins cancel). Level sections are unchanged apart from dihedral, which now adds its roll response to sideslip. Off: as before (aircraft tuned around it). Fins need a symmetric lift curve with this on")]
 	protected bool m_bSectionAoA;
 	
@@ -141,6 +144,14 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			written.Insert(surfaces[s].m_sSignal);
 		}
 
+		// a gear entry without its point is dropped (it would stop the whole aircraft's set-up here, and the frame code after)
+		for (int g = m_Gear.Count() - 1; g >= 0; g--)
+		{
+			if (m_Gear[g] && m_Gear[g].m_vPosition)
+				continue;
+			Print("ADM_FixedWingSimulation: landing gear entry " + g + " has no m_vPosition point and is ignored: " + owner.GetPrefabData().GetPrefabName(), LogLevel.ERROR);
+			m_Gear.RemoveOrdered(g);
+		}
 		foreach (ADM_LandingGear gear: m_Gear)
 		{
 			gear.m_vPosition.Init(owner);
@@ -468,6 +479,14 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		
 		vector com = owner.CoordToParent(owner.GetPhysics().GetCenterOfMass());
 		vector coa = owner.CoordToParent(m_vAerodynamicCenter + m_vAerodynamicCenterOffset);
+		// where the forces are applied: the same model points carried by the physics body's own transform
+		vector bodyMat[4];
+		vector coaApply = coa;
+		if (m_bForcesAtBody)
+		{
+			owner.GetPhysics().GetDirectWorldTransform(bodyMat);
+			coaApply = (m_vAerodynamicCenter + m_vAerodynamicCenterOffset).Multiply4(bodyMat);
+		}
 		
 		vector wind = GetWindVector();
 		vector absoluteVelocity = owner.GetPhysics().GetVelocity();
@@ -589,8 +608,11 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				
 				if (simulates && absoluteVelocity.LengthSq() > 1)
 				{
-					owner.GetPhysics().ApplyImpulseAt(aerocenter, vLift * timeSlice);
-					owner.GetPhysics().ApplyImpulseAt(aerocenter, vDrag * timeSlice);
+					vector applyAt = aerocenter;
+					if (m_bForcesAtBody)
+						applyAt = curSection.m_vAerodynamicCenter.Multiply4(bodyMat);
+					owner.GetPhysics().ApplyImpulseAt(applyAt, vLift * timeSlice);
+					owner.GetPhysics().ApplyImpulseAt(applyAt, vDrag * timeSlice);
 				}
 				
 				//#ifdef WORKBENCH
@@ -631,8 +653,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		
 		if (simulates && absoluteVelocity.LengthSq() > 1)
 		{
-			owner.GetPhysics().ApplyImpulseAt(coa, vLongitudinalDrag * timeSlice);
-			owner.GetPhysics().ApplyImpulseAt(coa, vSideslipDrag * timeSlice);
+			owner.GetPhysics().ApplyImpulseAt(coaApply, vLongitudinalDrag * timeSlice);
+			owner.GetPhysics().ApplyImpulseAt(coaApply, vSideslipDrag * timeSlice);
 		}
 		
 		//#ifdef WORKBENCH
@@ -683,12 +705,12 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			
 			if (simulates && m_bGearDeployed[i] && m_fGearStates[i] < 1 && !(gear.m_fRotationRate <= 0 || gear.m_fRotationAngle == 0))
 			{
-				m_fGearStates[i] = Math.Clamp(m_fGearStates[i] + gear.m_fRotationRate/gear.m_fRotationAngle * timeSlice, 0, 1);
+				m_fGearStates[i] = Math.Clamp(m_fGearStates[i] + gear.m_fRotationRate/Math.AbsFloat(gear.m_fRotationAngle) * timeSlice, 0, 1);
 			}
 			
 			if (simulates && !m_bGearDeployed[i] && m_fGearStates[i] > 0 && !(gear.m_fRotationRate <= 0 || gear.m_fRotationAngle == 0))
 			{
-				m_fGearStates[i] = Math.Clamp(m_fGearStates[i] - gear.m_fRotationRate/gear.m_fRotationAngle * timeSlice, 0, 1);
+				m_fGearStates[i] = Math.Clamp(m_fGearStates[i] - gear.m_fRotationRate/Math.AbsFloat(gear.m_fRotationAngle) * timeSlice, 0, 1);
 			}
 			
 			i++;

@@ -1,0 +1,16 @@
+GenericEntity : "{FB392F7588F46A6D}Prefabs/Weapons/AircraftWeapons/RocketPods/Pod_LAU117.et" {
+ ID "5F548BA808BDF348"
+ components {
+  WeaponComponent "{CFBAA4B706BA66E8}" {
+   components {
+    SCR_RocketEjectorMuzzleComponent "{61A6977B6DC1FE72}" {
+     ProjectilePositions {
+      InventoryStorageSlot Rocket01 {
+       Prefab "{2C83DFBAF040DAE2}Prefabs/Weapons/Ammo/Ammo_Missile_AGM65.et"
+      }
+     }
+    }
+   }
+  }
+ }
+}

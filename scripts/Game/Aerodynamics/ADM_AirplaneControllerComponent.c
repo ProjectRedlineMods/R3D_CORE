@@ -20,6 +20,15 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	[RplProp()] 
 	protected bool m_bGearDeployed = true; // true = deployed, false = retracted
 
+	//! Signals set through Rpc_Server_SetSignalValue (cockpit toggles: canopy, HUD stow), replicated by name. A signal the
+	//! vehicle's anim graph binds (AnimVariables) already exists as a local signal, for which AddOrFindMPSignal returns -1:
+	//! it was neither set nor replicated. Every machine now applies these values to its own signal.
+	[RplProp(onRplName: "OnSetSignalsReplicated")]
+	protected ref array<string> m_aSetSignalNames = {};
+
+	[RplProp(onRplName: "OnSetSignalsReplicated")]
+	protected ref array<float> m_aSetSignalValues = {};
+
 	[Attribute(category: "Fixed Wing Simulation", defvalue: "0.1", desc: "Adjustment on actuation velocity when applying trim")]
 	float m_fTrimVelocityAdjustment;
 	
@@ -66,6 +75,11 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		m_AirplaneInput = ADM_AirplaneInput.Cast(owner.FindComponent(ADM_AirplaneInput));
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
 		m_CameraManager = GetGame().GetCameraManager();
+
+		// The damage manager reference the vanilla VehicleControllerComponent.OnPostInit sets, without calling it (its event
+		// handlers would also hand empty aircraft to the garbage system). Vanilla's ValidateCanMove, called from the vehicle
+		// damage manager's collision handling, reads it unchecked, so every hard collision threw a null pointer.
+		m_DamageManager = SCR_VehicleDamageManagerComponent.Cast(owner.FindComponent(SCR_VehicleDamageManagerComponent));
 		
 		if (m_CameraManager)
 			m_fFOVMax = m_CameraManager.GetVehicleFOV();
@@ -209,12 +223,113 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	{
 		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
 		int sig_idx = sigs.AddOrFindMPSignal(name, 0, 30, 0, SignalCompressionFunc.None);
-		sigs.SetSignalValue(sig_idx, value);
+		if (sig_idx < 0)
+			sig_idx = sigs.FindSignal(name);	// a local signal of that name exists (bound by the anim graph)
+		if (sig_idx >= 0)
+			sigs.SetSignalValue(sig_idx, value);
+		int i = m_aSetSignalNames.Find(name);
+		if (i < 0)
+		{
+			m_aSetSignalNames.Insert(name);
+			m_aSetSignalValues.Insert(value);
+		}
+		else
+		{
+			m_aSetSignalValues[i] = value;
+		}
 		Replication.BumpMe();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Proxies (and players joining later): apply the replicated signal values to this machine's signals
+	protected void OnSetSignalsReplicated()
+	{
+		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		if (!sigs)
+			return;
+		int n = Math.Min(m_aSetSignalNames.Count(), m_aSetSignalValues.Count());
+		for (int i = 0; i < n; i++)
+		{
+			int idx = sigs.FindSignal(m_aSetSignalNames[i]);
+			if (idx < 0)
+				idx = sigs.AddOrFindSignal(m_aSetSignalNames[i]);
+			sigs.SetSignalValue(idx, m_aSetSignalValues[i]);
+		}
 	}
 	
 	//------------------------------------------------------------------------------------------------
 	//! Authority: power, APU and every engine running at this throttle, gear up: an aircraft that starts in the air
+	//! Authority: switches the power and every engine on the way a pilot does, so they spool up to idle over their
+	//! m_fSpinUpTime with the start-up sound (HotStart puts them at running speed at once, for aircraft spawned flying)
+	void StartEngines()
+	{
+		if (m_RplComponent && m_RplComponent.IsProxy())
+			return;
+		SignalsManagerComponent sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		if (!m_bIsPowerOn)
+		{
+			m_bIsPowerOn = true;
+			if (sigs)
+				sigs.SetSignalValue(sigs.AddOrFindMPSignal("AircraftIsPowerOn", 0, 30, 0, SignalCompressionFunc.Bool), true);
+		}
+		m_bIsEngineOn = false;
+		foreach (ADM_EngineComponent engine : m_Engines)
+		{
+			if (!engine.GetEngineStatus())
+				engine.Rpc_Owner_SetEngineStatus(true);	// the server's own handler: refuses a failed or dry engine
+			m_bIsEngineOn |= engine.GetEngineStatus();
+		}
+		if (m_bIsEngineOn && !IsEngineOn())
+			ForceStartEngine();
+		if (sigs)
+			sigs.SetSignalValue(sigs.AddOrFindMPSignal("AircraftIsEngineOn", 0, 30, 0, SignalCompressionFunc.Bool), m_bIsEngineOn);
+		Replication.BumpMe();
+	}
+
+	//! Authority: an engine stopped by itself (out of fuel, failed). The aircraft's own "engines on" flag and signal follow
+	//! the engines, so the start action works again after refuelling. The vanilla wheeled engine is left running: with it
+	//! off the wheels are held on full brake, which is not wanted on an aircraft still rolling or flying.
+	void OnEngineStoppedByItself()
+	{
+		if (m_RplComponent && m_RplComponent.IsProxy())
+			return;
+		bool any = IsAnyEngineOn();
+		if (any == m_bIsEngineOn)
+			return;
+		m_bIsEngineOn = any;
+		SignalsManagerComponent sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		if (sigs)
+			sigs.SetSignalValue(sigs.AddOrFindMPSignal("AircraftIsEngineOn", 0, 30, 0, SignalCompressionFunc.Bool), m_bIsEngineOn);
+		Replication.BumpMe();
+	}
+
+	//! True when at least one engine is switched on (running or spooling up). The controller's own engine flag can
+	//! still say "on" after every engine has stopped by itself (out of fuel, failed).
+	bool IsAnyEngineOn()
+	{
+		foreach (ADM_EngineComponent engine : m_Engines)
+		{
+			if (engine.GetEngineStatus())
+				return true;
+		}
+		return false;
+	}
+
+	//! True when every engine that is switched on has spooled up to idle (and at least one is on)
+	bool AreEnginesAtIdle()
+	{
+		bool any;
+		foreach (ADM_EngineComponent engine : m_Engines)
+		{
+			if (!engine.GetEngineStatus())
+				continue;
+			if (!engine.IsAtIdle())
+				return false;
+			any = true;
+		}
+		return any;
+	}
+
 	void HotStart(float throttle, bool gearUp = true)
 	{
 		if (m_RplComponent && m_RplComponent.IsProxy())

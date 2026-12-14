@@ -263,6 +263,9 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		{
 			m_bIsEngineOn = false;
 			Replication.BumpMe();
+			ADM_AirplaneControllerComponent ctrl = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
+			if (ctrl)
+				ctrl.OnEngineStoppedByItself();
 		}
 		
 		#ifdef WORKBENCH
@@ -471,6 +474,12 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	bool GetEngineStatus()
 	{
 		return m_bIsEngineOn;
+	}
+
+	//! Running and spooled up to idle (m_fSpinUpTime after the start): only from here does it give thrust
+	bool IsAtIdle()
+	{
+		return m_bIsEngineOn && m_fRPM >= m_fMinRPM * 0.98;
 	}
 
 	//! Damage to the engine, 0 (intact) .. 1 (destroyed): health lost from the m_sHitzone hit zone; 0 without one

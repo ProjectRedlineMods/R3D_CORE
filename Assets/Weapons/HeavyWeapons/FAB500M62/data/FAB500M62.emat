@@ -1,0 +1,4 @@
+MatPBRBasic {
+ BCRMap "{EA5D48A7DD9AACAD}Assets/Weapons/HeavyWeapons/FAB500M62/data/FAB500M62_BCR.edds"
+ NMOMap "{D5916B33C4FCEB55}Assets/Weapons/HeavyWeapons/FAB500M62/data/FAB500M62_NMO.edds"
+}

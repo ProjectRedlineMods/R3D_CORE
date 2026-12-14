@@ -89,6 +89,10 @@ class R3D_HUDPitchLadder : R3D_HUDSymbol
 
 	override void Draw(R3D_HUDDraw d)
 	{
+		// a zero step divides by zero and a negative one never reaches the loop's end (the client would hang); a tiny
+		// one would draw thousands of bars
+		if (m_fStep < 0.1)
+			return;
 		bool ok;
 		float pitch = d.m_Data.FieldValue("PITCH", ok);
 		float first = Math.Ceil((pitch - m_fRange) / m_fStep) * m_fStep;
@@ -186,6 +190,9 @@ class R3D_HUDHeadingTape : R3D_HUDSymbol
 	[Attribute("0.9", UIWidgets.EditBox, "Text height, degrees")]
 	float m_fTextSize;
 
+	[Attribute("1", UIWidgets.CheckBox, "The current heading boxed above the tape (C-130J); off: only the pointer under it")]
+	bool m_bBox;
+
 	override void Draw(R3D_HUDDraw d)
 	{
 		bool ok;
@@ -215,6 +222,8 @@ class R3D_HUDHeadingTape : R3D_HUDSymbol
 		// current heading: pointer under the tape and the value boxed above it
 		d.Seg(mid, d.Off(mid, -0.3, -0.45));
 		d.Seg(mid, d.Off(mid, 0.3, -0.45));
+		if (!m_bBox)
+			return;
 		vector box = d.Off(mid, 0, m_fMajorTick + m_fTextSize * 2.2);
 		float bw = m_fTextSize * 1.25;
 		float bh = m_fTextSize * 0.75;
@@ -335,7 +344,7 @@ class R3D_HUDVerticalSpeedArc : R3D_HUDSymbol
 [BaseContainerProps(), BaseContainerCustomStringTitleField("m_sField")]
 class R3D_HUDReadout : R3D_HUDSymbol
 {
-	[Attribute("GS", UIWidgets.EditBox, "Flight data field (see R3D_AircraftFlightData.FieldValue)")]
+	[Attribute("GS", UIWidgets.EditBox, "Flight data field (see R3D_AircraftFlightData.FieldValue); empty: the prefix and suffix only (a fixed label)")]
 	string m_sField;
 
 	[Attribute("0", UIWidgets.EditBox, "Decimals")]
@@ -358,7 +367,9 @@ class R3D_HUDReadout : R3D_HUDSymbol
 
 	override void Draw(R3D_HUDDraw d)
 	{
-		string s = m_sPrefix + d.m_Data.Field(m_sField, m_iDecimals) + m_sSuffix;
+		string s = m_sPrefix + m_sSuffix;
+		if (!m_sField.IsEmpty())
+			s = m_sPrefix + d.m_Data.Field(m_sField, m_iDecimals) + m_sSuffix;
 		d.Text(s, d.Off(d.m_vBore, m_vPos[0], m_vPos[1]), m_fTextSize, m_iAlign);
 	}
 }

@@ -234,6 +234,26 @@ class R3D_AirResupplySystem : GameSystem
 		return best;
 	}
 
+	//! The aircraft that flies for a faction to this airfield: the highest priority one that can land there with
+	//! supplies on board (a higher priority one the runway is too short for does not block the others); null if none
+	protected static R3D_AirResupplyAircraft PickAircraft(string factionKey, R3D_AirfieldData af)
+	{
+		R3D_AirResupplyAircraft best;
+		foreach (R3D_AirResupplyAircraft a : R3D_AirResupplyCatalog.GetAll())
+		{
+			if (!a.UsableBy(factionKey) || (best && a.m_iPriority <= best.m_iPriority))
+				continue;
+			R3D_AircraftLandingProfile profile = R3D_AircraftLandingProfile.Get(a.m_sPrefab);
+			if (!profile)
+				continue;
+			int cap;
+			R3D_AirfieldRunway rwy = PickLandingRunway(af, profile, cap);
+			if (rwy && cap > 0)
+				best = a;
+		}
+		return best;
+	}
+
 	//------------------------------------------------------------------------------------------------
 	//! Server: why this station cannot order now ("" if it can, apart from rank and cooldown), and what a flight
 	//! would bring
@@ -256,6 +276,11 @@ class R3D_AirResupplySystem : GameSystem
 		aircraft = R3D_AirResupplyCatalog.FindFor(faction.GetFactionKey());
 		if (!aircraft)
 			return "No supply aircraft available (no aircraft mod loaded for this faction)";
+		// the faction's best aircraft may not fit this airfield while another one does: take that one (if none fits,
+		// the messages below name the best)
+		R3D_AirResupplyAircraft fits = PickAircraft(faction.GetFactionKey(), af);
+		if (fits)
+			aircraft = fits;
 		R3D_AircraftLandingProfile profile = R3D_AircraftLandingProfile.Get(aircraft.m_sPrefab);
 		if (!profile)
 			return "The supply aircraft has no landing data";
@@ -340,7 +365,11 @@ class R3D_AirResupplySystem : GameSystem
 		R3D_AirResupplyFlight f = new R3D_AirResupplyFlight();
 		string err = f.Start(this, playerId, base, af, aircraft, supplies);
 		if (!err.IsEmpty())
+		{
+			// the flight is not kept: remove the aircraft if it got as far as spawning one (e.g. no autopilot on it)
+			f.Cleanup();
 			return err;
+		}
 		m_aFlights.Insert(f);
 		m_mBaseReadyAt.Set(BaseKey(base), now.PlusSeconds(m_Settings.m_iCooldownSeconds));
 		foreach (R3D_AirResupplyStationComponent s : m_aStations)

@@ -1,0 +1,16 @@
+GenericEntity : "{82E5A63972F46553}Prefabs/Weapons/AircraftWeapons/Bombs/Rack_FAB250M62.et" {
+ ID "0DA4AB7E57D80628"
+ components {
+  WeaponComponent "{CFBAA4B706BA66E8}" {
+   components {
+    SCR_RocketEjectorMuzzleComponent "{61A6977B6DC1FE72}" {
+     ProjectilePositions {
+      InventoryStorageSlot rocket01 {
+       Prefab "{A543098806008301}Prefabs/Weapons/Ammo/Ammo_Bomb_FAB250M62.et"
+      }
+     }
+    }
+   }
+  }
+ }
+}

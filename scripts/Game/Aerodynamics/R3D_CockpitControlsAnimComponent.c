@@ -40,6 +40,7 @@ class R3D_CockpitControlsAnimComponent : R3D_AircraftFrameComponent
 	protected ref array<IEntity> m_aBoundCharacters = {};
 	protected ref array<ref array<int>> m_aBoundIds = {};
 	protected float m_fSeatRefresh;
+	protected ref array<float> m_aValues = {};	// this frame's value of each of m_aVariables
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
@@ -141,17 +142,23 @@ class R3D_CockpitControlsAnimComponent : R3D_AircraftFrameComponent
 			}
 		}
 
-		array<float> values = {};
-		foreach (R3D_CockpitControlVariable v : m_aVariables)
-		{
-			values.Insert(ReadVariable(v));
-		}
-
+		// the control values are read once, and only when a seat is occupied (nothing to do in an empty aircraft); the
+		// buffer is kept between frames
+		bool read = false;
 		foreach (BaseCompartmentSlot seat : m_aSeats)
 		{
 			IEntity character = seat.GetOccupant();
 			if (!character)
 				continue;
+			if (!read)
+			{
+				read = true;
+				m_aValues.Clear();
+				foreach (R3D_CockpitControlVariable v : m_aVariables)
+				{
+					m_aValues.Insert(ReadVariable(v));
+				}
+			}
 			CharacterAnimationComponent anim = CharacterAnimationComponent.Cast(character.FindComponent(CharacterAnimationComponent));
 			if (!anim)
 				continue;
@@ -160,7 +167,7 @@ class R3D_CockpitControlsAnimComponent : R3D_AircraftFrameComponent
 			foreach (int k, int id : ids)
 			{
 				if (id >= 0)
-					anim.SetVariableFloat(id, values[k]);
+					anim.SetVariableFloat(id, m_aValues[k]);
 			}
 		}
 	}

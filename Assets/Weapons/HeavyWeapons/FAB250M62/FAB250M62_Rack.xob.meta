@@ -1,0 +1,53 @@
+MetaFileClass {
+ Name "{EC55DDF79B1E912B}Assets/Weapons/HeavyWeapons/FAB250M62/FAB250M62_Rack.xob"
+ Configurations {
+  FBXResourceClass PC {
+   MergeMeshes 0
+   ExportSkinning 0
+   ExportSceneHierarchy 1
+   MaterialAssigns {
+    MaterialAssignClass "{F1C7370E45E91814}" {
+     SourceMaterial "FAB250M62"
+     AssignedMaterial "{BB0C4057DD788127}Assets/Weapons/HeavyWeapons/FAB250M62/data/FAB250M62.emat"
+    }
+   }
+   MeshParams {
+    MeshParam FAB250M62_Rack {
+    }
+   }
+   GeometryParams {
+    GeometryParam UCX_Rack {
+     LayerPreset "Prop"
+     SurfaceProperties {
+      "{CE9253778DD8FBDE}Common/Materials/Game/metal.gamemat"
+     }
+     Mass 0
+     Margin 0
+    }
+   }
+   Common TXOCommonClass "{6D88826DBA95E81A}" : "{0877E7C4BB2B2C9A}Configs/System/ResourceTypes/PC/MeshObjectCommon.conf" {
+   }
+   ApplicationVendor "Blender Foundation"
+   ApplicationName "Blender (stable FBX IO)"
+   ApplicationVersion "5.3.1"
+  }
+  FBXResourceClass XBOX_ONE : PC {
+   Common TXOCommonClass "{F7801256A1B963C9}" : "{9D5B6207F7628CE2}Configs/System/ResourceTypes/XBOX_ONE/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_SERIES : PC {
+   Common TXOCommonClass "{026EA24D25255F50}" : "{DD9F02115C764647}Configs/System/ResourceTypes/XBOX_SERIES/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS4 : PC {
+   Common TXOCommonClass "{B4A259899E3C9C03}" : "{53EC476BC921D99A}Configs/System/ResourceTypes/PS4/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass HEADLESS : PC {
+   Common TXOCommonClass "{8A753C0C19265635}" : "{3A5B3356978039E8}Configs/System/ResourceTypes/HEADLESS/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS5 : PC {
+  }
+ }
+}
