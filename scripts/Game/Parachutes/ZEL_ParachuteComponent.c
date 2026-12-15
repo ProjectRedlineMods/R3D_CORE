@@ -131,6 +131,10 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	protected int m_iVarCollapse = -1;
 	protected float m_fAnimOpenedAt = -1;		// world time, s, on this machine
 	protected int m_iAnimBindTries;
+	protected bool m_bArrivedOpen;				// it was already open / already down when it reached this machine
+	protected bool m_bArrivedDown;
+	protected float m_fCollapseAskedAt = -1;	// landed while the graph was not ready yet, s
+	protected bool m_bCargoFell;				// the cargo has started coming down (it leaves the aircraft level)
 	protected bool m_bAnimOpenSettled;			// it reached this machine already open: shown full, no opening played
 	protected float m_fAnimWind;
 	protected vector m_vAnimLastPos;
@@ -521,6 +525,53 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		return normal;
 	}
 
+	//! Height and slope of what the cloth comes to lie on below a point: a roof or a deck when there is one, else the
+	//! ground (its slope taken 4 m out, where the cloth falls: the canopy falls toward -toZ). Not trees, people or
+	//! anything that moves: the cloth goes past those to the ground.
+	protected float RestSurface(vector pos, vector toZ, out vector normal)
+	{
+		float ground = GroundBelow(pos);
+		float roof = RoofBelow(pos, ground, normal);
+		if (roof > ground)
+			return roof;
+		normal = GroundNormal(pos - toZ * 4);
+		return ground;
+	}
+
+	//! Height and slope of a roof or a deck below a point, above the given ground height; else that ground height
+	protected float RoofBelow(vector pos, float ground, out vector normal)
+	{
+		normal = vector.Up;
+		TraceParam trace = new TraceParam();
+		trace.Start = pos + Vector(0, 1, 0);
+		trace.End = Vector(pos[0], Math.Clamp(ground, pos[1] - 20, pos[1]) - 0.5, pos[2]);
+		trace.Flags = TraceFlags.WORLD | TraceFlags.ENTS;
+		array<IEntity> skip = {GetOwner()};
+		IEntity load = GetLoad();
+		if (load)
+			skip.Insert(load);
+		trace.ExcludeArray = skip;
+		float hit = GetOwner().GetWorld().TraceMove(trace, ClothRestsOn);
+		if (hit >= 1 || !trace.TraceEnt)
+			return ground;
+		float y = trace.Start[1] + (trace.End[1] - trace.Start[1]) * hit;
+		if (y < ground + 0.3)
+			return ground;
+		// too steep for cloth to lie along (a pitched roof, a railing): it still lands there, lying level
+		if (trace.TraceNorm[1] >= 0.82)
+			normal = trace.TraceNorm;
+		return y;
+	}
+
+	//! Trace filter: what holds the cloth up (passed over: trees, people, anything that moves)
+	protected bool ClothRestsOn(notnull IEntity e)
+	{
+		if (TreeEntity.Cast(e) || ChimeraCharacter.Cast(e))
+			return false;
+		Physics ph = e.GetPhysics();
+		return !ph || !ph.IsDynamic();
+	}
+
 	protected float GroundBelow(vector pos)
 	{
 		BaseWorld world = GetOwner().GetWorld();
@@ -544,14 +595,21 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		if (m_bJumper)
 		{
 			vector pos = GetOwner().GetOrigin();
-			return pos[1] - GroundBelow(pos);
+			float ground = GroundBelow(pos);
+			// the seated jumper has no collision: without this they would come down through a building
+			vector normal;
+			ground = RoofBelow(pos, ground, normal);
+			return pos[1] - ground;
 		}
 		IEntity load = GetLoad();
 		if (!load)
 			return 0;
 		vector mins, maxs;
 		load.GetWorldBounds(mins, maxs);
-		return mins[1] - GroundBelow(load.GetOrigin());
+		// a roof counts for cargo too, so its canopy collapses at once there and is not first dragged over by the load
+		vector under = load.GetOrigin();
+		vector slope;
+		return mins[1] - RoofBelow(under, GroundBelow(under), slope);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -706,6 +764,8 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			m_bPackedChecked = true;
 			if (!IsOpen())
 				ShowCanopy(false);
+			m_bArrivedOpen = m_bOpen && m_fOpenedAt < 0;
+			m_bArrivedDown = m_bLanded && m_fCollapseStart < 0;
 			ShowStreamedState();
 		}
 		UpdateAnimation(timeSlice);
@@ -751,8 +811,12 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			// until it opens, then leaning back at most m_fMaxTilt while the aircraft's speed bleeds off), not left
 			// to tumble under it
 			IEntity cargo = GetLoad();
-			// not once it is down to the ground (or resting on a roof or a tree): the contact settles it
-			if (cargo && !m_bLanded && !m_bLandSent && HeightAboveGround() > m_fLandHeight + 1 && ph.GetVelocity().Length() > 1)
+			// not once it is down to the ground, or has come down and stopped (on a roof or a tree, also when it still
+			// slides there): the contact settles it
+			float climb = ph.GetVelocity()[1];
+			if (climb < -2)
+				m_bCargoFell = true;
+			if (cargo && !m_bLanded && !m_bLandSent && (!m_bCargoFell || climb < -1) && HeightAboveGround() > m_fLandHeight + 1 && ph.GetVelocity().Length() > 1)
 				AlignCanopy(ph, cargo);
 		}
 
@@ -776,7 +840,11 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		if (Replication.IsServer())
 			Land();
 		else
+		{
+			// stopped here at once: until the server's answer it would go on down, through the roof it landed on
+			StopCanopy();
 			Rpc(RpcAsk_Landed);
+		}
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -862,6 +930,17 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			ph.SetAngularVelocity(vector.Zero);
 			ph.SetActive(ActiveState.INACTIVE);
 		}
+		// movement still on its way from the jumper's machine must not move it again, on the server either (a dedicated
+		// server does not play the collapse); the plain canopies on clients still settle to their last position
+		if (Replication.IsServer() || IsAnimated() || AwaitsGraph())
+			StopRemotePlacement();
+	}
+
+	protected void StopRemotePlacement()
+	{
+		NwkPlaneMovementComponent movement = NwkPlaneMovementComponent.Cast(GetOwner().FindComponent(NwkPlaneMovementComponent));
+		if (movement)
+			movement.SetRemotePlacement(false);
 	}
 
 	protected void OnLandedChanged()
@@ -883,6 +962,13 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		SetPackedCollision(true);
 		if (m_fCollapseStart >= 0 || m_fCollapseTime <= 0 || System.IsConsoleApp())
 			return;
+		// the graph is not ready yet: started when it is (see UpdateAnimation)
+		if (AwaitsGraph())
+		{
+			if (m_fCollapseAskedAt < 0)
+				m_fCollapseAskedAt = Now();
+			return;
+		}
 		IEntity canopy = GetOwner();
 		// downwind: where the air moves (the wind vector is the airflow it adds, so against it); calm: behind the canopy
 		vector dir = -WindVector();
@@ -898,23 +984,23 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		m_vPivotHere = m_vCollapsePivot;
 		// on the ground below the canopy's origin (a jumper's seat, the top of the cargo): it lies flat there
 		vector origin = canopy.GetOrigin();
-		m_vPivotHere[1] = m_vPivotHere[1] - Math.Clamp(origin[1] - GroundBelow(origin), 0, 5);
+		vector restNormal;
+		float rest = RestSurface(origin, -dir.Normalized(), restNormal);
+		m_vPivotHere[1] = m_vPivotHere[1] - Math.Clamp(origin[1] - rest, 0, 5);
 		if (IsAnimated())
 		{
 			// the clip does the crumpling and falls toward the canopy's -Z: the canopy is turned so that is downwind,
 			// and lowered so the cloth ends on the ground here
-			m_fCollapseDrop = Math.Clamp(origin[1] - GroundBelow(origin), 0, 8) - m_fCollapseGround;
+			m_fCollapseDrop = Math.Clamp(origin[1] - rest, 0, 8) - m_fCollapseGround;
 			// a jumper's canopy has its own movement replication, which would keep putting a remote copy back where
 			// it landed: it has stopped, so that is switched off here and the collapse places it on each machine
-			NwkPlaneMovementComponent movement = NwkPlaneMovementComponent.Cast(canopy.FindComponent(NwkPlaneMovementComponent));
-			if (movement)
-				movement.SetRemotePlacement(false);
+			StopRemotePlacement();
 			// placed in the world from here on (cargo may have tipped over, and may still roll): from how the canopy
 			// stands now to upright with its -Z downwind
 			canopy.GetWorldTransform(m_aCollapseRest);
 			m_vCollapseToZ = -dir.Normalized();
 			// it ends lying flat on the ground it fell on: along the slope there, never standing up from it
-			m_vCollapseUp = GroundNormal(origin - m_vCollapseToZ * 4);
+			m_vCollapseUp = restNormal;
 		}
 		else if (!m_sCollapseBone.IsEmpty())
 		{
@@ -930,7 +1016,10 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		}
 		else
 			canopy.GetLocalTransform(m_aCollapseRest);
+		// timed from the landing, also when the graph came later: the canopy is removed on time either way
 		m_fCollapseStart = Now();
+		if (m_fCollapseAskedAt >= 0)
+			m_fCollapseStart = m_fCollapseAskedAt;
 	}
 
 	protected void UpdateCollapse()
@@ -986,7 +1075,17 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		float turn = Math.Clamp(k * 3, 0, 1);
 		turn = turn * turn * (3 - 2 * turn);
 		vector res[4];
-		UprightBasis(vector.Lerp(m_aCollapseRest[1], m_vCollapseUp, turn), vector.Lerp(m_aCollapseRest[2], m_vCollapseToZ, turn), m_vCollapseToZ, res);
+		// turned by heading, the short way round: blending the two directions would flip it when they are opposite
+		vector from = m_aCollapseRest[2];
+		float heading = Math.Atan2(m_vCollapseToZ[0], m_vCollapseToZ[2]) - Math.Atan2(from[0], from[2]);
+		if (heading > Math.PI)
+			heading -= Math.PI2;
+		else if (heading < -Math.PI)
+			heading += Math.PI2;
+		float c = Math.Cos(heading * turn);
+		float s = Math.Sin(heading * turn);
+		vector forward = Vector(from[0] * c + from[2] * s, from[1] * (1 - turn), from[2] * c - from[0] * s);
+		UprightBasis(vector.Lerp(m_aCollapseRest[1], m_vCollapseUp, turn), forward, m_vCollapseToZ, res);
 		res[3] = m_aCollapseRest[3] - vector.Up * (m_fCollapseDrop * k * k);
 		IEntity canopy = GetOwner();
 		canopy.SetWorldTransform(res);
@@ -1022,6 +1121,13 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		return m_iVarOpen >= 0;
 	}
 
+	//! It has an animation controller whose variables could not be bound so far, and may still be. A canopy collapsed by
+	//! a bone has no such graph: nothing to wait for.
+	protected bool AwaitsGraph()
+	{
+		return !IsAnimated() && m_AnimCtrl && m_sCollapseBone.IsEmpty() && m_iAnimBindTries < 120;
+	}
+
 	protected void BindAnimation(IEntity owner)
 	{
 		m_AnimCtrl = AnimationControllerComponent.Cast(owner.FindComponent(AnimationControllerComponent));
@@ -1038,17 +1144,25 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	{
 		if (System.IsConsoleApp())
 			return;
-		// a copy created by replication can have its graph ready only after the first frames: bound again until it is
-		if (!IsAnimated() && m_AnimCtrl && m_iAnimBindTries < 120)
-		{
-			m_iAnimBindTries++;
-			BindAnimation(GetOwner());
-		}
-		if (!IsAnimated())
-			return;
+		// timed from when it opened, also while the graph is not ready
 		float now = Now();
 		if (IsOpen() && m_fAnimOpenedAt < 0)
 			m_fAnimOpenedAt = now;
+		// a copy created by replication can have its graph ready only after the first frames: bound again until it is
+		if (AwaitsGraph())
+		{
+			m_iAnimBindTries++;
+			BindAnimation(GetOwner());
+			// ready (or given up on): what it was waiting to show
+			if (!AwaitsGraph())
+			{
+				ShowStreamedState();
+				if (m_bLanded)
+					StartCollapse();
+			}
+		}
+		if (!IsAnimated())
+			return;
 		float open = 0;
 		if (m_bAnimOpenSettled)
 			open = 1;
@@ -1106,9 +1220,9 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	{
 		if (!IsAnimated() || Simulates())
 			return;
-		if (m_bOpen && m_fOpenedAt < 0)
+		if (m_bArrivedOpen)
 			m_bAnimOpenSettled = true;
-		if (m_bLanded && m_fCollapseStart < 0)
+		if (m_bArrivedDown && m_fCollapseStart < 0)
 		{
 			StopCanopy();
 			StartCollapse();
