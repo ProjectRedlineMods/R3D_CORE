@@ -309,7 +309,7 @@ class NwkPlaneMovementComponent : ScriptGameComponent
 
 	void UpdateStateInformation(vector mat[4], vector velocity, vector angularVelocity, float stamp)
 	{
-		if (m_RplComponent.IsOwner())
+		if (m_bPlacementOff || m_RplComponent.IsOwner())
 			return;
 
 		IEntity owner = GetOwner();
