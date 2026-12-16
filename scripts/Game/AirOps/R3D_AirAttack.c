@@ -1,0 +1,411 @@
+// Arma Reforger (Enfusion) - R3D air missions: the Attack action (P6, docs/AI_FLYING_PLAN.md 3.6).
+// Passes on a ground point or a target found near it, flown with the autopilot's AIM mode; the selected
+// weapon group's trigger is held through ADM_AirplaneInput.SetAutopilotFire. Server only.
+
+enum R3D_EAirAttackTarget
+{
+	POINT,			//!< the waypoint's ground point
+	ENEMY_VEHICLE,	//!< the nearest enemy vehicle within the search radius (else the point)
+	ENEMY_ANY		//!< the nearest enemy vehicle or character within the search radius (else the point)
+}
+
+enum R3D_EAirAttackWeapon
+{
+	TRIGGER_HELD,	//!< guns: the trigger is held while aimed inside the firing window
+	SINGLE_PRESS	//!< stores (bombs, rocket pods): one press per pass at the release range
+}
+
+enum R3D_EAirAttackPhase
+{
+	SETUP,
+	INBOUND,	//!< to the roll-in point
+	AIM,		//!< on the line to the target
+	OUTBOUND	//!< after the pull-out, around for the next pass
+}
+
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction_Attack : R3D_AirAction
+{
+	[Attribute("0", UIWidgets.ComboBox, "What is attacked", "", ParamEnumArray.FromEnum(R3D_EAirAttackTarget))]
+	R3D_EAirAttackTarget m_eTarget;
+
+	[Attribute("-1", UIWidgets.EditBox, "Target point: -1 this waypoint, -2 the mission entity's position, n: waypoint n")]
+	int m_iTargetPoint;
+
+	[Attribute("400", UIWidgets.EditBox, "Search radius around the target point for a target, metres")]
+	float m_fSearchRadius;
+
+	[Attribute("0", UIWidgets.EditBox, "Weapon group index on the aircraft's weapons rack (as listed on the rack)")]
+	int m_iWeaponGroup;
+
+	[Attribute("0", UIWidgets.ComboBox, "How the weapon group is fired", "", ParamEnumArray.FromEnum(R3D_EAirAttackWeapon))]
+	R3D_EAirAttackWeapon m_eWeapon;
+
+	[Attribute("1", UIWidgets.EditBox, "Passes")]
+	int m_iPasses;
+
+	[Attribute("-1", UIWidgets.EditBox, "Attack heading, degrees (-1: from the previous waypoint)")]
+	float m_fHeading;
+
+	[Attribute("6000", UIWidgets.EditBox, "Roll-in: distance from the target the dive starts, metres")]
+	float m_fRollInDistance;
+
+	[Attribute("1000", UIWidgets.EditBox, "Roll-in: height above the target, metres (keep the line under the autopilot's 30 deg dive)")]
+	float m_fRollInHeight;
+
+	[Attribute("200", UIWidgets.EditBox, "Pull-out floor above the ground, metres")]
+	float m_fFloor;
+
+	[Attribute("0", UIWidgets.EditBox, "Speed in the dive, km/h (0: the mission's speed)")]
+	float m_fSpeedKmh;
+
+	[Attribute("4", UIWidgets.EditBox, "Aimed when the flight path is within this many degrees of the target")]
+	float m_fAimTolerance;
+
+	[Attribute("2500", UIWidgets.EditBox, "Firing window: farthest slant range, metres (single press: the release range)")]
+	float m_fFireMax;
+
+	[Attribute("900", UIWidgets.EditBox, "Firing window: nearest slant range, metres (trigger held)")]
+	float m_fFireMin;
+
+	[Attribute("150", UIWidgets.EditBox, "Hold fire when a friendly is this close to the target, metres (0: no check)")]
+	float m_fFriendlyGuard;
+
+	[Attribute("900", UIWidgets.EditBox, "Give up after this many seconds")]
+	float m_fTimeout;
+
+	protected R3D_EAirAttackPhase m_ePhase;
+	protected int m_iPass;
+	protected float m_fGiveUp;
+	protected float m_fNextGuard;
+	protected bool m_bGuardHold;
+	protected float m_fNextDebug;
+	protected bool m_bReleased;
+	protected bool m_bPressed;
+	protected IEntity m_Target;
+	protected vector m_vAim;
+	protected vector m_vDir;
+	protected vector m_vRollIn;
+	protected int m_iShots;	//!< passes the trigger was used on (test / log)
+
+	int GetFiredPasses()
+	{
+		return m_iShots;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override void Begin(R3D_AirMissionRun run)
+	{
+		m_ePhase = R3D_EAirAttackPhase.SETUP;
+		m_iPass = 0;
+		m_iShots = 0;
+		m_fGiveUp = run.Now() + m_fTimeout;
+		if (!run.GetInput() || !run.GetInput().SetAutopilotWeaponGroup(m_iWeaponGroup))
+			run.Fail(string.Format("Attack: the aircraft has no weapon group %1", m_iWeaponGroup));
+	}
+
+	override bool Update(R3D_AirMissionRun run)
+	{
+		R3D_AutopilotComponent ap = run.GetAutopilot();
+		if (!ap || !run.GetAircraft())
+			return true;
+		if (run.Now() > m_fGiveUp)
+		{
+			Trigger(run, false);
+			run.Fail("Attack: timed out");
+			return true;
+		}
+		switch (m_ePhase)
+		{
+			case R3D_EAirAttackPhase.SETUP:
+				SetUpPass(run);
+				return false;
+			case R3D_EAirAttackPhase.INBOUND:
+				UpdateInbound(run, ap);
+				return false;
+			case R3D_EAirAttackPhase.AIM:
+				return UpdateAim(run, ap);
+			case R3D_EAirAttackPhase.OUTBOUND:
+				if (Near(run, m_vRollIn, 600) || (ap.GetMode() != R3D_EAutopilotMode.ROUTE && ap.GetMode() != R3D_EAutopilotMode.AIM))
+					StartDive(run, ap);
+				return false;
+		}
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void SetUpPass(R3D_AirMissionRun run)
+	{
+		int wp = run.GetIndex();
+		vector p = run.GetWaypointPos(wp);
+		if (m_iTargetPoint == -2)
+			p = run.GetMission().GetOrigin();
+		else if (m_iTargetPoint >= 0 && m_iTargetPoint < run.GetMission().CountWaypoints())
+			p = run.GetWaypointPos(m_iTargetPoint);
+		BaseWorld world = run.GetAircraft().GetWorld();
+		m_Target = null;
+		if (m_eTarget != R3D_EAirAttackTarget.POINT)
+			m_Target = FindTarget(run, p);
+		m_vAim = GroundAim(world, p);
+		if (m_fHeading >= 0)
+			m_vDir = Vector(Math.Sin(m_fHeading * Math.DEG2RAD), 0, Math.Cos(m_fHeading * Math.DEG2RAD));
+		else
+		{
+			vector from = run.GetAircraft().GetOrigin();
+			if (m_iTargetPoint == -1 && wp > 0)
+				from = run.GetWaypointPos(wp - 1);
+			m_vDir = m_vAim - from;
+			m_vDir[1] = 0;
+			m_vDir.Normalize();
+		}
+		m_vRollIn = m_vAim - m_vDir * m_fRollInDistance;
+		m_vRollIn[1] = m_vAim[1] + m_fRollInHeight;
+		string what = "the point";
+		if (m_Target)
+			what = m_Target.GetPrefabData().GetPrefabName();
+		run.Log(string.Format("Attack pass %1/%2 on %3 at %4, heading %5", m_iPass + 1, m_iPasses, what, R3D_AirMissionEntity.Grid(m_vAim), Math.Round(m_vDir.ToYaw())));
+		// a line-up point 5 km before the roll-in (a turn at attack speed is wide), so the aircraft is on the attack heading when the dive starts
+		vector lineUp = m_vRollIn - m_vDir * 5000;
+		run.GetAutopilot().EngageRoute({lineUp, m_vRollIn, m_vAim + Vector(0, m_fRollInHeight, 0)}, Speed(run));
+		m_ePhase = R3D_EAirAttackPhase.INBOUND;
+	}
+
+	protected void UpdateInbound(R3D_AirMissionRun run, R3D_AutopilotComponent ap)
+	{
+		vector to = m_vRollIn - run.GetAircraft().GetOrigin();
+		to[1] = 0;
+		if (vector.Dot(to, m_vDir) <= 0 || to.Length() < 300 || ap.GetMode() != R3D_EAutopilotMode.ROUTE)
+			StartDive(run, ap);
+	}
+
+	protected void StartDive(R3D_AirMissionRun run, R3D_AutopilotComponent ap)
+	{
+		m_bReleased = false;
+		m_bPressed = false;
+		m_bGuardHold = false;
+		m_fNextGuard = 0;
+		ap.EngageAim(m_vAim, m_fFloor, Speed(run));
+		m_ePhase = R3D_EAirAttackPhase.AIM;
+	}
+
+	//! True when the action is done
+	protected bool UpdateAim(R3D_AirMissionRun run, R3D_AutopilotComponent ap)
+	{
+		if (m_Target)
+		{
+			m_vAim = GroundAim(run.GetAircraft().GetWorld(), m_Target.GetOrigin());
+			ap.SetAimPoint(m_vAim);
+		}
+		bool aiming = ap.GetMode() == R3D_EAutopilotMode.AIM && !ap.IsAimPullingOut();
+		if (!aiming)
+		{
+			Trigger(run, false);
+			if (ap.GetMode() == R3D_EAutopilotMode.AIM)
+				return false;	// pulling out
+			m_iPass++;
+			if (m_iPass >= m_iPasses)
+			{
+				run.Log(string.Format("Attack: %1 pass(es) flown, weapons used on %2", m_iPass, m_iShots));
+				return true;
+			}
+			// around for the next pass: out ahead, a wide turn, back to the roll-in point
+			vector side = Vector(m_vDir[2], 0, -m_vDir[0]);
+			vector outPt = m_vAim + m_vDir * 3000 + side * 2500;
+			vector back = m_vRollIn - m_vDir * 6000 + side * 3000;
+			vector lineUp = m_vRollIn - m_vDir * 5000;
+			outPt[1] = m_vAim[1] + m_fRollInHeight;
+			back[1] = outPt[1];
+			lineUp[1] = outPt[1];
+			ap.EngageRoute({outPt, back, lineUp, m_vRollIn}, Speed(run));
+			m_ePhase = R3D_EAirAttackPhase.OUTBOUND;
+			return false;
+		}
+		// friendly guard, checked once a second
+		if (m_fFriendlyGuard > 0 && run.Now() >= m_fNextGuard)
+		{
+			m_fNextGuard = run.Now() + 1;
+			bool hold = FriendlyNear(run, m_vAim, m_fFriendlyGuard);
+			if (hold && !m_bGuardHold)
+				run.Log("Attack: friendlies near the target, holding fire");
+			m_bGuardHold = hold;
+		}
+		float slant = ap.AimSlantRange();
+		if (run.Now() >= m_fNextDebug)
+		{
+			m_fNextDebug = run.Now() + 1;
+			vector v = run.GetAircraft().GetPhysics().GetVelocity();
+			vector to = m_vAim - run.GetAircraft().GetOrigin();
+			float off = Math.Acos(Math.Clamp(vector.Dot(v.Normalized(), to.Normalized()), -1, 1)) * Math.RAD2DEG;
+			run.Log(string.Format("Attack aim: slant %1 m, off %2 deg, aimed %3, guard %4", Math.Round(slant), off, ap.IsAimed(m_fAimTolerance), m_bGuardHold));
+		}
+		bool inWindow = !m_bGuardHold && ap.IsAimed(m_fAimTolerance) && slant > 0 && slant <= m_fFireMax;
+		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
+			Trigger(run, inWindow && slant >= m_fFireMin);
+		else
+		{
+			// one press: held for a tick, then released
+			if (m_bPressed)
+			{
+				Trigger(run, false);
+				m_bPressed = false;
+			}
+			else if (inWindow && !m_bReleased)
+			{
+				Trigger(run, true);
+				m_bPressed = true;
+				m_bReleased = true;
+			}
+		}
+		return false;
+	}
+
+	protected void Trigger(R3D_AirMissionRun run, bool held)
+	{
+		ADM_AirplaneInput input = run.GetInput();
+		if (!input || input.IsAutopilotFiring() == held)
+			return;
+		input.SetAutopilotFire(held);
+		if (held)
+		{
+			m_iShots++;
+			run.Log(string.Format("Attack: firing at %1 m, rounds %2", Math.Round(run.GetAutopilot().AimSlantRange()), RoundsLeft(run)));
+		}
+		else
+			run.Log(string.Format("Attack: trigger released, rounds %1", RoundsLeft(run)));
+	}
+
+	//! Rounds left in the selected group's first weapon (log)
+	static int RoundsLeft(R3D_AirMissionRun run)
+	{
+		SCR_FireModeManagerComponent fireModes;
+		TurretControllerComponent rack = R3D_StoresFire.FindRack(run.GetAircraft(), fireModes);
+		if (!rack || !rack.GetWeaponManager() || !fireModes)
+			return -1;
+		array<WeaponSlotComponent> slots = {};
+		rack.GetWeaponManager().GetWeaponsSlots(slots);
+		array<int> ids = {};
+		fireModes.GetCurrentWeaponIndices(ids);
+		if (ids.IsEmpty() || !slots.IsIndexValid(ids[0]) || !slots[ids[0]].GetWeaponEntity())
+			return -1;
+		BaseWeaponComponent w = BaseWeaponComponent.Cast(slots[ids[0]].GetWeaponEntity().FindComponent(BaseWeaponComponent));
+		if (!w || !w.GetCurrentMuzzle())
+			return -1;
+		return w.GetCurrentMuzzle().GetAmmoCount();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected float Speed(R3D_AirMissionRun run)
+	{
+		if (m_fSpeedKmh > 0)
+			return m_fSpeedKmh;
+		return run.m_fSpeedKmh;
+	}
+
+	protected bool Near(R3D_AirMissionRun run, vector p, float r)
+	{
+		return vector.DistanceXZ(run.GetAircraft().GetOrigin(), p) < r;
+	}
+
+	protected static vector GroundAim(BaseWorld world, vector p)
+	{
+		vector a = p;
+		float ground = world.GetSurfaceY(p[0], p[2]);
+		if (a[1] < ground || a[1] > ground + 30)
+			a[1] = ground;	// a waypoint's altitude is not the target's: on the ground under it
+		a[1] = a[1] + 1;
+		return a;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static Faction s_Own;
+	protected static bool s_bVehicles;
+	protected static vector s_vFrom;
+	protected static IEntity s_Best;
+	protected static float s_fBest;
+	protected static bool s_bFriendly;
+
+	protected IEntity FindTarget(R3D_AirMissionRun run, vector p)
+	{
+		s_Own = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().m_sFaction);
+		if (!s_Own)
+			return null;
+		s_bVehicles = m_eTarget == R3D_EAirAttackTarget.ENEMY_VEHICLE;
+		s_vFrom = p;
+		s_Best = null;
+		s_fBest = 1e9;
+		run.GetAircraft().GetWorld().QueryEntitiesBySphere(p, m_fSearchRadius, AddTarget, null, EQueryEntitiesFlags.DYNAMIC);
+		return s_Best;
+	}
+
+	protected static bool AddTarget(IEntity e)
+	{
+		bool vehicle = Vehicle.Cast(e) != null;
+		ChimeraCharacter ch = ChimeraCharacter.Cast(e);
+		if (!vehicle && (s_bVehicles || !ch || ch.IsInVehicle()))
+			return true;
+		Faction f = EntityFaction(e);
+		if (!f || !s_Own.IsFactionEnemy(f) || IsDestroyed(e))
+			return true;
+		float d = vector.DistanceXZ(e.GetOrigin(), s_vFrom);
+		if (d < s_fBest)
+		{
+			s_fBest = d;
+			s_Best = e;
+		}
+		return true;
+	}
+
+	protected static bool FriendlyNear(R3D_AirMissionRun run, vector p, float r)
+	{
+		s_Own = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().m_sFaction);
+		if (!s_Own)
+			return false;
+		s_bFriendly = false;
+		run.GetAircraft().GetWorld().QueryEntitiesBySphere(p, r, AddFriendly, null, EQueryEntitiesFlags.DYNAMIC);
+		return s_bFriendly;
+	}
+
+	protected static bool AddFriendly(IEntity e)
+	{
+		if (!ChimeraCharacter.Cast(e) || IsDestroyed(e))
+			return true;
+		Faction f = EntityFaction(e);
+		if (f && (f == s_Own || s_Own.IsFactionFriendly(f)))
+		{
+			s_bFriendly = true;
+			return false;
+		}
+		return true;
+	}
+
+	protected static Faction EntityFaction(IEntity e)
+	{
+		FactionAffiliationComponent fa = FactionAffiliationComponent.Cast(e.FindComponent(FactionAffiliationComponent));
+		if (!fa)
+			return null;
+		return fa.GetAffiliatedFaction();
+	}
+
+	protected static bool IsDestroyed(IEntity e)
+	{
+		SCR_DamageManagerComponent dm = SCR_DamageManagerComponent.Cast(e.FindComponent(SCR_DamageManagerComponent));
+		return dm && dm.GetState() == EDamageState.DESTROYED;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override void Check(R3D_AirMissionEntity mission, int index, notnull array<string> problems)
+	{
+		if (m_iPasses < 1)
+			problems.Insert(string.Format("WP %1: Attack: no passes", index));
+		if (m_fFireMin >= m_fFireMax && m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
+			problems.Insert(string.Format("WP %1: Attack: the firing window is empty", index));
+		float dive = Math.Atan2(m_fRollInHeight, m_fRollInDistance) * Math.RAD2DEG;
+		if (dive > 20)
+			problems.Insert(string.Format("WP %1: Attack: the roll-in makes a %2 deg dive (the autopilot dives 30 deg at most; leave room to line up)", index, Math.Round(dive)));
+	}
+
+	override string Describe()
+	{
+		return string.Format("Attack x%1 (group %2)", m_iPasses, m_iWeaponGroup);
+	}
+}
