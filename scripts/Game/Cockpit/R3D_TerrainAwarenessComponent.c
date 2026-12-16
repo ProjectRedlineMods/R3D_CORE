@@ -58,6 +58,12 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 	[Attribute("", UIWidgets.EditBox, "Forward ray angles above (+) and below (-) the horizon, degrees (empty: 15 8 3 0 -2 -4 -7 -11 -16 -24 -35 -50)")]
 	protected ref array<float> m_aRayElevations;
 
+	[Attribute("4", UIWidgets.EditBox, "Rays swept per update: the rays close to the flight path are cast on every update, the rest of the fan (higher, lower, the sides) this many at a time in turn, their last hits kept for m_fHitKeepTime. 0: every ray on every update")]
+	protected int m_iSweepRays;
+
+	[Attribute("1.2", UIWidgets.EditBox, "Seconds a swept ray's last hit is kept (the terrain stays where it was found)")]
+	protected float m_fHitKeepTime;
+
 	[Attribute("12", UIWidgets.EditBox, "Side rays: degrees either side of the ground track (0: none)")]
 	protected float m_fSideAzimuth;
 
@@ -142,6 +148,19 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 	protected float m_fNextUpdate;
 	protected float m_fNextSound;
 	protected float m_fBoundRadius = 20;
+	protected ref TraceParam m_TraceParam = new TraceParam();
+	// the fan, one entry per ray: azimuth and elevation (degrees), its last hit (world) and when (-1: none)
+	protected ref array<float> m_aRayAz = {};
+	protected ref array<float> m_aRayEl = {};
+	protected ref array<vector> m_aRayHit = {};
+	protected ref array<float> m_aRayHitAt = {};
+	protected int m_iSweepCursor;
+	protected vector m_vLastTrack;
+	protected float m_fLastSenseAt = -1;
+	protected bool m_bLastSwept;		// the last sensing pass used kept hits (not the whole fan)
+	// -r3dTawsBench: traces cast, logged every 10 s with the time of 100 sensing passes
+	protected static int s_iTraces;
+	protected float m_fNextBench = -1;
 	protected bool m_bSimulating;
 
 	protected SignalsManagerComponent m_Signals;
@@ -177,6 +196,20 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 			m_aRayElevations = {15, 8, 3, 0, -2, -4, -7, -11, -16, -24, -35, -50};
 		if (!m_aSideElevations || m_aSideElevations.IsEmpty())
 			m_aSideElevations = {3, 0, -4, -11, -24};
+		foreach (float el : m_aRayElevations)
+			AddRay(0, el);
+		if (m_fSideAzimuth > 0)
+		{
+			foreach (float sel : m_aSideElevations)
+			{
+				AddRay(-m_fSideAzimuth, sel);
+				AddRay(m_fSideAzimuth, sel);
+			}
+		}
+		if (System.IsCLIParam("r3dTawsNoSweep"))
+			m_iSweepRays = 0;
+		// aircraft spawned together do not all sense in the same frame
+		m_fNextUpdate = owner.GetWorld().GetWorldTime() / 1000.0 + Math.RandomFloat01() / Math.Max(m_fUpdateRate, 1);
 		SetEventMask(owner, EntityEvent.FRAME);
 	}
 
@@ -273,6 +306,8 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 		{
 			m_fNextUpdate = now + 1 / Math.Max(m_fUpdateRate, 1);
 			UpdateState(owner, now);
+			if (System.IsCLIParam("r3dTawsBench"))
+				Bench(owner, now);
 			PublishSignals();
 			PlaySounds(now);
 		}
@@ -336,27 +371,23 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 		float gamma = Math.Atan2(vel[1], groundSpeed);	// flight path angle, radians
 		float roll = owner.GetYawPitchRoll()[2];
 
-		SenseAhead(owner, pos, track, Math.Clamp(speed * m_fLookAheadTime, m_fMinRange, m_fMaxRange));
+		float range = Math.Clamp(speed * m_fLookAheadTime, m_fMinRange, m_fMaxRange);
+		// the sweep only while well clear: the last pass found no conflict ahead and the escape kept a wide margin
+		bool wellClear = m_eState == R3D_ETAWSState.NONE && m_fTimeToConflict < 0 && m_fAutoClearance > m_fFlyUpBuffer * 3;
+		SenseAhead(owner, pos, track, range, gamma * Math.RAD2DEG, now, !wellClear);
 
 		float clearance = m_fClearance;
 		if (gearDown)
 			clearance = 0;
 
 		// present flight path straight on: when it comes within the clearance, and when it would hit
-		m_fTimeToConflict = -1;
-		float timeToImpact = -1;
-		float tanG = Math.Tan(gamma);
-		for (int i = 0; i < m_aHitDist.Count(); i++)
+		float timeToImpact;
+		PathConflict(pos, gamma, groundSpeed, clearance, timeToImpact);
+		// a conflict that rests on kept hits: confirmed by the whole fan cast now before anything acts on it
+		if (m_bLastSwept && (m_fTimeToConflict >= 0 || timeToImpact >= 0))
 		{
-			float d = m_aHitDist[i];
-			if (d <= 0)
-				continue;
-			float pathY = pos[1] + d * tanG;
-			float t = d / groundSpeed;
-			if (pathY - m_aHitY[i] < clearance && (m_fTimeToConflict < 0 || t < m_fTimeToConflict))
-				m_fTimeToConflict = t;
-			if (pathY - m_aHitY[i] < 0 && (timeToImpact < 0 || t < timeToImpact))
-				timeToImpact = t;
+			SenseAhead(owner, pos, track, range, gamma * Math.RAD2DEG, now, true);
+			PathConflict(pos, gamma, groundSpeed, clearance, timeToImpact);
 		}
 		// the warnings and the fly-up are for a flight path that leads into the ground: not for climbing out over
 		// trees just after takeoff, where only the escape model (a fixed climb angle) would call it marginal
@@ -450,20 +481,105 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 		return pos[1] - hit[1];
 	}
 
-	//! Fan of rays ahead along the ground track; fills the terrain points
-	protected void SenseAhead(IEntity owner, vector pos, vector track, float range)
+	//! Time until the straight flight path comes within the clearance (m_fTimeToConflict) and meets the ground (-1: not
+	//! within the terrain points)
+	protected void PathConflict(vector pos, float gamma, float groundSpeed, float clearance, out float timeToImpact)
+	{
+		m_fTimeToConflict = -1;
+		timeToImpact = -1;
+		float tanG = Math.Tan(gamma);
+		for (int i = 0; i < m_aHitDist.Count(); i++)
+		{
+			float d = m_aHitDist[i];
+			if (d <= 0)
+				continue;
+			float pathY = pos[1] + d * tanG;
+			float t = d / groundSpeed;
+			if (pathY - m_aHitY[i] < clearance && (m_fTimeToConflict < 0 || t < m_fTimeToConflict))
+				m_fTimeToConflict = t;
+			if (pathY - m_aHitY[i] < 0 && (timeToImpact < 0 || t < timeToImpact))
+				timeToImpact = t;
+		}
+	}
+
+	protected void AddRay(float azimuth, float elevation)
+	{
+		m_aRayAz.Insert(azimuth);
+		m_aRayEl.Insert(elevation);
+		m_aRayHit.Insert(vector.Zero);
+		m_aRayHitAt.Insert(-1);
+	}
+
+	//! Fan of rays ahead along the ground track; fills the terrain points. The rays within 6 degrees of the flight path
+	//! (straight ahead) are cast every time; the others m_iSweepRays at a time, in turn, so the whole fan is renewed
+	//! about once a second at 5 updates a second; a ray's last hit stays a terrain point for m_fHitKeepTime.
+	protected void SenseAhead(IEntity owner, vector pos, vector track, float range, float gammaDeg, float now, bool forceFull = false)
 	{
 		m_aHitDist.Clear();
 		m_aHitY.Clear();
-		foreach (float el : m_aRayElevations)
-			CastAhead(owner, pos, track, 0, el, range);
-		if (m_fSideAzimuth > 0 && m_aSideElevations)
+		int count = m_aRayAz.Count();
+		int swept = 0;
+		int sweepable = 0;
+		for (int i = 0; i < count; i++)
 		{
-			foreach (float sel : m_aSideElevations)
+			if (!OnPath(i, gammaDeg))
+				sweepable++;
+		}
+		// turning hard (an orbit, a terrain-following turn): the whole fan every time, as the kept hits drift off the
+		// track it now looks along (a C-130 orbiting low at 40 deg of bank flew up over hills it had kept from 1 s before)
+		// also the whole fan: asked for, the first pass (nothing kept yet), and no ray along the path at this angle
+		bool full = m_iSweepRays <= 0 || forceFull || m_fLastSenseAt < 0 || sweepable == count;
+		if (m_fLastSenseAt >= 0 && now > m_fLastSenseAt)
+		{
+			float turnDeg = Math.Acos(Math.Clamp(vector.Dot(track, m_vLastTrack), -1, 1)) * Math.RAD2DEG;
+			if (turnDeg / (now - m_fLastSenseAt) > 3)
+				full = true;
+		}
+		m_vLastTrack = track;
+		m_fLastSenseAt = now;
+		m_bLastSwept = !full;
+		int want = m_iSweepRays;
+		if (full)
+			want = sweepable;
+		// the path rays, then the next rays of the sweep from the cursor on
+		for (int i = 0; i < count; i++)
+		{
+			if (OnPath(i, gammaDeg) || full)
+				CastAhead(owner, pos, track, i, range, now);
+		}
+		if (!full)
+		{
+			for (int k = 0; k < count && swept < Math.Min(want, sweepable); k++)
 			{
-				CastAhead(owner, pos, track, -m_fSideAzimuth, sel, range);
-				CastAhead(owner, pos, track, m_fSideAzimuth, sel, range);
+				int j = (m_iSweepCursor + k) % count;
+				if (OnPath(j, gammaDeg))
+					continue;
+				CastAhead(owner, pos, track, j, range, now);
+				swept++;
+				if (swept >= Math.Min(want, sweepable))
+				{
+					m_iSweepCursor = (j + 1) % count;
+					break;
+				}
 			}
+		}
+		// every ray's hit still fresh and still inside the fan: a terrain point, at its distance along the ground track now
+		vector right = Vector(track[2], 0, -track[0]);
+		float coneTan = Math.Tan((m_fSideAzimuth + 2) * Math.DEG2RAD);
+		for (int i = 0; i < count; i++)
+		{
+			float at = m_aRayHitAt[i];
+			if (at < 0 || now - at > m_fHitKeepTime)
+				continue;
+			vector hit = m_aRayHit[i];
+			if (at < now)
+			{
+				float along = vector.Dot(hit - pos, track);
+				if (along <= 0 || Math.AbsFloat(vector.Dot(hit - pos, right)) > along * coneTan + m_fBoundRadius)
+					continue;
+			}
+			m_aHitDist.Insert(vector.Dot(hit - pos, track));
+			m_aHitY.Insert(hit[1]);
 		}
 		// the radar altimeter hit counts as ground at the aircraft
 		if (m_fRadarAlt >= 0)
@@ -473,8 +589,19 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 		}
 	}
 
-	protected void CastAhead(IEntity owner, vector pos, vector track, float azimuth, float elevation, float range)
+	//! Ray i lies along the flight path: straight ahead, within 6 degrees of the path angle
+	protected bool OnPath(int i, float gammaDeg)
 	{
+		if (m_aRayAz[i] != 0)
+			return false;
+		// along the path, or along the escape climb (what the escape model flies into)
+		return Math.AbsFloat(m_aRayEl[i] - gammaDeg) <= 6 || Math.AbsFloat(m_aRayEl[i] - m_fClimbAngle) <= 6;
+	}
+
+	protected void CastAhead(IEntity owner, vector pos, vector track, int i, float range, float now)
+	{
+		float azimuth = m_aRayAz[i];
+		float elevation = m_aRayEl[i];
 		float ca = Math.Cos(azimuth * Math.DEG2RAD);
 		float sa = Math.Sin(azimuth * Math.DEG2RAD);
 		vector h = Vector(track[0] * ca + track[2] * sa, 0, track[2] * ca - track[0] * sa);
@@ -486,19 +613,49 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 		if (frac >= 1)
 		{
 			AddDebugLine(start, end, 0x4000ff00);
+			m_aRayHitAt[i] = -1;
 			return;
 		}
 		vector hit = start + (end - start) * frac;
 		AddDebugLine(start, hit, 0xffff8000);
-		// distance along the ground track (side rays project onto it) and the height of the point
-		m_aHitDist.Insert(vector.Dot(hit - pos, track));
-		m_aHitY.Insert(hit[1]);
+		m_aRayHit[i] = hit;
+		m_aRayHitAt[i] = now;
+	}
+
+	//! -r3dTawsBench: every 10 s, the traces cast a second and the time of 100 more sensing passes
+	protected void Bench(IEntity owner, float now)
+	{
+		if (m_fNextBench < 0)
+		{
+			m_fNextBench = now + 10;
+			s_iTraces = 0;
+			return;
+		}
+		if (now < m_fNextBench)
+			return;
+		float perSec = s_iTraces / 10.0;
+		vector pos = owner.GetOrigin();
+		vector track = owner.GetTransformAxis(2);
+		track[1] = 0;
+		track.Normalize();
+		// 100 forward traces of full length along the nose, nothing stored
+		float t0 = System.GetTickCount();
+		for (int n = 0; n < 100; n++)
+		{
+			float el = -0.5 * n * Math.DEG2RAD;
+			Trace(owner, pos, pos + (track * Math.Cos(el) + Vector(0, Math.Sin(el), 0)) * m_fMaxRange);
+		}
+		float ms = System.GetTickCount() - t0;
+		Print(string.Format("R3DTEST TAWS bench: %1 traces/s (all aircraft), 100 traces of %2 m in %3 ms (sweep %4)", perSec, m_fMaxRange, ms, m_iSweepRays), LogLevel.NORMAL);
+		m_fNextBench = now + 10;
+		s_iTraces = 0;
 	}
 
 	//! Fraction of the segment before the first hit (terrain, objects, sea surface), 1 for none
 	protected float Trace(IEntity owner, vector start, vector end)
 	{
-		TraceParam tp = new TraceParam();
+		s_iTraces++;
+		TraceParam tp = m_TraceParam;
 		tp.Start = start;
 		tp.End = end;
 		tp.Flags = TraceFlags.WORLD | TraceFlags.ENTS | TraceFlags.OCEAN;
