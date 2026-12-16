@@ -1,0 +1,982 @@
+//! Supply drops and paradrops called in at a VF-17 marker panel (R3D_VF17PanelComponent), Arma Reforger.
+//! A Lieutenant or above lays out the panel and, with a backpack (long-range) radio, asks for a supply drop or a
+//! paradrop. An AI-flown aircraft from R3D_AirResupplyCatalog that has an R3D_ParatroopDropComponent starts off the
+//! map, flies a drop run over the panel into the wind, drops a supply pallet (it lands as a supply container) or a rifle
+//! squad of the faction (it holds the drop zone), and leaves. One of each kind per faction per cooldown.
+//!
+//! Server only: flights, cooldowns and every check live here; panels replicate what players need to see.
+
+enum R3D_EAirDropKind
+{
+	SUPPLY,
+	PARA
+}
+
+//! Server settings. Defaults here; a server owner overrides any of them in $profile:R3D/AirDrop.json, e.g.
+//! { "cooldownSeconds": 1200, "supplies": 800 }
+class R3D_AirDropSettings
+{
+	static const string FILE = "$profile:R3D/AirDrop.json";
+
+	int m_iCooldownSeconds = 1800;		// per faction and per kind, from the moment a drop is ordered
+	int m_iMinRank = SCR_ECharacterRank.LIEUTENANT;
+	int m_iSupplies = 1000;				// supplies in the container a supply drop leaves
+	float m_fDropHeight = 200;			// metres above the panel for the drop run
+	float m_fCruiseHeight = 600;		// metres above the ground on the way in and out
+	float m_fDropSpeed = 240;			// km/h on the drop run
+	float m_fStartDistance = 12000;		// metres from the panel the aircraft starts (and is removed beyond, on the far side)
+	float m_fRunInDistance = 6000;		// metres before the panel it is lined up at drop height
+	int m_iPanelLifetimeSeconds = 1200;	// a placed panel removes itself after this
+	float m_fRequestRange = 10;			// metres from the panel the caller must stand
+	int m_iFlightTimeoutSeconds = 1200;
+	int m_iParatroopers = 8;			// at most this many of the squad (also capped by the aircraft's free cargo seats)
+
+	void Load()
+	{
+		if (!FileIO.FileExists(FILE))
+			return;
+		JsonLoadContext ctx = new JsonLoadContext();
+		if (!ctx.LoadFromFile(FILE))
+		{
+			Print("R3D_AirDropSettings: cannot read " + FILE, LogLevel.WARNING);
+			return;
+		}
+		ctx.ReadValue("cooldownSeconds", m_iCooldownSeconds);
+		ctx.ReadValue("minRank", m_iMinRank);
+		ctx.ReadValue("supplies", m_iSupplies);
+		ctx.ReadValue("dropHeight", m_fDropHeight);
+		ctx.ReadValue("cruiseHeight", m_fCruiseHeight);
+		ctx.ReadValue("dropSpeed", m_fDropSpeed);
+		ctx.ReadValue("startDistance", m_fStartDistance);
+		ctx.ReadValue("runInDistance", m_fRunInDistance);
+		ctx.ReadValue("panelLifetimeSeconds", m_iPanelLifetimeSeconds);
+		ctx.ReadValue("requestRange", m_fRequestRange);
+		ctx.ReadValue("flightTimeoutSeconds", m_iFlightTimeoutSeconds);
+		ctx.ReadValue("paratroopers", m_iParatroopers);
+		Print(string.Format("R3D_AirDropSettings: %1 read: cooldown %2 s, rank %3, %4 supplies", FILE, m_iCooldownSeconds, m_iMinRank, m_iSupplies), LogLevel.NORMAL);
+	}
+
+	//! The faction's rifle squad for paradrops (mission makers may mod this class for other factions)
+	ResourceName SquadFor(string factionKey)
+	{
+		if (factionKey == "US")
+			return "{DDF3799FA1387848}Prefabs/Groups/BLUFOR/Group_US_RifleSquad.et";
+		if (factionKey == "USSR")
+			return "{E552DABF3636C2AD}Prefabs/Groups/OPFOR/Group_USSR_RifleSquad.et";
+		if (factionKey == "FIA")
+			return "{CE41AF625D05D0F0}Prefabs/Groups/INDFOR/Group_FIA_RifleSquad.et";
+		return "";
+	}
+}
+
+//------------------------------------------------------------------------------------------------
+class R3D_AirDropSystem : GameSystem
+{
+	static const ResourceName PALLET_PREFAB = "{C119F1C66457D0EE}Prefabs/R3D_Parachutes/R3D_SupplyPallet_Airdrop.et";
+	static const ResourceName CONTAINER_PREFAB = "{58D751E1C59A5007}Prefabs/Props/R3D/AirDrop/R3D_AirDropSupplyContainer.et";
+	static const ResourceName DEFEND_WAYPOINT = "{93291E72AC23930F}Prefabs/AI/Waypoints/AIWaypoint_Defend.et";
+
+	protected ref R3D_AirDropSettings m_Settings = new R3D_AirDropSettings();
+	protected ref array<R3D_VF17PanelComponent> m_aPanels = {};
+	protected ref array<ref R3D_AirDropFlight> m_aFlights = {};
+	protected ref map<string, WorldTimestamp> m_mReadyAt = new map<string, WorldTimestamp>();	// "<faction>:<kind>"
+	protected bool m_bServer;
+	protected float m_fNextTick;
+	protected float m_fNextRefresh;
+
+	//------------------------------------------------------------------------------------------------
+	override static void InitInfo(WorldSystemInfo outInfo)
+	{
+		super.InitInfo(outInfo);
+		outInfo.SetAbstract(false).AddPoint(WorldSystemPoint.Frame);
+	}
+
+	static R3D_AirDropSystem Get()
+	{
+		if (!GetGame())
+			return null;
+		ChimeraWorld w = ChimeraWorld.CastFrom(GetGame().GetWorld());
+		if (!w)
+			return null;
+		return R3D_AirDropSystem.Cast(w.FindSystem(R3D_AirDropSystem));
+	}
+
+	override void OnInit()
+	{
+		super.OnInit();
+		m_bServer = Replication.IsServer();
+		if (m_bServer)
+			m_Settings.Load();
+	}
+
+	R3D_AirDropSettings GetSettings()
+	{
+		return m_Settings;
+	}
+
+	//! Mission makers: replace the settings (server)
+	void SetSettings(notnull R3D_AirDropSettings settings)
+	{
+		m_Settings = settings;
+	}
+
+	void RegisterPanel(R3D_VF17PanelComponent p)
+	{
+		if (p && !m_aPanels.Contains(p))
+			m_aPanels.Insert(p);
+	}
+
+	void UnregisterPanel(R3D_VF17PanelComponent p)
+	{
+		m_aPanels.RemoveItem(p);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override void OnUpdatePoint(WorldUpdatePointArgs args)
+	{
+		if (!m_bServer)
+			return;
+		float now = GetWorld().GetWorldTime() / 1000.0;
+		if (now >= m_fNextTick)
+		{
+			m_fNextTick = now + 0.5;
+			for (int i = m_aFlights.Count() - 1; i >= 0; i--)
+			{
+				R3D_AirDropFlight f = m_aFlights[i];
+				if (!f.Tick(this, now))
+				{
+					f.Cleanup();
+					m_aFlights.Remove(i);
+				}
+			}
+		}
+		if (now >= m_fNextRefresh)
+		{
+			m_fNextRefresh = now + 2;
+			for (int i = m_aPanels.Count() - 1; i >= 0; i--)
+			{
+				if (!m_aPanels[i])
+					m_aPanels.Remove(i);
+				else
+					m_aPanels[i].ServerRefresh(this);
+			}
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static string Key(string factionKey, R3D_EAirDropKind kind)
+	{
+		return factionKey + ":" + kind.ToString();
+	}
+
+	static string KindName(R3D_EAirDropKind kind)
+	{
+		if (kind == R3D_EAirDropKind.PARA)
+			return "paradrop";
+		return "supply drop";
+	}
+
+	WorldTimestamp GetReadyAt(string factionKey, R3D_EAirDropKind kind)
+	{
+		WorldTimestamp t;
+		m_mReadyAt.Find(Key(factionKey, kind), t);
+		return t;
+	}
+
+	R3D_AirDropFlight FindFlight(string factionKey, R3D_EAirDropKind kind)
+	{
+		foreach (R3D_AirDropFlight f : m_aFlights)
+		{
+			if (f.m_sFaction == factionKey && f.m_eKind == kind)
+				return f;
+		}
+		return null;
+	}
+
+	//! The best drop aircraft for a faction: a resupply catalog aircraft that can drop (R3D_ParatroopDropComponent)
+	static R3D_AirResupplyAircraft PickAircraft(string factionKey)
+	{
+		R3D_AirResupplyAircraft best;
+		foreach (R3D_AirResupplyAircraft a : R3D_AirResupplyCatalog.GetAll())
+		{
+			if (!a.UsableBy(factionKey) || !CanDrop(a.m_sPrefab))
+				continue;
+			if (!best || a.m_iPriority > best.m_iPriority)
+				best = a;
+		}
+		return best;
+	}
+
+	protected static ref map<ResourceName, bool> s_mCanDrop = new map<ResourceName, bool>();
+
+	//! The prefab has the drop component (looked up in its prefab data once)
+	static bool CanDrop(ResourceName prefab)
+	{
+		bool can;
+		if (s_mCanDrop.Find(prefab, can))
+			return can;
+		Resource res = Resource.Load(prefab);
+		if (res && res.IsValid())
+		{
+			IEntityComponentSource src = SCR_BaseContainerTools.FindComponentSource(res, R3D_ParatroopDropComponent);
+			can = src != null;
+		}
+		s_mCanDrop.Set(prefab, can);
+		return can;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Server: why a faction cannot have a drop of this kind now, apart from the caller ("" if it can). Cooldowns
+	//! are left to the panel, which shows the time left (GetReadyAt).
+	string FactionBlocked(string factionKey, R3D_EAirDropKind kind)
+	{
+		if (factionKey.IsEmpty())
+			return "No faction";
+		if (!PickAircraft(factionKey))
+			return "No drop aircraft for your faction";
+		if (FindFlight(factionKey, kind))
+			return string.Format("A %1 is already on the way", KindName(kind));
+		if (kind == R3D_EAirDropKind.PARA && m_Settings.SquadFor(factionKey).IsEmpty())
+			return "No paratroop squad set for your faction";
+		return "";
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Server: a player asks for a drop at a panel. "" when ordered, else why not.
+	string Request(int playerId, R3D_VF17PanelComponent panel, R3D_EAirDropKind kind)
+	{
+		if (!m_bServer || !panel)
+			return "Not available";
+		IEntity character = GetGame().GetPlayerManager().GetPlayerControlledEntity(playerId);
+		if (!character)
+			return "You must be alive to call it in";
+		panel.ServerRefresh(this);
+		string why = panel.WhyNot(character, kind);
+		if (!why.IsEmpty())
+			return why;
+		Faction faction = SCR_FactionManager.SGetFaction(character);
+		string fk = faction.GetFactionKey();
+		why = FactionBlocked(fk, kind);
+		if (!why.IsEmpty())
+			return why;
+		R3D_AirResupplyAircraft def = PickAircraft(fk);
+		R3D_AirDropFlight f = new R3D_AirDropFlight();
+		string err = f.Start(this, playerId, fk, kind, panel, def);
+		if (!err.IsEmpty())
+		{
+			f.Cleanup();
+			return err;
+		}
+		m_aFlights.Insert(f);
+		ChimeraWorld world = ChimeraWorld.CastFrom(GetWorld());
+		m_mReadyAt.Set(Key(fk, kind), world.GetServerTimestamp().PlusSeconds(m_Settings.m_iCooldownSeconds));
+		panel.SetFlight(kind, true);
+		foreach (R3D_VF17PanelComponent p : m_aPanels)
+		{
+			if (p)
+				p.ServerRefresh(this);
+		}
+		NotifyFaction(faction, string.Format("%1 inbound: %2 to %3's VF-17 panel at %4", KindName(kind), def.m_sDisplayName, GetGame().GetPlayerManager().GetPlayerName(playerId), Grid(panel.GetOwner().GetOrigin())));
+		return "";
+	}
+
+	void NotifyFaction(Faction faction, string text)
+	{
+		Print("R3D_AirDrop: " + text, LogLevel.NORMAL);
+		if (!faction)
+			return;
+		array<int> players = {};
+		GetGame().GetPlayerManager().GetPlayers(players);
+		foreach (int id : players)
+		{
+			if (SCR_FactionManager.SGetPlayerFaction(id) == faction)
+				R3D_AirResupplySystem.NotifyPlayer(id, text);
+		}
+	}
+
+	static string Grid(vector p)
+	{
+		return string.Format("grid %1 %2", Pad3(p[0] / 100), Pad3(p[2] / 100));
+	}
+
+	protected static string Pad3(float v)
+	{
+		int n = Math.Max(0, Math.Floor(v));
+		string s = n.ToString();
+		while (s.Length() < 3)
+			s = "0" + s;
+		return s;
+	}
+}
+
+//------------------------------------------------------------------------------------------------
+enum R3D_EAirDropPhase
+{
+	INBOUND,	//!< on the way to the run-in point at cruise height
+	RUN_IN,		//!< lined up, descending to drop height, ramp opening
+	DROP,		//!< over the panel: releasing
+	OUTBOUND,	//!< ramp closing, climbing away, removed off the map
+	DONE
+}
+
+//! One drop flight (server)
+class R3D_AirDropFlight
+{
+	string m_sFaction;
+	R3D_EAirDropKind m_eKind;
+	int m_iPlayerId;
+	R3D_EAirDropPhase m_ePhase;
+
+	protected IEntity m_Aircraft;
+	protected R3D_AutopilotComponent m_AP;
+	protected R3D_ParatroopDropComponent m_Drop;
+	protected R3D_ToggleAircraftRampAction m_Ramp;
+	protected R3D_AirResupplyAircraft m_Def;
+	protected R3D_VF17PanelComponent m_Panel;
+	protected ref array<IEntity> m_aCrew = {};
+	protected ref array<IEntity> m_aTroops = {};
+	protected SCR_AIGroup m_Group;
+	protected ResourceName m_sSquad;
+	protected IEntity m_Wreck;
+	protected bool m_bFailed;
+	protected float m_fFormedAt = -1;
+	protected float m_fNextJoin;
+	protected ADM_AirplaneInput m_Input;
+	protected IEntity m_Pallet;
+	protected vector m_vTarget;		// the panel (ground)
+	protected vector m_vDir;		// run direction (flat, unit)
+	protected float m_fStartedAt;
+	protected float m_fPhaseAt;
+	protected float m_fReleaseAt = -1;
+	protected float m_fRestSince = -1;
+	protected bool m_bReleased;
+	protected bool m_bLanded;
+	protected int m_iDropped;
+
+	//------------------------------------------------------------------------------------------------
+	string Start(R3D_AirDropSystem sys, int playerId, string factionKey, R3D_EAirDropKind kind, R3D_VF17PanelComponent panel, R3D_AirResupplyAircraft def)
+	{
+		m_sFaction = factionKey;
+		m_eKind = kind;
+		m_iPlayerId = playerId;
+		m_Def = def;
+		m_Panel = panel;
+		R3D_AirDropSettings st = sys.GetSettings();
+		BaseWorld world = GetGame().GetWorld();
+		m_vTarget = panel.GetOwner().GetOrigin();
+		m_vDir = RunDirection(world);
+		// the faction's other drop flight under way: this one comes in 30 degrees off its line, so they keep apart
+		R3D_EAirDropKind other = R3D_EAirDropKind.SUPPLY;
+		if (kind == R3D_EAirDropKind.SUPPLY)
+			other = R3D_EAirDropKind.PARA;
+		if (sys.FindFlight(factionKey, other))
+		{
+			float yaw = (m_vDir.ToYaw() + 30) * Math.DEG2RAD;
+			m_vDir = Vector(Math.Sin(yaw), 0, Math.Cos(yaw));
+		}
+
+		vector start = m_vTarget - m_vDir * st.m_fStartDistance;
+		start[1] = Math.Max(world.GetSurfaceY(start[0], start[2]), 0) + st.m_fCruiseHeight;
+		start[1] = Math.Max(start[1], m_vTarget[1] + st.m_fCruiseHeight);
+		Resource res = Resource.Load(def.m_sPrefab);
+		if (!res || !res.IsValid())
+			return "Cannot load the drop aircraft";
+		EntitySpawnParams sp = new EntitySpawnParams();
+		sp.TransformMode = ETransformMode.WORLD;
+		Math3D.AnglesToMatrix(Vector(m_vDir.ToYaw(), 0, 0), sp.Transform);
+		sp.Transform[3] = start;
+		m_Aircraft = GetGame().SpawnEntityPrefab(res, world, sp);
+		if (!m_Aircraft)
+			return "The drop aircraft could not be spawned";
+		m_AP = R3D_AutopilotComponent.Cast(m_Aircraft.FindComponent(R3D_AutopilotComponent));
+		m_Drop = R3D_ParatroopDropComponent.Cast(m_Aircraft.FindComponent(R3D_ParatroopDropComponent));
+		if (!m_AP || !m_Drop)
+			return "The drop aircraft has no autopilot or no drop equipment";
+		m_Ramp = FindRamp(def.m_sRampSignal);
+		SeatCrew(def);
+		m_AP.SetNoBoarding(true);
+		string load;
+		if (kind == R3D_EAirDropKind.SUPPLY)
+			load = LoadPallet();
+		else
+			load = LoadTroops(st);
+		if (!load.IsEmpty())
+			return load;
+		m_AP.HotStart(def.m_fStartSpeed * m_AP.WeightFactor());
+		FlyRoute(st, world);
+		m_fStartedAt = world.GetWorldTime() / 1000.0;
+		SetPhase(R3D_EAirDropPhase.INBOUND, m_fStartedAt);
+		Print(string.Format("R3D_AirDrop: %1 %2 started at %3, run heading %4 to %5", def.m_sDisplayName, R3D_AirDropSystem.KindName(kind), start, Math.Round(m_vDir.ToYaw()), m_vTarget), LogLevel.NORMAL);
+		return "";
+	}
+
+	//! Into the wind if there is any, else from the south-west: a flat unit vector, the way the aircraft flies over the panel
+	protected vector RunDirection(BaseWorld world)
+	{
+		ChimeraWorld cw = ChimeraWorld.CastFrom(world);
+		vector dir = Vector(0.7071, 0, 0.7071);
+		if (cw && cw.GetTimeAndWeatherManager())
+		{
+			TimeAndWeatherManagerEntity tw = cw.GetTimeAndWeatherManager();
+			if (tw.GetWindSpeed() > 1)
+			{
+				// GetWindDirection: where the wind blows from, degrees; flying into it is flying towards that bearing
+				float from = tw.GetWindDirection() * Math.DEG2RAD;
+				dir = Vector(Math.Sin(from), 0, Math.Cos(from));
+			}
+		}
+		return dir;
+	}
+
+	//! In at cruise height to the run-in point, down to drop height over the panel, on past it and out
+	protected void FlyRoute(R3D_AirDropSettings st, BaseWorld world)
+	{
+		array<vector> pts = {};
+		float dropAlt = m_vTarget[1] + st.m_fDropHeight;
+		vector runIn = m_vTarget - m_vDir * st.m_fRunInDistance;
+		runIn[1] = Math.Max(Math.Max(world.GetSurfaceY(runIn[0], runIn[2]), 0) + st.m_fDropHeight, dropAlt);
+		vector over = m_vTarget;
+		over[1] = dropAlt;
+		vector past = m_vTarget + m_vDir * 1500;
+		past[1] = Math.Max(Math.Max(world.GetSurfaceY(past[0], past[2]), 0) + st.m_fDropHeight, dropAlt);
+		pts.Insert(runIn);
+		pts.Insert(over);
+		pts.Insert(past);
+		m_AP.EngageRoute(pts, st.m_fDropSpeed);
+	}
+
+	protected void SetPhase(R3D_EAirDropPhase phase, float now)
+	{
+		m_ePhase = phase;
+		m_fPhaseAt = now;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected string LoadPallet()
+	{
+		R3D_AircraftCargoComponent cargo = R3D_AircraftCargoComponent.Find(m_Aircraft);
+		if (!cargo)
+			return "The drop aircraft has no cargo hold";
+		Resource res = Resource.Load(R3D_AirDropSystem.PALLET_PREFAB);
+		if (!res || !res.IsValid())
+			return "Cannot load the supply pallet";
+		EntitySpawnParams sp = new EntitySpawnParams();
+		sp.TransformMode = ETransformMode.WORLD;
+		sp.Transform[3] = m_Aircraft.GetOrigin();
+		IEntity pallet = GetGame().SpawnEntityPrefab(res, m_Aircraft.GetWorld(), sp);
+		if (!pallet || !cargo.SetCargo(pallet))
+		{
+			if (pallet)
+				SCR_EntityHelper.DeleteEntityAndChildren(pallet);
+			return "The supply pallet could not be loaded";
+		}
+		return "";
+	}
+
+	//! The members of the faction's rifle squad (its prefab's unit slots), seated in the cargo seats (as many as fit,
+	//! at most settings' paratroopers). Their AI stays off until they are down: an AI group on board would take
+	//! them out of the seats. The group itself is made on the ground (GiveDefendWaypoint).
+	protected string LoadTroops(R3D_AirDropSettings st)
+	{
+		m_sSquad = st.SquadFor(m_sFaction);
+		Resource gres = Resource.Load(m_sSquad);
+		if (!gres || !gres.IsValid())
+			return "Cannot load the paratroop squad";
+		array<ResourceName> slots = {};
+		IEntitySource gsrc = gres.GetResource().ToEntitySource();
+		if (gsrc)
+			gsrc.Get("m_aUnitPrefabSlots", slots);
+		if (slots.IsEmpty())
+			return "The paratroop squad has no members";
+		EntitySpawnParams sp = new EntitySpawnParams();
+		sp.TransformMode = ETransformMode.WORLD;
+		sp.Transform[3] = m_Aircraft.GetOrigin();
+		BaseCompartmentManagerComponent cm = BaseCompartmentManagerComponent.Cast(m_Aircraft.FindComponent(BaseCompartmentManagerComponent));
+		if (!cm)
+			return "The drop aircraft has no seats";
+		array<BaseCompartmentSlot> all = {};
+		cm.GetCompartments(all);
+		int i;
+		foreach (BaseCompartmentSlot s : all)
+		{
+			if (m_aTroops.Count() >= st.m_iParatroopers || i >= slots.Count())
+				break;
+			if (s.GetType() != ECompartmentType.CARGO || s.GetOccupant() || m_Drop.IsCrewSeat(s))
+				continue;
+			Resource cres = Resource.Load(slots[i]);
+			i++;
+			if (!cres || !cres.IsValid())
+				continue;
+			IEntity c = GetGame().SpawnEntityPrefab(cres, m_Aircraft.GetWorld(), sp);
+			SCR_CompartmentAccessComponent acc;
+			if (c)
+				acc = SCR_CompartmentAccessComponent.Cast(c.FindComponent(SCR_CompartmentAccessComponent));
+			if (!acc || !acc.MoveInVehicle(s.GetOwner(), s.GetType(), false, s))
+			{
+				if (c)
+					SCR_EntityHelper.DeleteEntityAndChildren(c);
+				continue;
+			}
+			m_aTroops.Insert(c);
+		}
+		if (m_aTroops.IsEmpty())
+			return "No paratrooper could be seated";
+		Print(string.Format("R3D_AirDrop: %1 paratroopers seated", m_aTroops.Count()), LogLevel.NORMAL);
+		return "";
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Twice a second; false when the flight is over (the system then calls Cleanup)
+	bool Tick(R3D_AirDropSystem sys, float now)
+	{
+		R3D_AirDropSettings st = sys.GetSettings();
+		// a supply pallet on its way down or landed is watched even once the aircraft is gone
+		if (m_bReleased && m_eKind == R3D_EAirDropKind.SUPPLY && !m_bLanded)
+			WatchPallet(sys, now);
+		if (m_bReleased && m_eKind == R3D_EAirDropKind.PARA && !m_bLanded)
+			WatchTroops(sys, now);
+		// stragglers join the group for a minute after it formed up
+		if (m_Group && now - m_fFormedAt < 60 && now >= m_fNextJoin)
+		{
+			m_fNextJoin = now + 2;
+			JoinGroup();
+		}
+		bool joining = m_Group && now - m_fFormedAt < 60;
+		if (!m_Aircraft || !m_AP)
+		{
+			if (joining)
+				return true;
+			if (!m_bReleased && !m_Wreck)
+				sys.NotifyFaction(GetFaction(), string.Format("The %1 was lost", R3D_AirDropSystem.KindName(m_eKind)));
+			return m_bReleased && !m_bLanded && now - m_fReleaseAt < 180;
+		}
+		SCR_DamageManagerComponent dmg = SCR_DamageManagerComponent.Cast(m_Aircraft.FindComponent(SCR_DamageManagerComponent));
+		if (dmg && dmg.GetState() == EDamageState.DESTROYED)
+		{
+			if (!m_bReleased)
+				sys.NotifyFaction(GetFaction(), string.Format("The %1 aircraft was shot down", R3D_AirDropSystem.KindName(m_eKind)));
+			// the wreck stays a while, then goes with its crew (Cleanup)
+			m_Wreck = m_Aircraft;
+			m_Aircraft = null;
+			return m_bReleased && !m_bLanded && now - m_fReleaseAt < 180;
+		}
+		// whatever happens, a flight ends (its aircraft removed) this long after it started
+		if (now - m_fStartedAt > st.m_iFlightTimeoutSeconds + 900)
+			return false;
+		if (m_ePhase < R3D_EAirDropPhase.OUTBOUND && now - m_fStartedAt > st.m_iFlightTimeoutSeconds)
+		{
+			sys.NotifyFaction(GetFaction(), string.Format("The %1 was called off (took too long)", R3D_AirDropSystem.KindName(m_eKind)));
+			return false;
+		}
+
+		float along = vector.Dot(Flat(m_Aircraft.GetOrigin()) - Flat(m_vTarget), m_vDir);	// < 0 before the panel
+		float speed = Speed();
+		switch (m_ePhase)
+		{
+			case R3D_EAirDropPhase.INBOUND:
+			{
+				// 1 minute out: ramp down, jump light red
+				if (-along < Math.Max(speed, 50) * 60)
+				{
+					OpenRamp(true);
+					SetFlaps(0.5);
+					m_Drop.SetJumpLight(R3D_EJumpLight.RED);
+					SetPhase(R3D_EAirDropPhase.RUN_IN, now);
+					sys.NotifyFaction(GetFaction(), string.Format("The %1 is one minute out", R3D_AirDropSystem.KindName(m_eKind)));
+				}
+				return true;
+			}
+			case R3D_EAirDropPhase.RUN_IN:
+			{
+				// release so the load comes down on the panel: it keeps going about 2 s of the aircraft's speed while
+				// the canopy opens
+				float lead = speed * 2;
+				if (along > -lead)
+				{
+					m_Drop.SetJumpLight(R3D_EJumpLight.GREEN);
+					SetPhase(R3D_EAirDropPhase.DROP, now);
+					Release(now);
+				}
+				return true;
+			}
+			case R3D_EAirDropPhase.DROP:
+			{
+				if (m_eKind == R3D_EAirDropKind.PARA && m_Drop.IsDropping() && now - m_fPhaseAt < 20)
+					return true;
+				if (m_eKind == R3D_EAirDropKind.PARA)
+					JumpLeftovers();
+				m_Drop.SetJumpLight(R3D_EJumpLight.OFF);
+				OpenRamp(false);
+				SetFlaps(0);
+				SetPhase(R3D_EAirDropPhase.OUTBOUND, now);
+				FlyOut(st);
+				return true;
+			}
+			case R3D_EAirDropPhase.OUTBOUND:
+			{
+				if (along > st.m_fStartDistance)
+				{
+					DeleteAircraft();
+					return joining || (!m_bLanded && now - m_fReleaseAt < 180);
+				}
+				return now - m_fPhaseAt < 600;
+			}
+		}
+		return false;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void Release(float now)
+	{
+		m_fReleaseAt = now;
+		m_bReleased = true;
+		if (m_eKind == R3D_EAirDropKind.SUPPLY)
+		{
+			string why = m_Drop.WhyNoAirdrop();
+			m_Pallet = m_Drop.DropCargo();
+			if (!m_Pallet)
+			{
+				Print("R3D_AirDrop: the pallet was not released: " + why, LogLevel.WARNING);
+				m_bLanded = true;	// nothing to watch
+				m_bFailed = true;
+				if (m_Panel)
+					m_Panel.DropDone();
+			}
+		}
+		else
+		{
+			// the green light (SetJumpLight) starts the stick
+			m_iDropped = m_Drop.CountPassengers();
+			Print(string.Format("R3D_AirDrop: %1 paratroopers on the stick", m_iDropped), LogLevel.NORMAL);
+		}
+	}
+
+	//! Anyone of the squad still aboard after the stick (an exit was busy) goes now
+	protected void JumpLeftovers()
+	{
+		foreach (IEntity t : m_aTroops)
+		{
+			if (t && m_Drop.IsPassenger(t))
+				m_Drop.Jump(t, true);
+		}
+	}
+
+	//! The pallet has come to rest on the ground: it becomes a supply container holding the supplies
+	protected void WatchPallet(R3D_AirDropSystem sys, float now)
+	{
+		if (!m_Pallet)
+		{
+			m_bLanded = true;
+			return;
+		}
+		vector p = m_Pallet.GetOrigin();
+		float agl = p[1] - GetGame().GetWorld().GetSurfaceY(p[0], p[2]);
+		float v = 0;
+		if (m_Pallet.GetPhysics())
+			v = m_Pallet.GetPhysics().GetVelocity().Length();
+		if (v < 0.5 && (agl < 3 || now - m_fReleaseAt > 120))
+		{
+			if (m_fRestSince < 0)
+				m_fRestSince = now;
+		}
+		else
+			m_fRestSince = -1;
+		if (m_fRestSince < 0 || now - m_fRestSince < 3)
+			return;
+		m_bLanded = true;
+		vector mat[4];
+		m_Pallet.GetWorldTransform(mat);
+		SCR_EntityHelper.DeleteEntityAndChildren(m_Pallet);
+		m_Pallet = null;
+		IEntity box = SpawnContainer(mat, sys.GetSettings().m_iSupplies);
+		Print(string.Format("R3D_AirDrop: pallet down %1 m from the panel: supply container %2 with %3 supplies", Math.Round(vector.DistanceXZ(mat[3], m_vTarget)), box, sys.GetSettings().m_iSupplies), LogLevel.NORMAL);
+		if (box)
+			sys.NotifyFaction(GetFaction(), string.Format("Supply drop down at %1: %2 supplies", R3D_AirDropSystem.Grid(mat[3]), sys.GetSettings().m_iSupplies));
+		if (m_Panel)
+			m_Panel.DropDone();
+	}
+
+	protected IEntity SpawnContainer(vector mat[4], int supplies)
+	{
+		Resource res = Resource.Load(R3D_AirDropSystem.CONTAINER_PREFAB);
+		if (!res || !res.IsValid())
+			return null;
+		// upright on the ground where the pallet stopped
+		// where the pallet came to rest (on the ground, or a roof or bridge)
+		vector p = mat[3];
+		p[1] = Math.Max(p[1] - 0.2, GetGame().GetWorld().GetSurfaceY(p[0], p[2]));
+		EntitySpawnParams sp = new EntitySpawnParams();
+		sp.TransformMode = ETransformMode.WORLD;
+		Math3D.AnglesToMatrix(Vector(Math3D.MatrixToAngles(mat)[0], 0, 0), sp.Transform);
+		sp.Transform[3] = p;
+		IEntity box = GetGame().SpawnEntityPrefab(res, GetGame().GetWorld(), sp);
+		if (!box)
+			return null;
+		SCR_ResourceComponent rc = SCR_ResourceComponent.FindResourceComponent(box);
+		if (rc)
+		{
+			SCR_ResourceContainer c = rc.GetContainer(EResourceType.SUPPLIES);
+			if (c)
+			{
+				c.SetMaxResourceValue(supplies);
+				c.SetResourceValue(supplies);
+			}
+		}
+		return box;
+	}
+
+	//! All paratroopers down (or gone): the squad holds the drop zone
+	protected void WatchTroops(R3D_AirDropSystem sys, float now)
+	{
+		int airborne;
+		foreach (IEntity t : m_aTroops)
+		{
+			if (!t)
+				continue;
+			vector p = t.GetOrigin();
+			if (p[1] - GetGame().GetWorld().GetSurfaceY(p[0], p[2]) > 3 || (m_Drop && m_Drop.IsPassenger(t)))
+				airborne++;
+		}
+		if (airborne > 0 && now - m_fReleaseAt < 120)
+			return;
+		m_bLanded = true;
+		m_fFormedAt = now;
+		GiveDefendWaypoint();
+		if (m_Group)
+			sys.NotifyFaction(GetFaction(), string.Format("Paratroopers down at %1", R3D_AirDropSystem.Grid(m_vTarget)));
+		else
+			sys.NotifyFaction(GetFaction(), "The paradrop was lost");
+		if (m_Panel)
+			m_Panel.DropDone();
+	}
+
+	//! Paratroopers not yet in the group join it (one just off its canopy may not take an AI group yet: tried again
+	//! later). Returns how many are in it.
+	protected int JoinGroup()
+	{
+		int n;
+		foreach (IEntity t : m_aTroops)
+		{
+			if (!t)
+				continue;
+			AIControlComponent ai = AIControlComponent.Cast(t.FindComponent(AIControlComponent));
+			AIAgent agent;
+			if (ai)
+				agent = ai.GetControlAIAgent();
+			if ((agent && agent.GetParentGroup() == m_Group) || m_Group.AddAIEntityToGroup(t))
+				n++;
+		}
+		return n;
+	}
+
+	protected bool AnyTroopAlive()
+	{
+		foreach (IEntity t : m_aTroops)
+		{
+			CharacterControllerComponent ctl;
+			if (t)
+				ctl = CharacterControllerComponent.Cast(t.FindComponent(CharacterControllerComponent));
+			if (ctl && !ctl.IsDead())
+				return true;
+		}
+		return false;
+	}
+
+	protected void GiveDefendWaypoint()
+	{
+		Resource gres = Resource.Load(m_sSquad);
+		if (!gres || !gres.IsValid())
+			return;
+		EntitySpawnParams gp = new EntitySpawnParams();
+		gp.TransformMode = ETransformMode.WORLD;
+		gp.Transform[3] = m_vTarget;
+		SCR_AIGroup.IgnoreSpawning(true);	// an empty group: the paratroopers who came down join it
+		m_Group = SCR_AIGroup.Cast(GetGame().SpawnEntityPrefab(gres, GetGame().GetWorld(), gp));
+		SCR_AIGroup.IgnoreSpawning(false);
+		if (!m_Group)
+			return;
+		int joined = JoinGroup();
+		Print(string.Format("R3D_AirDrop: %1 of %2 paratroopers formed up in %3", joined, m_aTroops.Count(), m_Group), LogLevel.NORMAL);
+		if (joined == 0 && !AnyTroopAlive())
+		{
+			SCR_EntityHelper.DeleteEntityAndChildren(m_Group);
+			m_Group = null;
+			return;
+		}
+		Resource res = Resource.Load(R3D_AirDropSystem.DEFEND_WAYPOINT);
+		if (!res || !res.IsValid())
+			return;
+		EntitySpawnParams sp = new EntitySpawnParams();
+		sp.TransformMode = ETransformMode.WORLD;
+		sp.Transform[3] = m_vTarget;
+		AIWaypoint wp = AIWaypoint.Cast(GetGame().SpawnEntityPrefab(res, GetGame().GetWorld(), sp));
+		if (wp)
+			m_Group.AddWaypointToGroup(wp);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void FlyOut(R3D_AirDropSettings st)
+	{
+		BaseWorld world = GetGame().GetWorld();
+		vector pos = m_Aircraft.GetOrigin();
+		float alt = Math.Max(Math.Max(world.GetSurfaceY(pos[0], pos[2]), 0) + st.m_fCruiseHeight, m_vTarget[1] + st.m_fCruiseHeight);
+		m_AP.EngageHold(m_vDir.ToYaw(), alt, m_Def.m_fStartSpeed);
+	}
+
+	protected void SetFlaps(float lever)
+	{
+		if (!m_Input && m_Aircraft)
+			m_Input = ADM_AirplaneInput.Cast(m_Aircraft.FindComponent(ADM_AirplaneInput));
+		if (m_Input)
+			m_Input.SetPilotFlaps(lever);
+	}
+
+	protected void OpenRamp(bool open)
+	{
+		if (!m_Ramp)
+			return;
+		if (open)
+			m_Ramp.SetStateByName(m_Def.m_sRampOpenState);
+		else
+			m_Ramp.SetStateByName(m_Def.m_sRampClosedState);
+	}
+
+	protected R3D_ToggleAircraftRampAction FindRamp(string signal)
+	{
+		if (signal.IsEmpty())
+			return null;
+		ActionsManagerComponent am = ActionsManagerComponent.Cast(m_Aircraft.FindComponent(ActionsManagerComponent));
+		if (!am)
+			return null;
+		array<BaseUserAction> actions = {};
+		am.GetActionsList(actions);
+		foreach (BaseUserAction a : actions)
+		{
+			R3D_ToggleAircraftRampAction r = R3D_ToggleAircraftRampAction.Cast(a);
+			if (r && r.GetSignalName() == signal)
+				return r;
+		}
+		return null;
+	}
+
+	//! Crew from the catalog entry, pilot seats first (as the airfield resupply flights)
+	protected void SeatCrew(R3D_AirResupplyAircraft def)
+	{
+		if (def.m_sCrewPrefab.IsEmpty())
+			return;
+		Resource res = Resource.Load(def.m_sCrewPrefab);
+		BaseCompartmentManagerComponent cm = BaseCompartmentManagerComponent.Cast(m_Aircraft.FindComponent(BaseCompartmentManagerComponent));
+		if (!res || !res.IsValid() || !cm)
+			return;
+		array<BaseCompartmentSlot> all = {};
+		cm.GetCompartments(all);
+		array<BaseCompartmentSlot> seats = {};
+		int want = def.m_iCrew;
+		if (def.m_aCrewSeats && !def.m_aCrewSeats.IsEmpty())
+		{
+			want = def.m_aCrewSeats.Count();
+			foreach (string name : def.m_aCrewSeats)
+			{
+				foreach (BaseCompartmentSlot s : all)
+				{
+					if (s.GetCompartmentUniqueName() == name)
+						seats.Insert(s);
+				}
+			}
+		}
+		else
+		{
+			foreach (BaseCompartmentSlot s : all)
+			{
+				if (s.GetType() == ECompartmentType.PILOT)
+					seats.Insert(s);
+			}
+		}
+		EntitySpawnParams sp = new EntitySpawnParams();
+		sp.TransformMode = ETransformMode.WORLD;
+		sp.Transform[3] = m_Aircraft.GetOrigin();
+		foreach (BaseCompartmentSlot s : seats)
+		{
+			if (m_aCrew.Count() >= want)
+				break;
+			if (s.GetOccupant())
+				continue;
+			IEntity c = GetGame().SpawnEntityPrefab(res, m_Aircraft.GetWorld(), sp);
+			SCR_CompartmentAccessComponent acc;
+			if (c)
+				acc = SCR_CompartmentAccessComponent.Cast(c.FindComponent(SCR_CompartmentAccessComponent));
+			if (!acc || !acc.MoveInVehicle(s.GetOwner(), s.GetType(), false, s))
+			{
+				if (c)
+					SCR_EntityHelper.DeleteEntityAndChildren(c);
+				continue;
+			}
+			m_aCrew.Insert(c);
+		}
+	}
+
+	protected float Speed()
+	{
+		if (!m_Aircraft.GetPhysics())
+			return 0;
+		return m_Aircraft.GetPhysics().GetVelocity().Length();
+	}
+
+	protected static vector Flat(vector v)
+	{
+		v[1] = 0;
+		return v;
+	}
+
+	Faction GetFaction()
+	{
+		FactionManager fm = GetGame().GetFactionManager();
+		if (!fm)
+			return null;
+		return fm.GetFactionByKey(m_sFaction);
+	}
+
+	protected void DeleteAircraft()
+	{
+		foreach (IEntity c : m_aCrew)
+		{
+			if (c)
+				SCR_EntityHelper.DeleteEntityAndChildren(c);
+		}
+		m_aCrew.Clear();
+		// paratroopers still aboard (never jumped) go with it
+		foreach (IEntity t : m_aTroops)
+		{
+			if (t && m_Drop && m_Drop.IsPassenger(t))
+				SCR_EntityHelper.DeleteEntityAndChildren(t);
+		}
+		if (m_Aircraft)
+			SCR_EntityHelper.DeleteEntityAndChildren(m_Aircraft);
+		m_Aircraft = null;
+	}
+
+	protected bool m_bOver;
+
+	bool IsOver()
+	{
+		return m_bOver;
+	}
+
+	//! The flight is over: the aircraft and its crew go; a pallet still in its hold goes with it
+	void Cleanup()
+	{
+		m_bOver = true;
+		DeleteAircraft();
+		// a pallet that never settled
+		if (m_Pallet && !m_bLanded)
+			SCR_EntityHelper.DeleteEntityAndChildren(m_Pallet);
+		m_Pallet = null;
+		// an empty group (its squad lost)
+		if (m_Group && m_Group.GetAgentsCount() == 0)
+			SCR_EntityHelper.DeleteEntityAndChildren(m_Group);
+		if (m_Wreck)
+			GetGame().GetCallqueue().CallLater(SCR_EntityHelper.DeleteEntityAndChildren, 300000, false, m_Wreck);
+		if (m_Panel)
+			m_Panel.SetFlight(m_eKind, false);
+	}
+}

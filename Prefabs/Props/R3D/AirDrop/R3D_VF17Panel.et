@@ -1,0 +1,47 @@
+GenericEntity {
+ ID "B976DE2236EDBC9B"
+ components {
+  MeshObject "{E2D7B2A4EF96270C}" {
+   Object "{66EB3036B9C4A0B6}Assets/R3D_AirDrop/VF17Panel/R3D_VF17Panel.xob"
+  }
+  RigidBody "{454991B08448E2AD}" {
+   ModelGeometry 1
+   Static 1
+  }
+  R3D_VF17PanelComponent "{860E1EF2C526B6A3}" {
+  }
+  ActionsManagerComponent "{475831D5A4D811F0}" {
+   ActionContexts {
+    UserActionContext "{2A40304D8A412279}" {
+     ContextName "default"
+     Position PointInfo "{2284EE45B897BCBC}" {
+      Offset 0 0.05 0
+     }
+     Radius 1.2
+    }
+   }
+   additionalActions {
+    R3D_RequestAirDropAction "{5969EC0245748ADC}" {
+     ParentContextList {
+      "default"
+     }
+     UIInfo UIInfo "{544027520516627E}" {
+      Name "Request supply drop"
+     }
+     m_eKind SUPPLY
+    }
+    R3D_RequestAirDropAction "{7A613241B10F3DE2}" {
+     ParentContextList {
+      "default"
+     }
+     UIInfo UIInfo "{6CF221BEA8E6C98F}" {
+      Name "Request paradrop"
+     }
+     m_eKind PARA
+    }
+   }
+  }
+  RplComponent "{0850A981F4CAA087}" {
+  }
+ }
+}

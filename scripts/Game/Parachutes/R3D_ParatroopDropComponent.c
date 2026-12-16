@@ -236,7 +236,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		return false;
 	}
 
-	protected bool IsCrewSeat(BaseCompartmentSlot seat)
+	bool IsCrewSeat(BaseCompartmentSlot seat)
 	{
 		if (!m_aCrewSeatNames)
 		{
