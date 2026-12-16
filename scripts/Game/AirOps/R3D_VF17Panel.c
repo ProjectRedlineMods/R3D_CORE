@@ -148,8 +148,9 @@ class R3D_VF17PanelComponent : ScriptComponent
 	{
 		if (m_bRemoving)
 			return;
-		// another drop still flying to this panel: keep it until that one is over
-		if (m_bSupplyFlight || m_bParaFlight)
+		// a drop still flying to this panel: keep it until that one has dropped
+		R3D_AirDropSystem sys = R3D_AirDropSystem.Get();
+		if (sys && sys.HasFlightTo(this))
 		{
 			GetGame().GetCallqueue().CallLater(Remove, 30 * 1000);
 			return;

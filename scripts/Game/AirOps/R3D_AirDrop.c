@@ -183,6 +183,17 @@ class R3D_AirDropSystem : GameSystem
 		return t;
 	}
 
+	//! A flight on its way to (or over) this panel
+	bool HasFlightTo(R3D_VF17PanelComponent panel)
+	{
+		foreach (R3D_AirDropFlight f : m_aFlights)
+		{
+			if (f.GetPanel() == panel && f.IsInbound())
+				return true;
+		}
+		return false;
+	}
+
 	R3D_AirDropFlight FindFlight(string factionKey, R3D_EAirDropKind kind)
 	{
 		foreach (R3D_AirDropFlight f : m_aFlights)
@@ -353,6 +364,24 @@ class R3D_AirDropFlight
 	protected bool m_bLanded;
 	protected int m_iDropped;
 
+	static const float OTHER_GAP = 3000;
+
+	R3D_VF17PanelComponent GetPanel()
+	{
+		return m_Panel;
+	}
+
+	IEntity GetAircraft()
+	{
+		return m_Aircraft;
+	}
+
+	//! Still on the way to the panel (nothing dropped yet)
+	bool IsInbound()
+	{
+		return m_ePhase == R3D_EAirDropPhase.INBOUND || m_ePhase == R3D_EAirDropPhase.RUN_IN;
+	}
+
 	//------------------------------------------------------------------------------------------------
 	string Start(R3D_AirDropSystem sys, int playerId, string factionKey, R3D_EAirDropKind kind, R3D_VF17PanelComponent panel, R3D_AirResupplyAircraft def)
 	{
@@ -369,13 +398,19 @@ class R3D_AirDropFlight
 		R3D_EAirDropKind other = R3D_EAirDropKind.SUPPLY;
 		if (kind == R3D_EAirDropKind.SUPPLY)
 			other = R3D_EAirDropKind.PARA;
-		if (sys.FindFlight(factionKey, other))
+		// and starts far enough back to pass over the panel at least OTHER_GAP metres (about 40 s) after it
+		float startDist = st.m_fStartDistance;
+		R3D_AirDropFlight otherFlight = sys.FindFlight(factionKey, other);
+		if (otherFlight)
 		{
 			float yaw = (m_vDir.ToYaw() + 30) * Math.DEG2RAD;
 			m_vDir = Vector(Math.Sin(yaw), 0, Math.Cos(yaw));
+			IEntity otherPlane = otherFlight.GetAircraft();
+			if (otherPlane && otherFlight.IsInbound())
+				startDist = Math.Max(startDist, vector.DistanceXZ(otherPlane.GetOrigin(), m_vTarget) + OTHER_GAP);
 		}
 
-		vector start = m_vTarget - m_vDir * st.m_fStartDistance;
+		vector start = m_vTarget - m_vDir * startDist;
 		start[1] = Math.Max(world.GetSurfaceY(start[0], start[2]), 0) + st.m_fCruiseHeight;
 		start[1] = Math.Max(start[1], m_vTarget[1] + st.m_fCruiseHeight);
 		Resource res = Resource.Load(def.m_sPrefab);
@@ -563,7 +598,7 @@ class R3D_AirDropFlight
 		// whatever happens, a flight ends (its aircraft removed) this long after it started
 		if (now - m_fStartedAt > st.m_iFlightTimeoutSeconds + 900)
 			return false;
-		if (m_ePhase < R3D_EAirDropPhase.OUTBOUND && now - m_fStartedAt > st.m_iFlightTimeoutSeconds)
+		if (m_ePhase < R3D_EAirDropPhase.DROP && now - m_fStartedAt > st.m_iFlightTimeoutSeconds)
 		{
 			sys.NotifyFaction(GetFaction(), string.Format("The %1 was called off (took too long)", R3D_AirDropSystem.KindName(m_eKind)));
 			return false;
@@ -774,7 +809,7 @@ class R3D_AirDropFlight
 		foreach (IEntity t : m_aTroops)
 		{
 			CharacterControllerComponent ctl;
-			if (t)
+			if (t && !(m_Drop && m_Drop.IsPassenger(t)))	// still aboard does not count: they never got out
 				ctl = CharacterControllerComponent.Cast(t.FindComponent(CharacterControllerComponent));
 			if (ctl && !ctl.IsDead())
 				return true;
