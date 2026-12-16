@@ -614,6 +614,10 @@ class ADM_AirplaneInput : ScriptComponent
 		bool simOwner = !m_RplComponent || m_RplComponent.IsOwner();
 		if ((active && !m_bWasControlActive) || (simOwner && !m_bWasSimOwner))
 			AdoptSharedLevers();
+		// the player let go of the controls (got out, changed seat): the input handlers stop listening, so the release of a
+		// held stick, pedal or brake never arrived and stayed applied
+		if (!active && m_bWasControlActive)
+			ClearHeldInputs();
 		m_bWasControlActive = active;
 		m_bWasSimOwner = simOwner;
 		PublishSharedLevers();
@@ -627,7 +631,10 @@ class ADM_AirplaneInput : ScriptComponent
 			
 			// Apply custom car inputs (steering, brakes)
 			UpdateSteering(timeSlice);
-			inputManager.SetActionValue("CarSteering", m_fSteeringAngle/m_AirplaneController.m_fMaxSteerAngle);
+			float steerFrac = 0;
+			if (m_AirplaneController.m_fMaxSteerAngle > 0)
+				steerFrac = m_fSteeringAngle / m_AirplaneController.m_fMaxSteerAngle;
+			inputManager.SetActionValue("CarSteering", steerFrac);
 			inputManager.SetActionValue("CarBrake", m_fWheelBrakeInput);
 			inputManager.SetActionValue("CarHandBrake", m_fHandBrakeInput);
 			// with the engines on, EOnSimulate decides whether the parking brake holds (low speed only)
@@ -712,6 +719,22 @@ class ADM_AirplaneInput : ScriptComponent
 	{
 		// echoes of what this machine published are the same values; anything else came from another seat
 		m_bSharedFromElsewhere = !m_RplComponent || !m_RplComponent.IsOwner();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Held (spring-back) inputs back to neutral; the levers (throttle, flaps, parking brake) stay where they were
+	protected void ClearHeldInputs()
+	{
+		m_fAileronInput = 0;
+		m_fElevatorInput = 0;
+		m_fRudderInput = 0;
+		m_fSteeringInput = 0;
+		m_fSteeringAngle = 0;
+		m_fWheelBrakeInput = 0;
+		m_fHandBrakeInput = 0;
+		m_fTrimModifierInput = 0;
+		m_fFlapInput = 0;	// a held flap switch: the flaps stop where they are
+		m_fIdleGateStart = -1;
 	}
 
 	//------------------------------------------------------------------------------------------------
