@@ -1,5 +1,5 @@
 [ComponentEditorProps(category: "R3D/Aircraft", description: "Optional g limit: warns near it, damages the airframe above it, breaks it far above it")]
-class R3D_AircraftOverstressComponentClass : ScriptComponentClass
+class R3D_AircraftOverstressComponentClass : R3D_AircraftFrameComponentClass
 {
 }
 
@@ -8,10 +8,11 @@ class R3D_AircraftOverstressComponentClass : ScriptComponentClass
 //!
 //! The load factor is the flight model's own (ADM_FixedWingSimulation.GetLoadFactor: the aerodynamic forces along the
 //! aircraft's up axis over its weight), lightly smoothed. Every machine works it out from its own copy of the flight,
-//! so the pilot's warning needs no network; the damage is dealt on the authority (it replicates).
+//! so the pilot's warning needs no network; the damage is dealt on the authority (it replicates). A frame component,
+//! so passengers' and onlookers' machines (remote proxies) update the signals too.
 //! Signals for the cockpit and sound: LoadFactor (g), OverstressWarning (1 from m_fWarnFraction of the limit),
 //! Overstress (1 while past the limit). The local pilot also gets an on-screen warning.
-class R3D_AircraftOverstressComponent : ScriptComponent
+class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 {
 	[Attribute("0", UIWidgets.EditBox, "Positive g limit; 0 = off (no warning, no damage)", category: "Overstress")]
 	protected float m_fGLimit;
@@ -119,10 +120,26 @@ class R3D_AircraftOverstressComponent : ScriptComponent
 		if (!ph || !ph.IsActive())
 			return;
 
+		if (m_Damage && m_Damage.GetState() == EDamageState.DESTROYED)
+		{
+			ClearSignals();
+			return;
+		}
+
+		// the physics steps of this frame (often several): the one furthest into its limit
+		float sample = m_Sim.GetLoadFactor();
+		float lo, hi;
+		if (m_Sim.TakeLoadFactorRange(lo, hi))
+		{
+			if (hi / m_fGLimit >= lo / GetNegativeGLimit())
+				sample = hi;
+			else
+				sample = lo;
+		}
 		float k = 1;
 		if (m_fSmoothing > 0)
 			k = Math.Clamp(timeSlice / (m_fSmoothing + timeSlice), 0, 1);
-		m_fLoad += (m_Sim.GetLoadFactor() - m_fLoad) * k;
+		m_fLoad += (sample - m_fLoad) * k;
 		m_fPeakLoad = Math.Max(m_fPeakLoad, m_fLoad);
 
 		float frac = GetLimitFraction();
@@ -135,7 +152,7 @@ class R3D_AircraftOverstressComponent : ScriptComponent
 			m_Signals.SetSignalValue(m_iOverSignal, BoolToFloat(over));
 		}
 		if (warning && m_bPilotHint)
-			HintPilot(owner, over);
+			HintPilot(owner, over, over && !m_bOver);
 		if (over && !m_bOver)
 			Print(string.Format("R3D_AircraftOverstressComponent: %1 past its g limit, %2 g (limit %3 / %4)", owner, m_fLoad.ToString(-1, 2), m_fGLimit, GetNegativeGLimit()), LogLevel.NORMAL);
 		m_bWarning = warning;
@@ -166,6 +183,15 @@ class R3D_AircraftOverstressComponent : ScriptComponent
 		}
 	}
 
+	protected void ClearSignals()
+	{
+		if (!m_Signals)
+			return;
+		m_Signals.SetSignalValue(m_iLoadSignal, 0);
+		m_Signals.SetSignalValue(m_iWarnSignal, 0);
+		m_Signals.SetSignalValue(m_iOverSignal, 0);
+	}
+
 	protected static float BoolToFloat(bool b)
 	{
 		if (b)
@@ -190,17 +216,20 @@ class R3D_AircraftOverstressComponent : ScriptComponent
 
 	//------------------------------------------------------------------------------------------------
 	//! On the machine of the player flying it: an on-screen warning, at most every 2 s
-	protected void HintPilot(IEntity owner, bool over)
+	protected void HintPilot(IEntity owner, bool over, bool justOver)
 	{
 		float now = owner.GetWorld().GetWorldTime() / 1000.0;
-		if (now < m_fNextHint)
+		if (now < m_fNextHint && !justOver)
 			return;
 		Vehicle vehicle = Vehicle.Cast(owner);
 		IEntity me = SCR_PlayerController.GetLocalControlledEntity();
 		if (!vehicle || !me || vehicle.GetPilot() != me)
 			return;
 		m_fNextHint = now + 2;
-		string text = string.Format("%1 g (limit %2 g)", m_fLoad.ToString(-1, 1), m_fGLimit.ToString(-1, 1));
+		float limit = m_fGLimit;
+		if (m_fLoad < 0)
+			limit = GetNegativeGLimit();
+		string text = string.Format("%1 g (limit %2 g)", m_fLoad.ToString(-1, 1), limit.ToString(-1, 1));
 		if (over)
 			SCR_HintManagerComponent.ShowCustomHint(text + ": airframe damage", "OVERSTRESS", 2, false);
 		else

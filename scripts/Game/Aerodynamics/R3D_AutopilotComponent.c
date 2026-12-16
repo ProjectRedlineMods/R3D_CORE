@@ -289,6 +289,9 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("0.15", UIWidgets.EditBox, "Extra push per degree past the main wing's stall (stall protection on): the attitude loop alone, pitch eased a few degrees, held the elevator near neutral at a deep stall's high angle of attack", category: "Gains")]
 	protected float m_fStallRecoveryGain;
 
+	[Attribute("0.2", UIWidgets.EditBox, "Pull limit at the main wing's stall (stall protection on, not in the flare); full pull from the stall warning margin up. 1 = no limit (as before)", category: "Gains")]
+	protected float m_fStallPullFloor;
+
 	[Attribute("0.01", UIWidgets.EditBox, "Elevator trim found per degree of pitch error and second: the steady elevator the attitude needs at this speed, weight and balance, as a pilot trims it", category: "Gains")]
 	protected float m_fElevatorTrimRate;
 
@@ -324,6 +327,9 @@ class R3D_AutopilotComponent : ScriptComponent
 
 	[Attribute("3", UIWidgets.EditBox, "Fastest change of the wanted pitch, degrees a second", category: "Smoothing")]
 	protected float m_fPitchSlew;
+
+	[Attribute("10", UIWidgets.EditBox, "Fastest change of the wanted pitch while the nose is below the lowest pitch (m_fMinPitch), degrees a second: the pull out of a steep dive (after a stall recovery or an upset). At m_fPitchSlew the A-10 took 15 s to come up from 65 degrees nose down", category: "Smoothing")]
+	protected float m_fDiveRecoverySlew;
 
 	[Attribute("10", UIWidgets.EditBox, "Fastest change of the wanted bank, degrees a second", category: "Smoothing")]
 	protected float m_fBankSlew;
@@ -1576,6 +1582,9 @@ class R3D_AutopilotComponent : ScriptComponent
 			maxPitch = Math.Min(maxPitch, m_fMaxFlarePitch);
 		float pitchTarget = Math.Clamp(m_fPitchTrim + bankComp + (m_fClimbWant - vs) * m_fClimbGain, m_fMinPitch, maxPitch);
 		float pitchSlew = m_fPitchSlew;
+		// (only with the wing well clear of its stall: faster than that, the pull stalled it again and it tumbled)
+		if (m_fPitchWant < m_fMinPitch && pitchTarget > m_fPitchWant && stallEase >= 1 && m_bStallProtection && m_Sim)
+			pitchSlew = Math.Max(pitchSlew, m_fDiveRecoverySlew * Math.Clamp((m_fStallMargin - 3) / 5, 0, 1));
 		if (flare)
 		{
 			// the flare: the nose comes up from the approach attitude to the landing attitude as the wheels near the
@@ -1603,7 +1612,11 @@ class R3D_AutopilotComponent : ScriptComponent
 			m_fPitchWant = Math.Min(m_fPitchWant, maxPitch);
 
 		// gains for this speed (the elevator's power grows with the square of the speed)
-		float gainScale = PitchGainScale(kmh);
+		// (airspeed, as the flight model's surfaces feel it: the ground speed plus the wind)
+		float airKmh = kmh;
+		if (m_Sim)
+			airKmh = (vel + m_Sim.GetWindVector()).Length() * 3.6;
+		float gainScale = PitchGainScale(airKmh);
 		float pitchGain = m_fPitchGain * gainScale;
 		float pitchDamping = m_fPitchDamping * gainScale;
 		float elevatorBoost = 0;
@@ -1615,6 +1628,15 @@ class R3D_AutopilotComponent : ScriptComponent
 			float past = -m_fStallMargin;
 			pushLimit = m_fMaxPush + (Math.Max(m_fStallRecoveryPush, m_fMaxPush) - m_fMaxPush) * Math.Clamp(past / 3, 0, 1);
 			elevatorBoost = -past * m_fStallRecoveryGain;
+		}
+		// pull limit near the stall: inside the warning margin the pull fades to m_fStallPullFloor at the stall. The
+		// attitude and climb loops asked for full pull while the nose was low after an upset, and at 400 km/h that
+		// threw the wing to 50 degrees angle of attack in a second (deep stall, then a spin)
+		float pullLimit = 1;
+		if (!flare && m_bStallProtection && m_Sim && m_fStallPullFloor < 1)
+		{
+			float warnMargin = Math.Max(m_Sim.GetStallWarnMargin(), 0.5);
+			pullLimit = m_fStallPullFloor + (1 - m_fStallPullFloor) * Math.Clamp(m_fStallMargin / warnMargin, 0, 1);
 		}
 		if (flare)
 		{
@@ -1640,21 +1662,32 @@ class R3D_AutopilotComponent : ScriptComponent
 		if (m_fStickSmoothing > 0)
 			k = Math.Clamp(timeSlice / m_fStickSmoothing, 0, 1);
 		m_fElevatorHand += (pitchErr * pitchGain + 0.05 + m_fElevatorTrim + elevatorBoost - m_fElevatorHand) * k;
-		m_fElevatorHand = Math.Clamp(m_fElevatorHand, -pushLimit, 1);
+		m_fElevatorHand = Math.Clamp(m_fElevatorHand, -pushLimit, pullLimit);
 		float rollScale = 1;
 		if (m_fRollGainRefSpeed > 0)
 		{
-			float rr = m_fRollGainRefSpeed / Math.Max(kmh, 50);
+			float rr = m_fRollGainRefSpeed / Math.Max(airKmh, 50);
 			rollScale = Math.Clamp(rr * rr, m_fGainMinScale, 1);
 		}
 		m_fAileronHand += ((m_fWantBank - roll) * m_fRollGain * rollScale - m_fAileronHand) * k;
 		m_fAileronHand = Math.Clamp(m_fAileronHand, -m_fMaxAileron, m_fMaxAileron);
 		float elevCmd = m_fElevatorHand - m_fPitchRate * pitchDamping;
 		// elevator trim: not wound further into a stop the stick is already at, nor during a stall recovery
-		if (!flare && !tawsHasStick && !stalled && !((elevCmd >= 1 && pitchErr > 0) || (elevCmd <= -pushLimit && pitchErr < 0)))
+		bool atPull = elevCmd >= pullLimit || m_fElevatorHand >= pullLimit;
+		bool atPush = elevCmd <= -pushLimit || m_fElevatorHand <= -pushLimit;
+		if (!flare && !tawsHasStick && !stalled && !((atPull && pitchErr > 0) || (atPush && pitchErr < 0)))
 			m_fElevatorTrim = Math.Clamp(m_fElevatorTrim + pitchErr * m_fElevatorTrimRate * gainScale * timeSlice, -0.4, 1);
-		m_fElevator = Math.Clamp(elevCmd, -pushLimit, 1);
+		m_fElevator = Math.Clamp(elevCmd, -pushLimit, pullLimit);
+		// stalled: never a pull, whatever trim the stick holds (the trim learnt in the climb could outweigh the
+		// recovery push); ailerons neutral (rolling a stalled wing drops it further and starts a spin), wings level after
+		if (stalled)
+		{
+			m_fElevator = Math.Min(m_fElevator, 0);
+			m_fAileronHand = 0;
+		}
 		m_fAileron = Math.Clamp(m_fAileronHand - m_fRollRate * m_fRollDamping * rollScale, -m_fMaxAileron, m_fMaxAileron);
+		if (stalled)
+			m_fAileron = 0;
 
 		// speed -> throttle, with a slow trim term and the power a climb needs, moved at m_fThrottleSlew
 		float spdErr = wantKmh - kmh;

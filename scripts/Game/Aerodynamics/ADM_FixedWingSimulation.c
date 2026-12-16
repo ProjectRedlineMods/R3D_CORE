@@ -56,6 +56,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected int m_iStallWarningSignal = -1;	// 1 while a wing section is within m_fStallWarnMargin of its stall
 	protected float m_fStallMargin = 30;
 	protected float m_fLoadFactor = 1;	// aerodynamic load factor of the last step, g (lift along the aircraft's up axis / weight)
+	protected float m_fLoadMax = -1000;	// highest / lowest load factor of the steps since TakeLoadFactorRange
+	protected float m_fLoadMin = 1000;
 	protected int m_iStallSection = -1;		// wing * 100 + section nearest its stall
 	protected float m_fWingStallMargin = 30;	// main wing, pitch-up side only
 	protected bool m_bIsDestroyed = false;
@@ -272,6 +274,19 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	float GetLoadFactor()
 	{
 		return m_fLoadFactor;
+	}
+
+	//! Highest and lowest load factor of the physics steps since the last call (several steps can run in one frame),
+	//! then starts again. False when no step ran since.
+	bool TakeLoadFactorRange(out float minLoad, out float maxLoad)
+	{
+		if (m_fLoadMax < m_fLoadMin)
+			return false;
+		minLoad = m_fLoadMin;
+		maxLoad = m_fLoadMax;
+		m_fLoadMax = -1000;
+		m_fLoadMin = 1000;
+		return true;
 	}
 
 	//! Wing index * 100 + section index nearest its stall, -1 for none
@@ -733,6 +748,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			foreach (vector f : m_vDebugForces)
 				aeroSum += f;
 			m_fLoadFactor = vector.Dot(aeroSum, owner.GetTransformAxis(1)) / weight;
+			m_fLoadMax = Math.Max(m_fLoadMax, m_fLoadFactor);
+			m_fLoadMin = Math.Min(m_fLoadMin, m_fLoadFactor);
 		}
 
 		if (simulates)
