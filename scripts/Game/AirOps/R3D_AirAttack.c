@@ -47,10 +47,10 @@ class R3D_AirAction_Attack : R3D_AirAction
 	[Attribute("-1", UIWidgets.EditBox, "Attack heading, degrees (-1: from the previous waypoint)")]
 	float m_fHeading;
 
-	[Attribute("6000", UIWidgets.EditBox, "Roll-in: distance from the target the dive starts, metres")]
+	[Attribute("4000", UIWidgets.EditBox, "Roll-in: distance from the target the dive starts, metres")]
 	float m_fRollInDistance;
 
-	[Attribute("1000", UIWidgets.EditBox, "Roll-in: height above the target, metres (keep the line under the autopilot's 30 deg dive)")]
+	[Attribute("1600", UIWidgets.EditBox, "Roll-in: height above the target, metres (keep the line under the autopilot's 30 deg dive)")]
 	float m_fRollInHeight;
 
 	[Attribute("200", UIWidgets.EditBox, "Pull-out floor above the ground, metres")]
@@ -62,11 +62,14 @@ class R3D_AirAction_Attack : R3D_AirAction
 	[Attribute("4", UIWidgets.EditBox, "Aimed when the flight path is within this many degrees of the target")]
 	float m_fAimTolerance;
 
-	[Attribute("2500", UIWidgets.EditBox, "Firing window: farthest slant range, metres (single press: the release range)")]
+	[Attribute("1400", UIWidgets.EditBox, "Firing window: farthest slant range, metres (single press: the release range)")]
 	float m_fFireMax;
 
-	[Attribute("900", UIWidgets.EditBox, "Firing window: nearest slant range, metres (trigger held)")]
+	[Attribute("700", UIWidgets.EditBox, "Firing window: nearest slant range, metres (trigger held)")]
 	float m_fFireMin;
+
+	[Attribute("25", UIWidgets.EditBox, "Spread: each pass aims at a random spot this far from the target, metres (an assist and suppression, not a sure kill)")]
+	float m_fSpread;
 
 	[Attribute("150", UIWidgets.EditBox, "Hold fire when a friendly is this close to the target, metres (0: no check)")]
 	float m_fFriendlyGuard;
@@ -84,6 +87,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 	protected bool m_bPressed;
 	protected IEntity m_Target;
 	protected vector m_vAim;
+	protected vector m_vSpread;
 	protected vector m_vDir;
 	protected vector m_vRollIn;
 	protected int m_iShots;	//!< passes the trigger was used on (test / log)
@@ -147,6 +151,14 @@ class R3D_AirAction_Attack : R3D_AirAction
 		if (m_eTarget != R3D_EAirAttackTarget.POINT)
 			m_Target = FindTarget(run, p);
 		m_vAim = GroundAim(world, p);
+		m_vSpread = vector.Zero;
+		if (m_fSpread > 0)
+		{
+			float ang = Math.RandomFloat(0, Math.PI2);
+			float r = m_fSpread * Math.Sqrt(Math.RandomFloat01());
+			m_vSpread = Vector(Math.Cos(ang) * r, 0, Math.Sin(ang) * r);
+			m_vAim = GroundAim(world, m_vAim + m_vSpread);
+		}
 		if (m_fHeading >= 0)
 			m_vDir = Vector(Math.Sin(m_fHeading * Math.DEG2RAD), 0, Math.Cos(m_fHeading * Math.DEG2RAD));
 		else
@@ -192,10 +204,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 	protected bool UpdateAim(R3D_AirMissionRun run, R3D_AutopilotComponent ap)
 	{
 		if (m_Target)
-		{
-			m_vAim = GroundAim(run.GetAircraft().GetWorld(), m_Target.GetOrigin());
-			ap.SetAimPoint(m_vAim);
-		}
+			m_vAim = GroundAim(run.GetAircraft().GetWorld(), m_Target.GetOrigin() + m_vSpread);
+		ap.SetAimPoint(NoseOnAim(run.GetAircraft()));
 		bool aiming = ap.GetMode() == R3D_EAutopilotMode.AIM && !ap.IsAimPullingOut();
 		if (!aiming)
 		{
@@ -232,11 +242,22 @@ class R3D_AirAction_Attack : R3D_AirAction
 		float slant = ap.AimSlantRange();
 		if (run.Now() >= m_fNextDebug)
 		{
-			m_fNextDebug = run.Now() + 1;
+			m_fNextDebug = run.Now() + 0.5;
 			vector v = run.GetAircraft().GetPhysics().GetVelocity();
 			vector to = m_vAim - run.GetAircraft().GetOrigin();
 			float off = Math.Acos(Math.Clamp(vector.Dot(v.Normalized(), to.Normalized()), -1, 1)) * Math.RAD2DEG;
-			run.Log(string.Format("Attack aim: slant %1 m, off %2 deg, aimed %3, guard %4", Math.Round(slant), off, ap.IsAimed(m_fAimTolerance), m_bGuardHold));
+			vector o = run.GetAircraft().GetOrigin();
+			vector nose = run.GetAircraft().GetTransformAxis(2);
+			float miss = -1;
+			if (nose[1] < -0.01)
+			{
+				vector hit = o + nose * ((m_vAim[1] - o[1]) / nose[1]);
+				miss = vector.DistanceXZ(hit, m_vAim);
+			}
+			vector vn = v.Normalized();
+			float dPitch = (Math.Asin(nose[1]) - Math.Asin(vn[1])) * Math.RAD2DEG;
+			float dYaw = SCR_Math.DeltaAngle(vn.ToYaw(), nose.ToYaw());
+			run.Log(string.Format("Attack aim: slant %1 m, path off %2 deg, nose %3 deg up / %4 deg right of the path, nose line meets the ground %5 m from the aim point, aimed %6", Math.Round(slant), off, dPitch, dYaw, Math.Round(miss), ap.IsAimed(m_fAimTolerance)));
 		}
 		bool inWindow = !m_bGuardHold && ap.IsAimed(m_fAimTolerance) && slant > 0 && slant <= m_fFireMax;
 		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
@@ -257,6 +278,28 @@ class R3D_AirAction_Attack : R3D_AirAction
 			}
 		}
 		return false;
+	}
+
+	//! The autopilot points the flight path; the fixed gun points along the nose, which sits above the flight
+	//! path. The point handed to the autopilot is lowered by that angle, so the nose ends up on m_vAim.
+	protected vector NoseOnAim(IEntity aircraft)
+	{
+		Physics ph = aircraft.GetPhysics();
+		if (!ph || m_eWeapon != R3D_EAirAttackWeapon.TRIGGER_HELD)
+			return m_vAim;
+		vector v = ph.GetVelocity();
+		if (v.Length() < 10)
+			return m_vAim;
+		// the nose's offset from the flight path (up and sideways), carried out to the target's range
+		vector nose = aircraft.GetTransformAxis(2);
+		vector to = m_vAim - aircraft.GetOrigin();
+		float range = to.Length();
+		vector shift = (v.Normalized() - nose) * range;
+		float most = range * Math.Tan(15 * Math.DEG2RAD);
+		if (shift.Length() > most)
+			shift = shift.Normalized() * most;
+		vector p = m_vAim + shift;
+		return p;
 	}
 
 	protected void Trigger(R3D_AirMissionRun run, bool held)
@@ -400,7 +443,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 		if (m_fFireMin >= m_fFireMax && m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
 			problems.Insert(string.Format("WP %1: Attack: the firing window is empty", index));
 		float dive = Math.Atan2(m_fRollInHeight, m_fRollInDistance) * Math.RAD2DEG;
-		if (dive > 20)
+		if (dive > 25)
 			problems.Insert(string.Format("WP %1: Attack: the roll-in makes a %2 deg dive (the autopilot dives 30 deg at most; leave room to line up)", index, Math.Round(dive)));
 	}
 
