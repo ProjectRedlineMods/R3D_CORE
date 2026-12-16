@@ -55,6 +55,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected int m_iStallMarginSignal = -1;	// degrees of angle of attack left before the nearest wing section stalls
 	protected int m_iStallWarningSignal = -1;	// 1 while a wing section is within m_fStallWarnMargin of its stall
 	protected float m_fStallMargin = 30;
+	protected float m_fLoadFactor = 1;	// aerodynamic load factor of the last step, g (lift along the aircraft's up axis / weight)
 	protected int m_iStallSection = -1;		// wing * 100 + section nearest its stall
 	protected float m_fWingStallMargin = 30;	// main wing, pitch-up side only
 	protected bool m_bIsDestroyed = false;
@@ -263,6 +264,14 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		for (int i = 0; i < m_vDebugForces.Count() && i < m_vDebugForcePos.Count(); i++)
 			sum += (m_vDebugForcePos[i] - point) * m_vDebugForces[i];
 		return sum;
+	}
+
+	//! Load factor of the last simulated step, g: the aerodynamic forces (wing sections, fuselage, gear; not thrust)
+	//! along the aircraft's up axis over its weight. 1 in level flight, 0 on the ground at rest; negative pushing.
+	//! Worked out on every machine from its own copy of the flight (smooth, unlike velocity differences).
+	float GetLoadFactor()
+	{
+		return m_fLoadFactor;
 	}
 
 	//! Wing index * 100 + section index nearest its stall, -1 for none
@@ -716,6 +725,16 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			i++;
 		}
 		
+		// load factor: every aerodynamic force of this step along the up axis, over the weight
+		float weight = owner.GetPhysics().GetMass() * 9.81;
+		if (weight > 0)
+		{
+			vector aeroSum;
+			foreach (vector f : m_vDebugForces)
+				aeroSum += f;
+			m_fLoadFactor = vector.Dot(aeroSum, owner.GetTransformAxis(1)) / weight;
+		}
+
 		if (simulates)
 		{
 			foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
