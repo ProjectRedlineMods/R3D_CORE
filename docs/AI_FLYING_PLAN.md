@@ -1,6 +1,6 @@
 # R3D AI Flying: Plan
 
-Status: plan only, nothing built yet. Written 2026-12-10.
+Status: P1-P5 built (autopilot, landing, taxi, takeoff, air resupply, air drops). P7 first version built 2026-12-16: see docs/AIR_MISSIONS.md (Scenario Framework start action included; no airfield mode yet). Written 2026-12-10.
 
 This covers four features and the shared pieces under them:
 
