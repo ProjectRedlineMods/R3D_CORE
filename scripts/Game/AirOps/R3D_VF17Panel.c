@@ -358,6 +358,7 @@ class R3D_LayOutVF17PanelAction : ScriptedUserAction
 		Math3D.AnglesToMatrix(Vector(pUserEntity.GetYawPitchRoll()[0], 0, 0), sp.Transform);
 		sp.Transform[3] = p;
 		SCR_TerrainHelper.OrientToTerrain(sp.Transform, pOwnerEntity.GetWorld());
+		sp.Transform[3] = sp.Transform[3] + sp.Transform[1] * 0.05;	// just clear of the ground, which pokes through a flat sheet
 		IEntity panel = GetGame().SpawnEntityPrefab(res, pOwnerEntity.GetWorld(), sp);
 		if (!panel)
 			return;

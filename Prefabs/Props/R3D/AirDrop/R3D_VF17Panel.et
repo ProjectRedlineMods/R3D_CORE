@@ -5,6 +5,14 @@ GenericEntity {
    Object "{66EB3036B9C4A0B6}Assets/R3D_AirDrop/VF17Panel/R3D_VF17Panel.xob"
    ClutterOccluder 1
   }
+  BaseFlattenGrassComponent "{6A5C10F2B3D48101}" {
+   ParametersCollection {
+    FlattenGrassParametersObject "{6A5C10F2B3D48102}" {
+     SizeX 2.2
+     SizeZ 1
+    }
+   }
+  }
   RigidBody "{454991B08448E2AD}" {
    ModelGeometry 1
    Static 1
