@@ -671,8 +671,18 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		}
 
 		// Fueslage Drag
-		float sideSlipAngle = Math.Atan2(-flowVelocityLocal[0], flowVelocityLocal[2])*Math.RAD2DEG;	// [deg]
-		vector vLongitudinalDrag = dynamicPressure * m_fFrontalDragArea * m_fFrontalDragCoefficient * -owner.VectorToParent(vector.Forward);
+		// against the motion along the fuselage, either way (it used to push backward always, speeding up a backward
+		// roll), and the sideslip measured from the fuselage axis the flow comes along, so it does not flip from +180 to
+		// -180 degrees moving backward
+		float axialSign = 1;
+		if (flowVelocityLocal[2] < 0)
+			axialSign = -1;
+		float sideSlipAngle = Math.Atan2(-flowVelocityLocal[0], Math.AbsFloat(flowVelocityLocal[2]))*Math.RAD2DEG;	// [deg], -90 .. 90
+		// from the flow along the fuselage only (not the whole airspeed: a pure sideways slide has no axial drag)
+		float axialShare = 0;
+		if (flowVelocity.LengthSq() > 0.01)
+			axialShare = flowVelocityLocal[2] * flowVelocityLocal[2] / flowVelocity.LengthSq();
+		vector vLongitudinalDrag = dynamicPressure * axialShare * m_fFrontalDragArea * m_fFrontalDragCoefficient * axialSign * -owner.VectorToParent(vector.Forward);
 		vector vSideslipDrag = dynamicPressure * m_fSideDragArea * m_fSideDragCoefficient * sideSlipAngle * owner.VectorToParent(vector.Right);
 		
 		if (simulates && absoluteVelocity.LengthSq() > 1)
