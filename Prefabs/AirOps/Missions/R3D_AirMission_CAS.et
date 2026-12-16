@@ -6,12 +6,12 @@ R3D_AirMissionEntity {
   R3D_AirWaypoint "{EC6269BF52207A80}" {
    m_sName "Entry"
    m_vPosition -8000 0 -20000
-   m_fAltitude 1500
+   m_fAltitude 1800
   }
   R3D_AirWaypoint "{6ADB1CD5B7BE120D}" {
    m_sName "IP"
    m_vPosition 0 0 -14000
-   m_fAltitude 1200
+   m_fAltitude 1700
    m_fSpeedKmh 450
    m_aActions {
     R3D_AirAction_Orbit "{3AFFC2B78C60F7CC}" {
@@ -26,8 +26,8 @@ R3D_AirMissionEntity {
      m_eTarget 2
      m_iWeaponGroup 0
      m_iPasses 2
-     m_fRollInDistance 6000
-     m_fRollInHeight 1000
+     m_fRollInDistance 4000
+     m_fRollInHeight 1600
      m_fFloor 250
     }
    }
