@@ -2686,7 +2686,26 @@ class R3D_AutopilotComponent : ScriptComponent
 				if (lAim < 1)
 					return rdir;
 				vector aimLocal = owner.VectorToLocal(toAim);
-				float etaA = Math.Clamp(Math.Atan2(aimLocal[0], aimLocal[2]), -Math.PI_HALF, Math.PI_HALF);
+				// the angle from the ground track (not the nose) to the aim point: in a crosswind the nose points
+				// into the wind, and pursuing the point with the nose left the track drifting a steady 15 m downwind
+				float trackAngle = 0;
+				vector velFlat = vel;
+				velFlat[1] = 0;
+				if (velFlat.LengthSq() > 400)
+				{
+					vector velLocal = owner.VectorToLocal(velFlat);
+					trackAngle = Math.Atan2(velLocal[0], velLocal[2]);
+					// through the flare back to the nose, in step with the wheels coming down: touching down on the
+					// track with the nose still crabbed into the wind, the wheels turned it off the runway on the rollout
+					if (m_bInFlare)
+						trackAngle *= Math.Clamp(m_fFlareFrac, 0, 1);
+				}
+				float etaA = Math.Atan2(aimLocal[0], aimLocal[2]) - trackAngle;
+				if (etaA > Math.PI)
+					etaA -= Math.PI2;
+				else if (etaA < -Math.PI)
+					etaA += Math.PI2;
+				etaA = Math.Clamp(etaA, -Math.PI_HALF, Math.PI_HALF);
 				bankFF = Math.Atan2(2 * gs * gs * Math.Sin(etaA) / lAim, 9.81) * Math.RAD2DEG;
 				// facing well away from the line (just past the gate, heading out): turn back at full bank
 				if (Math.AbsFloat(etaA) > 45 * Math.DEG2RAD)
