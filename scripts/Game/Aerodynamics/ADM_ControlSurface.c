@@ -54,8 +54,11 @@ class ADM_ControlSurface
 		if (input == 0 && !m_bAutoZero)
 			targetAngle = m_fCurAngle;
 		
+		// trim moves the neutral angle only while the stick is deflected: with the stick released and the trim still
+		// held, moving both by the same step never closed the gap, and the trim ran away to its limit
+		bool trimming = trim && input != 0;
 		float delta = m_fMaxActuationRate*timeSlice;
-		if (trim)
+		if (trimming)
 			delta *= trimAdjVel;
 		
 		float error = targetAngle - m_fCurAngle;
@@ -65,7 +68,7 @@ class ADM_ControlSurface
 		if (error < 0)
 			delta *= -1;
 		
-		if (trim)
+		if (trimming)
 		{
 			m_fZeroAngle += delta;
 			m_fZeroAngle = Math.Clamp(m_fZeroAngle, m_fMinAngle, m_fMaxAngle);

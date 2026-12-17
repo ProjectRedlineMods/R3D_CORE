@@ -55,6 +55,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected int m_iStallMarginSignal = -1;	// degrees of angle of attack left before the nearest wing section stalls
 	protected int m_iStallWarningSignal = -1;	// 1 while a wing section is within m_fStallWarnMargin of its stall
 	protected float m_fStallMargin = 30;
+	protected float m_fLoadFactor = 1;	// aerodynamic load factor of the last step, g (lift along the aircraft's up axis / weight)
+	protected float m_fLoadMax = -1000;	// highest / lowest load factor of the steps since TakeLoadFactorRange
+	protected float m_fLoadMin = 1000;
 	protected int m_iStallSection = -1;		// wing * 100 + section nearest its stall
 	protected float m_fWingStallMargin = 30;	// main wing, pitch-up side only
 	protected bool m_bIsDestroyed = false;
@@ -265,6 +268,27 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		return sum;
 	}
 
+	//! Load factor of the last simulated step, g: the aerodynamic forces (wing sections, fuselage, gear; not thrust)
+	//! along the aircraft's up axis over its weight. 1 in level flight, 0 on the ground at rest; negative pushing.
+	//! Worked out on every machine from its own copy of the flight (smooth, unlike velocity differences).
+	float GetLoadFactor()
+	{
+		return m_fLoadFactor;
+	}
+
+	//! Highest and lowest load factor of the physics steps since the last call (several steps can run in one frame),
+	//! then starts again. False when no step ran since.
+	bool TakeLoadFactorRange(out float minLoad, out float maxLoad)
+	{
+		if (m_fLoadMax < m_fLoadMin)
+			return false;
+		minLoad = m_fLoadMin;
+		maxLoad = m_fLoadMax;
+		m_fLoadMax = -1000;
+		m_fLoadMin = 1000;
+		return true;
+	}
+
 	//! Wing index * 100 + section index nearest its stall, -1 for none
 	int GetStallSection()
 	{
@@ -333,12 +357,57 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		if (!isOwner && !owner.GetPhysics().IsActive())
 			FollowSharedSurfaces(timeSlice);
 		
-		if (m_AirplaneController.GetAirplaneInput().HasAnyInput() && !owner.GetPhysics().IsActive())
+		// only the machine that simulates it: a woken proxy body only fights the replicated movement
+		if (isOwner && (m_AirplaneController.GetAirplaneInput().HasAnyInput() || GearTravelling()) && !owner.GetPhysics().IsActive())
 		{
 			owner.GetPhysics().SetActive(true);
 		}
 	}
 	
+	protected IEntity m_LocalAboardCheckedFor;
+	protected bool m_bLocalAboard;
+	protected float m_fLocalAboardAt = -1;
+
+	//! The full aerodynamics are needed on this machine although it does not simulate the aircraft: the authority (it
+	//! deals the overstress damage from the load factor), a local player aboard (cockpit g and stall signals), and the
+	//! plane debug view. The player check is refreshed twice a second.
+	protected bool IsAeroNeededHere(IEntity owner)
+	{
+		if (!m_RplComponent || !m_RplComponent.IsProxy())
+			return true;
+		if (DiagMenu.GetBool(SCR_DebugMenuID.DEBUGUI_R3DCORE_AIRPLANES_SHOWPLANEDEBUG))
+			return true;
+		float now = owner.GetWorld().GetWorldTime() / 1000.0;
+		IEntity me = SCR_PlayerController.GetLocalControlledEntity();
+		if (me != m_LocalAboardCheckedFor || m_fLocalAboardAt < 0 || now - m_fLocalAboardAt > 0.5 || now < m_fLocalAboardAt)
+		{
+			m_LocalAboardCheckedFor = me;
+			m_fLocalAboardAt = now;
+			m_bLocalAboard = false;
+			if (me)
+			{
+				SCR_CompartmentAccessComponent acc = SCR_CompartmentAccessComponent.Cast(me.FindComponent(SCR_CompartmentAccessComponent));
+				if (acc && acc.GetVehicle() && acc.GetVehicle().GetRootParent() == owner.GetRootParent())
+					m_bLocalAboard = true;
+			}
+		}
+		return m_bLocalAboard;
+	}
+
+	//! A gear leg still on its way to the commanded position (a parked aircraft's physics is woken for it)
+	protected bool GearTravelling()
+	{
+		int n = Math.Min(m_bGearDeployed.Count(), m_fGearStates.Count());
+		for (int i = 0; i < n; i++)
+		{
+			if (m_bGearDeployed[i] && m_fGearStates[i] < 1)
+				return true;
+			if (!m_bGearDeployed[i] && m_fGearStates[i] > 0)
+				return true;
+		}
+		return false;
+	}
+
 	//------------------------------------------------------------------------------------------------
 	//! The gear shown on a machine that does not simulate the aircraft: its own copy runs to the replicated command
 	//! (m_bGearDeployed) at the gear's own rate, every frame, so the animation is right even while the physics sleeps
@@ -466,6 +535,10 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		// deployed state. Every machine animates them itself from that, with signals of its own: networked signals
 		// fought each machine's own values (the server's copy arriving a moment late kept pulling them back).
 		bool simulates = !m_RplComponent || m_RplComponent.IsOwner();
+		// Light copy: a machine that neither simulates the aircraft, nor is its authority (the server deals the overstress
+		// damage from the load factor), nor has its own player aboard (the g and stall signals in the cockpit), nor shows
+		// the debug forces. There only the surfaces, their signals and the stall margin are kept: no lift and drag curves.
+		bool light = !simulates && !IsAeroNeededHere(owner);
 		ADM_AirplaneInput input = m_AirplaneController.GetAirplaneInput();
 		int surfaceIndex = 0;
 
@@ -508,6 +581,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		foreach (ADM_Wing w : m_Wings)
 			mainArea = Math.Max(mainArea, w.GetSurfaceArea());
 
+		float speedOfSound = ADM_InternationalStandardAtmosphere.GetValue(GetAltitude(), ADM_ISAProperties.SpeedOfSound);
+		float machSqr = flowVelocity.LengthSq() / speedOfSound / speedOfSound;
 		for (int i = 0; i < m_Wings.Count(); i++)
 		{
 			float aspectRatio = m_Wings[i].GetAspectRatio();	
@@ -589,19 +664,21 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 						wingStallMargin = Math.Min(wingStallMargin, curSection.m_fStallAoA - angleOfAttack);
 				}
 
+				if (light)
+					continue;
+
 				//float dist = (angleOfAttack + 90) / 180;
 				// the section's own lift and what its surfaces add (a flap's lift, per unit of section area) are both 2D
 				// coefficients, so both take the finite-wing factor
 				CL = (CL + LegacyCurve.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vLiftCurve)[1]) * (aspectRatio / (aspectRatio + 2));
 				CD += LegacyCurve.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vDragCurve)[1];
 				
-				// Prandtl-Glauert compressibility factor
-				float speedOfSound = ADM_InternationalStandardAtmosphere.GetValue(GetAltitude(), ADM_ISAProperties.SpeedOfSound);
-				float machSqr = flowVelocity.LengthSq() / speedOfSound / speedOfSound;
+				// Prandtl-Glauert compressibility factor (machSqr: once per step, above)
 				
 				// at mach 0.3 (sqrt = 0.0625) compressibility effects are greater than 5% error, in the transonic-supersonic M > 0.75 (sqrt = 0.5625) regime this correction is not valid
-				if (machSqr > 0.0625 && machSqr < 0.5625) 
-					CL = CL / Math.Sqrt(1 - machSqr);
+				// above mach 0.75 held at its 0.75 value: it used to switch off there, a 34% lift drop from one step to the next
+				if (machSqr > 0.0625)
+					CL = CL / Math.Sqrt(1 - Math.Min(machSqr, 0.5625));
 				
 				vector vLift = liftDir * sectionDynamicPressure * CL * surfaceArea; // [N]
 				vector vDrag = -dragDir * (sectionDynamicPressure * CD * surfaceArea); // [N]
@@ -646,10 +723,25 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			m_SignalsManager.SetSignalValue(m_iStallWarningSignal, flying && stallMargin < m_fStallWarnMargin);
 		}
 
-		// Fueslage Drag
-		float sideSlipAngle = Math.Atan2(-flowVelocityLocal[0], flowVelocityLocal[2])*Math.RAD2DEG;	// [deg]
-		vector vLongitudinalDrag = dynamicPressure * m_fFrontalDragArea * m_fFrontalDragCoefficient * -owner.VectorToParent(vector.Forward);
-		vector vSideslipDrag = dynamicPressure * m_fSideDragArea * m_fSideDragCoefficient * sideSlipAngle * owner.VectorToParent(vector.Right);
+		// Fueslage Drag (not on a light copy: nothing there reads it)
+		if (!light)
+		{
+		// against the motion along the fuselage, either way (it used to push backward always, speeding up a backward
+		// roll), and the sideslip measured from the fuselage axis the flow comes along, so it does not flip from +180 to
+		// -180 degrees moving backward
+		float axialSign = 1;
+		if (flowVelocityLocal[2] < 0)
+			axialSign = -1;
+		float sideSlipAngle = Math.Atan2(-flowVelocityLocal[0], Math.AbsFloat(flowVelocityLocal[2]))*Math.RAD2DEG;	// [deg], -90 .. 90
+		// from the flow along the fuselage only (not the whole airspeed: a pure sideways slide has no axial drag)
+		float axialShare = 0;
+		if (flowVelocity.LengthSq() > 0.01)
+			axialShare = flowVelocityLocal[2] * flowVelocityLocal[2] / flowVelocity.LengthSq();
+		vector vLongitudinalDrag = dynamicPressure * axialShare * m_fFrontalDragArea * m_fFrontalDragCoefficient * axialSign * -owner.VectorToParent(vector.Forward);
+		// per degree of sideslip as before for a small slip (sin x ~ x), rounded off for a large one: linear in degrees, a
+		// 90 degree slide pushed ninety times as hard as one degree (now 57)
+		float slipShape = Math.Sin(sideSlipAngle * Math.DEG2RAD) * Math.RAD2DEG;
+		vector vSideslipDrag = dynamicPressure * m_fSideDragArea * m_fSideDragCoefficient * slipShape * owner.VectorToParent(vector.Right);
 		
 		if (simulates && absoluteVelocity.LengthSq() > 1)
 		{
@@ -666,6 +758,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		m_vDebugForces.Insert(vSideslipDrag);
 		m_iDebugForceColor.Insert(Color.ORANGE);
 		//#endif
+		}
 		
 		int i = 0;
 		foreach (ADM_LandingGear gear: m_Gear)
@@ -675,7 +768,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			float fState = m_fGearStates[i];
 			if (!simulates)
 				fState = ShownGear(i);
-			if (fState > 0)
+			if (fState > 0 && !light)
 			{
 				vector gearMat[4];
 				gear.m_vPosition.GetWorldTransform(gearMat);
@@ -716,6 +809,20 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			i++;
 		}
 		
+		// load factor: every aerodynamic force of this step along the up axis, over the weight
+		float weight = owner.GetPhysics().GetMass() * 9.81;
+		if (light)
+			m_fLoadFactor = 1;
+		else if (weight > 0)
+		{
+			vector aeroSum;
+			foreach (vector f : m_vDebugForces)
+				aeroSum += f;
+			m_fLoadFactor = vector.Dot(aeroSum, owner.GetTransformAxis(1)) / weight;
+			m_fLoadMax = Math.Max(m_fLoadMax, m_fLoadFactor);
+			m_fLoadMin = Math.Min(m_fLoadMin, m_fLoadFactor);
+		}
+
 		if (simulates)
 		{
 			foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
