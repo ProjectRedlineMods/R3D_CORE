@@ -357,12 +357,27 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		if (!isOwner && !owner.GetPhysics().IsActive())
 			FollowSharedSurfaces(timeSlice);
 		
-		if (m_AirplaneController.GetAirplaneInput().HasAnyInput() && !owner.GetPhysics().IsActive())
+		// only the machine that simulates it: a woken proxy body only fights the replicated movement
+		if (isOwner && (m_AirplaneController.GetAirplaneInput().HasAnyInput() || GearTravelling()) && !owner.GetPhysics().IsActive())
 		{
 			owner.GetPhysics().SetActive(true);
 		}
 	}
 	
+	//! A gear leg still on its way to the commanded position (a parked aircraft's physics is woken for it)
+	protected bool GearTravelling()
+	{
+		int n = Math.Min(m_bGearDeployed.Count(), m_fGearStates.Count());
+		for (int i = 0; i < n; i++)
+		{
+			if (m_bGearDeployed[i] && m_fGearStates[i] < 1)
+				return true;
+			if (!m_bGearDeployed[i] && m_fGearStates[i] > 0)
+				return true;
+		}
+		return false;
+	}
+
 	//------------------------------------------------------------------------------------------------
 	//! The gear shown on a machine that does not simulate the aircraft: its own copy runs to the replicated command
 	//! (m_bGearDeployed) at the gear's own rate, every frame, so the animation is right even while the physics sleeps

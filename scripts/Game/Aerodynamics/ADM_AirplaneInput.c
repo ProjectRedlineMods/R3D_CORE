@@ -177,8 +177,42 @@ class ADM_AirplaneInput : ScriptComponent
 					|| m_fRudderInput != 0 
 					|| m_fThrustInput != 0 
 					|| m_fSpeedBrakeInput != 0 
-					|| m_fFlapInput != 0 
+					|| FlapsTravelling()
 					|| m_fSteeringInput != 0;
+	}
+
+	protected ref array<ADM_ControlSurface> m_aFlapSurfaces;
+
+	//! The flap input still moves a flap surface. The lever stays set once the flaps are there (the autopilot's flaps-up
+	//! is a hair below 0), and counting it as input woke a parked aircraft's physics every frame.
+	protected bool FlapsTravelling()
+	{
+		if (m_fFlapInput == 0)
+			return false;
+		if (!m_aFlapSurfaces)
+		{
+			m_aFlapSurfaces = {};
+			array<ADM_ControlSurface> all = {};
+			GetControlSurfaces(all);
+			foreach (ADM_ControlSurface cs : all)
+			{
+				if (cs.m_Type == ADM_InputType.Flap)
+					m_aFlapSurfaces.Insert(cs);
+			}
+		}
+		foreach (ADM_ControlSurface flap : m_aFlapSurfaces)
+		{
+			float input = m_fFlapInput;
+			if (flap.m_bInvertInput)
+				input = -input;
+			float target = flap.m_fMaxAngle;
+			if (input < 0)
+				target = flap.m_fMinAngle;
+			target *= Math.AbsFloat(input);
+			if (Math.AbsFloat(flap.m_fCurAngle - target) > 0.05)
+				return true;
+		}
+		return false;
 	}
 	
 	void AileronInput(float aileron = 0.0, EActionTrigger reason = 0) 
