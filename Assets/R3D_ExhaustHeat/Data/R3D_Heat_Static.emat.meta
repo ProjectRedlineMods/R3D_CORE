@@ -1,0 +1,15 @@
+MetaFileClass {
+ Name "{2BBE7A2A689B2AD2}Assets/R3D_ExhaustHeat/Data/R3D_Heat_Static.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

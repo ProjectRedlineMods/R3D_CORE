@@ -1,0 +1,15 @@
+MetaFileClass {
+ Name "{65A7EF6D2530D4E2}Assets/R3D_ExhaustHeat/Data/R3D_Heat_ScrollDetail.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

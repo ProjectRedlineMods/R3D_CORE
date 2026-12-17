@@ -1,0 +1,15 @@
+MetaFileClass {
+ Name "{31D3BB071AE5D9A3}Assets/R3D_ExhaustHeat/Data/R3D_Heat_Haze_L3.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}
