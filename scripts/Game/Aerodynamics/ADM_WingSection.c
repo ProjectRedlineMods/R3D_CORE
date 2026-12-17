@@ -10,7 +10,7 @@ class ADM_WingSection
 	[Attribute(defvalue: "0.25", params: "0 1 0.05", uiwidget: UIWidgets.Slider, desc: "Position of aerodynamic center line in terms of x/c")]
 	float m_ACPosition;
 	
-	[Attribute("0", UIWidgets.EditBox, "Angle of twist relative to body in degrees")]
+	[Attribute("0", UIWidgets.EditBox, "Angle of twist relative to body in degrees: the section meets the air at its body angle of attack minus this (negative = leading edge up, more lift; positive = leading edge down)")]
 	float m_TwistAngle;
 	
 	[Attribute("0", UIWidgets.EditBox, "Angle of sweep relative to body in degrees")]
@@ -19,10 +19,10 @@ class ADM_WingSection
 	[Attribute("0", UIWidgets.EditBox, "Angle of wing relative to horizontal in degrees. (Make negative for anhedral)")]
 	float m_DihedralAngle;
 	
-	[Attribute(uiwidget: UIWidgets.GraphDialog, params: "180 10 -90 -5")]
+	[Attribute(uiwidget: UIWidgets.CurveDialog, params: "180 10 -90 -5")]
 	ref Curve m_vLiftCurve;
 	
-	[Attribute(uiwidget: UIWidgets.GraphDialog, params: "180 4 -90 -2")]
+	[Attribute(uiwidget: UIWidgets.CurveDialog, params: "180 4 -90 -2")]
 	ref Curve m_vDragCurve;
 	
 	[Attribute(UIWidgets.Object)]
@@ -34,6 +34,42 @@ class ADM_WingSection
 	vector m_vAerodynamicCenter; // relative to body frame
 	float m_fSurfaceArea;
 	
+	// Stall angles of attack: where the lift curve peaks, above and below zero (degrees)
+	float m_fStallAoA = 15;
+	float m_fStallAoANeg = -15;
+	protected bool m_bStallFound;
+
+	//! Finds the stall angles from the lift curve, once
+	void FindStallAngles()
+	{
+		if (m_bStallFound || !m_vLiftCurve || m_vLiftCurve.IsEmpty())
+			return;
+		m_bStallFound = true;
+		float best = -1e9;
+		for (float a = 0; a <= 45; a += 0.5)
+		{
+			float cl = LegacyCurve.Curve(ECurveType.CurveProperty2D, a, m_vLiftCurve)[1];
+			if (cl > best + 0.0001)
+			{
+				best = cl;
+				m_fStallAoA = a;
+			}
+		}
+		best = 1e9;
+		for (float b = 0; b >= -45; b -= 0.5)
+		{
+			float cln = LegacyCurve.Curve(ECurveType.CurveProperty2D, b, m_vLiftCurve)[1];
+			if (cln < best - 0.0001)
+			{
+				best = cln;
+				m_fStallAoANeg = b;
+			}
+		}
+	}
+
+	//! Degrees added to the body angle of attack to give this section's own (the sign the original ADM code used for twist)
+	float GetIncidence() { return -m_TwistAngle; }
+
 	void SetNormalVector(vector n) { m_vNormal = n; }
 	void SetSpanVector(vector c) { m_vSpan = c; }
 	void SetChordVector(vector c) { m_vChord = c; }

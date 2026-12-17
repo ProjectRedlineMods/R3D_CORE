@@ -1,5 +1,5 @@
 MetaFileClass {
- Name "{988C010D4E446F4E}Prefabs/Weapons/HeavyWeapons/Mk82/AGM65.et"
+ Name "{988C010D4E446F4E}Prefabs/Weapons/HeavyWeapons/AGM65/AGM65.et"
  Configurations {
   EntityTemplateResourceClass PC {
   }

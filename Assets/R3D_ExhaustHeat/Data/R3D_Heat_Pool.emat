@@ -1,0 +1,21 @@
+MatWaterPool {
+ Color 0 0 0 1
+ ZEnable 0
+ ZWrite 0
+ Cull none
+ NormalMap "{E7D33787B238ABF4}Assets/R3D_ExhaustHeat/Data/R3D_Heat_Tile_NMO.edds"
+ NormalPowerMin 0
+ NormalMapping 4
+ SunPower 1
+ SunInfluence 0
+ BumpNormalEnabled 1
+ WaterVisibility 1000
+ HalfLightDistance 1000
+ GeometryBlend 0
+ RefractOffset 0.02
+ RefractScale 1
+ ChromAberation 0
+ WetFloor 0
+ ReflectionColor 0 0 0 0
+ Fresnel 0
+}

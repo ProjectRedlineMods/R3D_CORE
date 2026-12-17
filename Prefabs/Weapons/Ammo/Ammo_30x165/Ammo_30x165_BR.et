@@ -1,0 +1,13 @@
+TracerProjectile : "{A8835B5EA92F1CE1}Prefabs/Weapons/Ammo/Ammo_25x137/Ammo_25x137_APDST_M791.et" {
+ ID "99F46FD7158626FB"
+ components {
+  ShellMoveComponent "{851AA4A2AE0A5691}" {
+   InitSpeed 860
+   Mass 0.4
+   AirDrag 7.7e-05
+   Diameter 30
+   PenetrationDepth 45
+   PenetrationSpeed 860
+  }
+ }
+}

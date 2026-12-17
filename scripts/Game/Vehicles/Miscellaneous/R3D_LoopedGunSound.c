@@ -22,26 +22,51 @@ class R3D_LoopedGunSound : ScriptGameComponent
 		super.OnPostInit(owner);
 				
 		m_WeaponSignalsManager = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));
-		m_Muzzle = BaseMuzzleComponent.Cast(owner.FindComponent(BaseMuzzleComponent));
-		m_iPreviousAmmoCount = m_Muzzle.GetAmmoCount();
+		FindMuzzle(owner);
 				
+		// sound only: nothing to do on a dedicated server
+		if (RplSession.Mode() == RplMode.Dedicated)
+			return;
+
+		// Every machine that plays the sound works the signals out itself from the weapon's replicated ammo count
+		// (local signals, ticking on remote proxies too). The replicated MP signals used before (0.1 threshold,
+		// 1/30 blend) never reached the pilot's client in a multiplayer test: the gun fired, but its loop and tail
+		// stayed silent there.
 		if (m_WeaponSignalsManager)
 		{
-			m_iWeaponSignal = m_WeaponSignalsManager.AddOrFindMPSignal("VehicleFire", 0.1, 1/30, 0, SignalCompressionFunc.Range01);
-			m_iWeaponWasFiringSignal = m_WeaponSignalsManager.AddOrFindMPSignal("VehicleFireReleased", 0.1, 1/30, 0, SignalCompressionFunc.Range01);
+			m_iWeaponSignal = m_WeaponSignalsManager.AddOrFindSignal("VehicleFire", 0);
+			m_iWeaponWasFiringSignal = m_WeaponSignalsManager.AddOrFindSignal("VehicleFireReleased", 0);
 		}
 				
 		SetEventMask(owner, EntityEvent.FRAME);
 	}
 	
+	//! The muzzle sits on the weapon entity itself (the A-10's GAU-8) or inside its WeaponComponent (weapons built on
+	//! Cannon_base, such as the GSh-30-2); a weapon's muzzle can also arrive after OnPostInit, so it is looked up again
+	//! each frame until found
+	protected void FindMuzzle(IEntity owner)
+	{
+		m_Muzzle = BaseMuzzleComponent.Cast(owner.FindComponent(BaseMuzzleComponent));
+		if (!m_Muzzle)
+		{
+			BaseWeaponComponent weapon = BaseWeaponComponent.Cast(owner.FindComponent(BaseWeaponComponent));
+			if (weapon)
+				m_Muzzle = weapon.GetCurrentMuzzle();
+		}
+		if (m_Muzzle)
+			m_iPreviousAmmoCount = m_Muzzle.GetAmmoCount();
+	}
+
 	override event protected bool OnTicksOnRemoteProxy() 
 	{
-		return false; 
+		return true;	// observers and a pilot who does not own the weapon hear it too
 	}
 	
 	override event protected void EOnFrame(IEntity owner, float timeSlice)
 	{
 		super.EOnFrame(owner, timeSlice);
+		if (!m_Muzzle)
+			FindMuzzle(owner);
 		
 		if (m_Muzzle && m_WeaponSignalsManager) 
 		{

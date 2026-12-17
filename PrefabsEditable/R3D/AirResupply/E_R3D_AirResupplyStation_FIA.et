@@ -1,0 +1,87 @@
+GenericEntity : "{D0862C5281ED7B83}Prefabs/Compositions/R3D/AirResupply/R3D_AirResupplyStation_FIA.et" {
+ ID "5282DCB5DFC8538F"
+ components {
+  SCR_EditableEntityComponent "{6A5C10F2B3D47001}" : "{8B8F72167C615EAA}Prefabs/Editor/Components/Compositions_SCR_EditableEntityComponent.ct" {
+   m_UIInfo SCR_EditableEntityUIInfo "{6A5C10F2B3D47002}" {
+    Name "Air resupply radio"
+    Description "Call in a supply flight to this base's airfield. Only at a base with a runway and a supply depot; Captain and above can order."
+    Icon "{3F3D80879DDD074D}UI/Textures/Editor/ContentBrowser/ContentBrowser_Trait_Radio.edds"
+    m_sFaction "FIA"
+    m_aAuthoredLabels {
+     ENTITYTYPE_COMPOSITION SLOT_FLAT_MEDIUM TRAIT_SERVICE TRAIT_RADIO
+    }
+    m_aAutoLabels {
+     FACTION_FIA
+    }
+    m_EntityBudgetCost {
+     SCR_EntityBudgetValue "{6A5C10F2B3D47003}" {
+      m_BudgetType CAMPAIGN
+      m_Value 150
+     }
+    }
+    m_EntityChildrenBudgetCost {
+     SCR_EntityBudgetValue "{6A5C10F2B3D47004}" {
+      m_BudgetType PROPS
+      m_Value 5
+     }
+    }
+   }
+  }
+  SCR_EditorLinkComponent "{6A5C10F2B3D47005}" {
+   m_aEntries {
+    SCR_EditorLinkEntry "{6A5C10F2B3D46101}" {
+     m_Prefab "{AA6C691B73FC7A84}PrefabsEditable/Auto/Structures/Military/CamoNets/FIA/E_CamoNet_Medium_FIA_01_V1.et"
+     m_vPosition 0 0 0
+     m_vAngles 0 0 0
+     m_fScale 1
+    }
+    SCR_EditorLinkEntry "{6A5C10F2B3D46102}" {
+     m_Prefab "{4862CD3623FE4E31}PrefabsEditable/Auto/Props/Military/Furniture/E_TableMilitary_USSR_01.et"
+     m_vPosition 0 0 0.6
+     m_vAngles 0 0 0
+     m_fScale 1
+    }
+    SCR_EditorLinkEntry "{6A5C10F2B3D46103}" {
+     m_Prefab "{196D3CA9BC2FBDEA}PrefabsEditable/Auto/Props/Military/Radios/E_RadioStation_R123M_01.et"
+     m_vPosition -0.1 0.9 0.44
+     m_vAngles 0 4.26 0
+     m_fScale 1
+    }
+    SCR_EditorLinkEntry "{6A5C10F2B3D46104}" {
+     m_Prefab "{DBEB016B96C5242D}PrefabsEditable/Auto/Props/Furniture/E_Stool_01.et"
+     m_vPosition 0.05 0 -0.25
+     m_vAngles 0 15 0
+     m_fScale 1
+    }
+    SCR_EditorLinkEntry "{6A5C10F2B3D46105}" {
+     m_Prefab "{6AA266A7EC9D7697}PrefabsEditable/Auto/Props/Military/Antennas/E_Antenna_RC292_01.et"
+     m_vPosition 0 0 7
+     m_vAngles 0 0 0
+     m_fScale 1
+    }
+   }
+  }
+ }
+ {
+  GenericEntity {
+   ID "6A5C10F2B3D46001"
+   Flags 0x100000 0x403
+  }
+  GenericEntity {
+   ID "6A5C10F2B3D46002"
+   Flags 0x100000 0x403
+  }
+  GenericEntity {
+   ID "6A5C10F2B3D46003"
+   Flags 0x100000 0x403
+  }
+  GenericEntity {
+   ID "6A5C10F2B3D46004"
+   Flags 0x100000 0x403
+  }
+  GenericEntity {
+   ID "6A5C10F2B3D46005"
+   Flags 0x100000 0x403
+  }
+ }
+}

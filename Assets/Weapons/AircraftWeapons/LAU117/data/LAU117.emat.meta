@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{3B69FAAA9739EDBF}Assets/Weapons/AircraftWeapons/LAU117/data/LAU117.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

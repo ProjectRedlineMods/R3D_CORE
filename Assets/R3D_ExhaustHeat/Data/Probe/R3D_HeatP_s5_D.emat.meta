@@ -1,0 +1,15 @@
+MetaFileClass {
+ Name "{B246C86811C9CFED}Assets/R3D_ExhaustHeat/Data/Probe/R3D_HeatP_s5_D.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

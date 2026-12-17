@@ -1,0 +1,328 @@
+EffectDef {
+ Version 1
+ Emitters {
+  EmitterDef Light {
+   ShapeSize 0 0 0
+   ConeAngle 360 360 0
+   MaxNum 1
+   BirthRate 0
+   BirthRateRND 0
+   BirthRateVel 0
+   Offset 0 0 0
+   Angles 0 0 0
+   LocalTransform 1
+   LodMin 0
+   LodMax 2
+   Material "{FF4E3F08B66536D5}Particles/_Materials/Fire/FireBurn_anim_04.emat"
+   StretchMultiplier 1
+   SizeMultiplier 0.09
+   SizeRND 0.01
+   ScaleX 0.5
+   ScaleY 0.5
+   RotMultiplier 0
+   RandomRotDir 0
+   BillboardingType Full
+   VelAngle 0
+   RandomAngle 1
+   Velocity 0
+   AirResistance 0
+   AirResistanceRND 0
+   GravityMultiply 0
+   GravityMultiplyRND 0
+   Spring 0
+   AnimOnce 0
+   AnimFPS 0
+   LifetimeByAnim 0
+   RandomFrame 1
+   Lifetime 0.05
+   LifetimeRND 0
+   LifetimeShortening 0
+   Color {
+    0 1 1 1 1 1 1 1
+   }
+   Alpha {
+    0 0.2 1 0
+   }
+   RotationSpeed {
+    0 1
+   }
+   Size {
+    0 1 1 0
+   }
+   EmittingTime 0.05
+   Repeat 0
+   ColorMast {
+    0 1 1 1
+   }
+   AlphaMast {
+    0 1
+   }
+   RotationSpeedMast {
+    0 1 1 1
+   }
+   SizeMast {
+    0 1
+   }
+   BRateMast {
+    0 1
+   }
+   EnableLight 1
+   MaxLV 0.6
+   LightColorMast {
+    0 0.665 0.402 0.119
+   }
+   LightIntensityMast {
+    0 1 1 0
+   }
+  }
+  EmitterDef glowcore {
+   ShapeType Sphere
+   ShapeSize 0 0 0
+   ConeAngle 360 0 35
+   MaxNum 8
+   BirthRate 355
+   BirthRateRND 0
+   BirthRateVel 0
+   Offset 0 0 0.02
+   Angles -90 0 0
+   LocalTransform 1
+   LodMin 0
+   LodMax 2
+   Material "{0C1C5B3FEEA28A9E}Particles/_Materials/Fire/FireBurn_anim_02_APU.emat"
+   StretchMultiplier 1
+   SizeMultiplier 0.7
+   SizeRND 0.6
+   ScaleX 0.5
+   ScaleY 0.5
+   RotMultiplier 0
+   RandomRotDir 0
+   BillboardingType Full
+   VelAngle 0
+   RandomAngle 1
+   RandomUFlip 1
+   Velocity 5
+   VelocityRND 25
+   AirResistance 3
+   AirResistanceRND 2
+   WindInfluence 0.164
+   GravityMultiply 0
+   GravityMultiplyRND -0.113
+   Spring 0
+   AnimOnce 0
+   AnimFPS 0
+   LifetimeByAnim 0
+   RandomFrame 0
+   Lifetime 0.05
+   LifetimeRND 0
+   LifetimeShortening 0
+   Color {
+    0 1 1 1 1 1 1 1
+   }
+   Alpha {
+    0 0.667 1 0
+   }
+   RotationSpeed {
+    0 1
+   }
+   Size {
+    0.001 0.387 1 1
+   }
+   EmittingTime 0.05
+   Repeat 0
+   ColorMast {
+    0 1 1 1
+   }
+   AlphaMast {
+    0 1
+   }
+   RotationSpeedMast {
+    0 1 1 1
+   }
+   SizeMast {
+    0 1
+   }
+   BRateMast {
+    0 1
+   }
+  }
+  EmitterDef glowcore_big {
+   ShapeType Sphere
+   ShapeSize 0 0 0
+   ConeAngle 360 360 0
+   MaxNum 1
+   BirthRate 1
+   BirthRateRND 0
+   BirthRateVel 0
+   Offset 0 0 0
+   Angles 0 0 0
+   LocalTransform 1
+   LodMin 0
+   LodMax 2
+   Material "{16070C4FD785D0B1}Particles/_Materials/Fire/FireBurn_anim_01_Blurred.emat"
+   StretchMultiplier 1
+   SizeMultiplier 1
+   SizeRND 0.025
+   ScaleX 0.5
+   ScaleY 0.5
+   RotMultiplier 0
+   RandomRotDir 0
+   BillboardingType Full
+   VelAngle 0
+   RandomAngle 1
+   Velocity 0
+   AirResistance 0
+   AirResistanceRND 0
+   GravityMultiply 0
+   GravityMultiplyRND 0
+   Spring 0
+   AnimOnce 0
+   AnimFPS 0
+   LifetimeByAnim 0
+   RandomFrame 1
+   Lifetime 0.05
+   LifetimeRND 0
+   LifetimeShortening 0
+   Color {
+    0 1 1 1 1 1 1 1
+   }
+   Alpha {
+    0 0.5 1 0
+   }
+   RotationSpeed {
+    0 1
+   }
+   Size {
+    0 1 1 1
+   }
+   EmittingTime 0.1
+   Repeat 0
+   ColorMast {
+    0 1 1 1
+   }
+   AlphaMast {
+    0 1
+   }
+   RotationSpeedMast {
+    0 1 1 1
+   }
+   SizeMast {
+    0 1
+   }
+   BRateMast {
+    0 1
+   }
+  }
+  EmitterDef sparks_1 {
+   ConeAngle 360 0 45
+   MaxNum 15
+   BirthRate 5555
+   BirthRateRND 600
+   Angles -90 0 0
+   LodMin 0
+   LodMax 1
+   Material "{2DF4058A4066E031}Particles/_Materials/Fire/Base_Sparks_07.emat"
+   StretchMultiplier 1.007
+   SizeMultiplier 0.007
+   SizeRND 0.01
+   ScaleX 0.107
+   ScaleY 0.107
+   CenterX 0
+   CenterY -1
+   VelAngle 1
+   Velocity 5
+   VelocityRND 25
+   AirResistance 5
+   AirResistanceRND 5
+   WindInfluence 0.215
+   GravityMultiply 0.565
+   GravityMultiplyRND 0.565
+   RandomFrame 1
+   Lifetime 0.1
+   LifetimeRND 1
+   Alpha {
+    0 1 1 0
+   }
+   Size {
+    0 0.859 1 1
+   }
+   EmittingTime 0.05
+   Repeat 0
+  }
+  EmitterDef flame_front {
+   ShapeType Sphere
+   ShapeSize 0 0 0
+   ConeAngle 360 360 0
+   MaxNum 1
+   BirthRate 0
+   BirthRateRND 0.02
+   BirthRateVel 0
+   Offset 0 0 0.04
+   Angles 0 -90 90
+   LocalTransform 1
+   LodMin 0
+   LodMax 2
+   Material "{E6D017C82E09CA29}Particles/_Materials/Fire/Muzzle_Front.emat"
+   StretchMultiplier 1
+   SizeMultiplier 0.35
+   SizeRND 0.25
+   ScaleX 1
+   ScaleY 1
+   CenterX 0
+   CenterY -0.5
+   RotMultiplier 0
+   RandomRotDir 0
+   BillboardingType LockedAxis
+   VelAngle 0
+   RandomAngle 0
+   RandomUFlip 1
+   Velocity 0
+   VelocityRND 0
+   VelAffect 0
+   AirResistance 0
+   AirResistanceRND 0
+   GravityMultiply 0
+   GravityMultiplyRND 0
+   Spring 0
+   AnimOnce 0
+   AnimFPS 0
+   LifetimeByAnim 0
+   RandomFrame 1
+   Lifetime 0.033
+   LifetimeRND 0
+   LifetimeShortening 0
+   Color {
+    0 1 1 1 1 1 1 1
+   }
+   Alpha {
+    0 0.3 1 0
+   }
+   RotationSpeed {
+    0 1
+   }
+   Size {
+    0 1 1 1
+   }
+   EmittingTime 0.1
+   Repeat 0
+   ColorMast {
+    0 1 1 1
+   }
+   AlphaMast {
+    0 1
+   }
+   RotationSpeedMast {
+    0 1 1 1
+   }
+   SizeMast {
+    0 1
+   }
+   BRateMast {
+    0 1
+   }
+  }
+ }
+ MinFPS 30
+ LightClipEV -20
+ LightRadius 15
+ CastShadow 1
+}

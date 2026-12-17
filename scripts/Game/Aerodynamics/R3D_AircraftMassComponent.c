@@ -1,0 +1,263 @@
+[ComponentEditorProps(category: "R3D/Aircraft", description: "Aircraft weight: adds supplies, fuel, loaded vehicles and people on board to the physics mass, and enforces the maximum payload")]
+class R3D_AircraftMassComponentClass : ScriptComponentClass
+{
+}
+
+//! Makes an aircraft as heavy as what it carries. The prefab's physics Mass is the empty weight; on top of it come
+//!  - supplies in its resource store (kg per supply point, vanilla crates weigh about 1.25 kg per supply),
+//!  - fuel in its fuel tanks (kg per litre),
+//!  - vehicles attached to it (cargo slots), at their own physics mass,
+//!  - people in its seats (kg each, with kit),
+//!  - with m_bCountStores, the bombs and rockets loaded on its hardpoints (their own physics mass; they leave the
+//!    hierarchy when released, so the weight drops as they go),
+//!  - extra payload a mission or a test sets.
+//! Payload is everything but the fuel; it may not pass the maximum payload (loading checks CanCarry).
+//!
+//! Every machine works the weight out from state it already has replicated (supplies, fuel, attachments, seats), so the
+//! physics on the owner and the prediction on the clients agree and nothing extra goes over the network. The mass only
+//! changes when the load changes by more than a few kilograms, checked once a second.
+//! Replaces R3D_DynamicMassComponent on aircraft: do not use both on one prefab.
+class R3D_AircraftMassComponent : ScriptComponent
+{
+	[Attribute("1.25", UIWidgets.EditBox, "Weight of one supply point, kg (vanilla crates: 50 kg for 40 supplies)", category: "Weight")]
+	protected float m_fKgPerSupply;
+
+	[Attribute("0.8", UIWidgets.EditBox, "Fuel density, kg per litre (jet fuel 0.8)", category: "Weight")]
+	protected float m_fKgPerLitre;
+
+	[Attribute("100", UIWidgets.EditBox, "Weight of a person on board with kit, kg", category: "Weight")]
+	protected float m_fKgPerPerson;
+
+	[Attribute("19051", UIWidgets.EditBox, "Maximum payload, kg (C-130J: 42,000 lb); 0 for no limit", category: "Weight")]
+	protected float m_fMaxPayload;
+
+	[Attribute("0", UIWidgets.CheckBox, "Count the stores loaded on the hardpoints (ejectable bombs and rockets, at their physics mass) as payload", category: "Weight")]
+	protected bool m_bCountStores;
+
+	[Attribute("1", UIWidgets.EditBox, "How often the weight is worked out, seconds", category: "Weight")]
+	protected float m_fInterval;
+
+	protected bool m_bEmptyKnown;
+	protected SCR_ResourceComponent m_Resources;
+	protected FuelManagerComponent m_Fuel;
+	protected BaseCompartmentManagerComponent m_Compartments;
+	protected float m_fEmptyMass;
+	[RplProp(onRplName: "OnExtraPayloadRpl")]
+	protected float m_fExtraPayload;	// replicated from the authority, so every machine weighs it alike
+	protected float m_fNextUpdate;
+
+	// last result
+	protected float m_fSupplyKg;
+	protected float m_fFuelKg;
+	protected float m_fCargoKg;
+	protected float m_fPeopleKg;
+	protected float m_fStoresKg;
+
+	//------------------------------------------------------------------------------------------------
+	override void OnPostInit(IEntity owner)
+	{
+		super.OnPostInit(owner);
+		Physics ph = owner.GetPhysics();
+		if (ph)
+		{
+			m_fEmptyMass = ph.GetMass();
+			m_bEmptyKnown = true;
+		}
+		m_Resources = SCR_ResourceComponent.Cast(owner.FindComponent(SCR_ResourceComponent));
+		m_Fuel = FuelManagerComponent.Cast(owner.FindComponent(FuelManagerComponent));
+		m_Compartments = BaseCompartmentManagerComponent.Cast(owner.FindComponent(BaseCompartmentManagerComponent));
+		SetEventMask(owner, EntityEvent.FRAME);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override void EOnFrame(IEntity owner, float timeSlice)
+	{
+		float now = owner.GetWorld().GetWorldTime() / 1000.0;
+		if (now < m_fNextUpdate)
+			return;
+		m_fNextUpdate = now + m_fInterval;
+		UpdateMass();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Work the weight out now and give it to the physics
+	void UpdateMass()
+	{
+		// the physics object is only ever held locally (Enfusion: Physics pointers are not kept in members)
+		Physics ph = GetOwner().GetPhysics();
+		if (!ph)
+			return;
+		if (!m_bEmptyKnown)
+		{
+			m_fEmptyMass = ph.GetMass();
+			m_bEmptyKnown = true;
+		}
+		m_fSupplyKg = SupplyCount() * m_fKgPerSupply;
+		m_fFuelKg = 0;
+		if (m_Fuel)
+			m_fFuelKg = m_Fuel.GetTotalFuel() * m_fKgPerLitre;
+		m_fCargoKg = AttachedVehicleMass(GetOwner());
+		m_fPeopleKg = PeopleOnBoard() * m_fKgPerPerson;
+		m_fStoresKg = 0;
+		if (m_bCountStores)
+			m_fStoresKg = StoresMass(GetOwner());
+
+		float mass = GetTotalMass();
+		if (Math.AbsFloat(ph.GetMass() - mass) > 5)
+			ph.SetMass(mass);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected float SupplyCount()
+	{
+		if (!m_Resources)
+			return 0;
+		float stored, max;
+		if (!SCR_ResourceSystemHelper.GetStoredAndMaxResources(m_Resources, stored, max))
+			return 0;
+		return Math.Max(stored, 0);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Vehicles and loadable cargo (pallets) hanging in the hierarchy below the aircraft (cargo slots), not counting the
+	//! vehicles inside them twice
+	protected float AttachedVehicleMass(IEntity parent)
+	{
+		float total = 0;
+		IEntity child = parent.GetChildren();
+		while (child)
+		{
+			if ((Vehicle.Cast(child) || child.FindComponent(R3D_LoadableCargoComponent)) && child.GetPhysics())
+				total += child.GetPhysics().GetMass();
+			else
+				total += AttachedVehicleMass(child);
+			child = child.GetSibling();
+		}
+		return total;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Bombs and rockets still loaded anywhere below the aircraft (on racks and in pods); racks and pods themselves have
+	//! no physics mass of their own
+	protected float StoresMass(IEntity parent)
+	{
+		float total = 0;
+		IEntity child = parent.GetChildren();
+		while (child)
+		{
+			if (EjectableProjectile.Cast(child))
+			{
+				if (child.GetPhysics())
+					total += child.GetPhysics().GetMass();
+			}
+			// vehicles and loadable cargo are weighed whole by AttachedVehicleMass: do not count what they carry again
+			else if (!Vehicle.Cast(child) && !child.FindComponent(R3D_LoadableCargoComponent))
+				total += StoresMass(child);
+			child = child.GetSibling();
+		}
+		return total;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected int PeopleOnBoard()
+	{
+		if (!m_Compartments)
+			return 0;
+		array<BaseCompartmentSlot> slots = {};
+		m_Compartments.GetCompartments(slots);
+		int count = 0;
+		foreach (BaseCompartmentSlot slot : slots)
+		{
+			if (slot && slot.GetOccupant())
+				count++;
+		}
+		return count;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Extra payload in kg on top of what the aircraft counts itself (mission settings, supply flights, tests). Set on
+	//! the authority it is replicated to every machine; set on a client it weighs only there until the authority's
+	//! value arrives.
+	void SetExtraPayload(float kg)
+	{
+		m_fExtraPayload = Math.Max(kg, 0);
+		UpdateMass();
+		RplComponent rpl = RplComponent.Cast(GetOwner().FindComponent(RplComponent));
+		if (!rpl || !rpl.IsProxy())
+			Replication.BumpMe();
+	}
+
+	protected void OnExtraPayloadRpl()
+	{
+		UpdateMass();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	float GetEmptyMass()
+	{
+		return m_fEmptyMass;
+	}
+
+	//! Everything carried except the fuel, kg
+	float GetPayload()
+	{
+		return m_fSupplyKg + m_fCargoKg + m_fPeopleKg + m_fStoresKg + m_fExtraPayload;
+	}
+
+	//! Vehicles and pallets in the cargo slots, kg (part of the payload)
+	float GetCargoMass()
+	{
+		return m_fCargoKg;
+	}
+
+	//! Bombs and rockets on the hardpoints, kg (part of the payload; 0 unless m_bCountStores)
+	float GetStoresMass()
+	{
+		return m_fStoresKg;
+	}
+
+	float GetFuelMass()
+	{
+		return m_fFuelKg;
+	}
+
+	float GetTotalMass()
+	{
+		return m_fEmptyMass + m_fFuelKg + GetPayload();
+	}
+
+	float GetMaxPayload()
+	{
+		return m_fMaxPayload;
+	}
+
+	float GetKgPerSupply()
+	{
+		return m_fKgPerSupply;
+	}
+
+	//! May this much more be loaded without passing the maximum payload?
+	bool CanCarry(float kg)
+	{
+		if (m_fMaxPayload <= 0)
+			return true;
+		UpdateMass();
+		return GetPayload() + kg <= m_fMaxPayload;
+	}
+
+	//! How many more supplies fit within the maximum payload (-1: no limit)
+	float GetSupplyRoom()
+	{
+		if (m_fMaxPayload <= 0 || m_fKgPerSupply <= 0)
+			return -1;
+		return Math.Max(m_fMaxPayload - GetPayload(), 0) / m_fKgPerSupply;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	string DebugState()
+	{
+		return string.Format("mass %1 kg = empty %2 + fuel %3 + payload %4 (supplies %5, vehicles %6, people %7, stores %8, extra %9)",
+			Math.Round(GetTotalMass()), Math.Round(m_fEmptyMass), Math.Round(m_fFuelKg), Math.Round(GetPayload()),
+			Math.Round(m_fSupplyKg), Math.Round(m_fCargoKg), Math.Round(m_fPeopleKg), Math.Round(m_fStoresKg), Math.Round(m_fExtraPayload)) + " of max payload " + Math.Round(m_fMaxPayload);
+	}
+}

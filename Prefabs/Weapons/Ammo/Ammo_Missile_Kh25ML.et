@@ -1,0 +1,49 @@
+EjectableProjectile : "{C9A1612DC5340613}Prefabs/Weapons/Ammo/Ammo_Rocket_S5.et" {
+ ID "7E3D386EDAA36B76"
+ components {
+  CollisionTriggerComponent "{549302EDFF95851E}" {
+   PROJECTILE_EFFECTS {
+    ExplosionEffect "{549302EDF30A9796}" {
+     EffectPrefab "{994877E3985D57DA}Prefabs/Weapons/Warheads/Warhead_Kh25ML_HE.et"
+    }
+   }
+  }
+  InventoryItemComponent "{526E87778842822F}" {
+   Attributes SCR_ItemAttributeCollection "{526E87778ACB229F}" {
+    ItemDisplayName UIInfo "{526E8777859BAACF}" {
+     Name "Kh-25ML"
+     Description "Laser-guided air-to-surface missile"
+    }
+    ItemPhysAttributes ItemPhysicalAttributes "{52CA8780DF5FBCFB}" {
+     Weight 299.0
+    }
+   }
+  }
+  MagazineComponent "{50F6614BB5D5B0A8}" {
+   ItemModel "{96DF1755E2D2369B}Assets/Weapons/Ammo/Missiles/Kh25ML/Kh25ML.xob"
+  }
+  MeshObject "{851AA4A2AE0A56BF}" {
+   Object "{96DF1755E2D2369B}Assets/Weapons/Ammo/Missiles/Kh25ML/Kh25ML.xob"
+  }
+  MissileMoveComponent "{0EF36690881261EF}" {
+   InitSpeed 30
+   Mass 299.0
+   ThrustTime 7.00
+   ThrustForce 22000
+  }
+  RigidBody "{529E88841E9EDFB4}" {
+   Mass 299.0
+  }
+  R3D_GuidedMissileComponent "{26F135B31374ACA7}" {
+   m_eSeeker 0
+   m_fSeekerHalfAngle 30
+   m_fNavConstant 3.5
+   m_fMaxG 12
+   m_fDelay 0.5
+  }
+ }
+ ProjectileModel "{96DF1755E2D2369B}Assets/Weapons/Ammo/Missiles/Kh25ML/Kh25ML.xob"
+ CartridgeModel "{96DF1755E2D2369B}Assets/Weapons/Ammo/Missiles/Kh25ML/Kh25ML.xob"
+ EjectorInterface EjectorInterfaceKh25ML "{EE26474D46A950B7}" {
+ }
+}

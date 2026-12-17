@@ -1,0 +1,237 @@
+AudioClass {
+ sounds {
+  SoundClass {
+   id 8201
+   name "SOUND_R3D_TOUCHDOWN_LIGHT"
+   version 5
+   tl -554 -1700
+   ins {
+    ConnectionsClass connections {
+     id 64
+     links {
+      ConnectionClass connection {
+       id 89106
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   volume_dB -6
+   outState 38923
+   outStatePort 70663
+  }
+  SoundClass {
+   id 8202
+   name "SOUND_R3D_TOUCHDOWN_MEDIUM"
+   version 5
+   tl -554 -1600
+   ins {
+    ConnectionsClass connections {
+     id 64
+     links {
+      ConnectionClass connection {
+       id 89106
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   volume_dB 0
+   outState 38923
+   outStatePort 70663
+  }
+  SoundClass {
+   id 8203
+   name "SOUND_R3D_TOUCHDOWN_HARD"
+   version 5
+   tl -554 -1500
+   ins {
+    ConnectionsClass connections {
+     id 64
+     links {
+      ConnectionClass connection {
+       id 89106
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   volume_dB 6
+   outState 38923
+   outStatePort 70663
+  }
+ }
+ mixers {
+  MixerClass {
+   id 38923
+   name "OutputState"
+   version 4
+   tl -364 -1587
+   res "{B764D803219C775E}Sounds/FinalMix.afm"
+   ins {
+    ConnectionsClass connections {
+     id 70663
+     links {
+      ConnectionClass connection {
+       id 8201
+       port 65
+      }
+      ConnectionClass connection {
+       id 8202
+       port 65
+      }
+      ConnectionClass connection {
+       id 8203
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    2052 0
+   }
+   path "{B764D803219C775E}Sounds/FinalMix.afm"
+   inputs {
+    "WPN_Handling" "WPN_Shots" "WPN_Explosions" "WNP_BulletHits" "CHAR" "ENV_AMB_2D" "VEH_Animations" "Impacts" "Dialog" "Music" "ENV_Doors" "VEH_Engine" "VEH_Tires" "VON" "SFX" "SFX_Reverb" "VON_Reverb" "Dialog_Reverb" "Impacts_EXT" "ENV_AMB_3D" "WPN_SonicCracks" "CHAR_Gear" "PA" "SFX_Reverb_Exterior" "UI" "ENV_AMB_3D_Reverb_Exterior" "SFX_Direct" "SFX_Reverb_Small" "SFX_Reverb_Medium" "SFX_Reverb_Large" "WPN_Shots_Player" "Dialog_Reverb_Small" "Dialog_Reverb_Medium" "Dialog_Reverb_Large" "WPN_TravelingProjectile" "Dialog_Delay_Exterior" "SFX_Reverb_InCabin"
+   }
+  }
+ }
+ shaders {
+  ShaderClass {
+   id 89106
+   name "Touchdown Shader"
+   version 5
+   tl -796 -1552
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 219164
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 237587
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 93205
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 64
+     links {
+      ConnectionClass connection {
+       id 241668
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    7 0
+   }
+  }
+ }
+ amplitudes {
+  AmplitudeClass : "{6AF012E167B3F145}Sounds/_SharedData/Configs/Amplitude/_SharedData/Amplitude_-25LUFS_to_-20LUFS.conf" {
+   id 237587
+   version 5
+   tl -1102 -1641
+   parent "{6AF012E167B3F145}Sounds/_SharedData/Configs/Amplitude/_SharedData/Amplitude_-25LUFS_to_-20LUFS.conf"
+  }
+ }
+ frequency {
+  FrequencyClass : "{297DA068231C3532}Sounds/_SharedData/Configs/Frequency/Vehicles/Frequency_Vehicle_Wheel_base.conf" {
+   id 93205
+   version 5
+   tl -1120 -1423
+   parent "{297DA068231C3532}Sounds/_SharedData/Configs/Frequency/Vehicles/Frequency_Vehicle_Wheel_base.conf"
+  }
+ }
+ banks_local {
+  BankLocalClass {
+   id 241668
+   name "Touchdown Screech"
+   version 7
+   tl -1071 -1517
+   Volume 8
+   "Loop count" 255
+   "Infinite loop" 1
+   "Termination Fade Out" 250
+   Selection Random
+   "Random start offset" 1
+   "Disable streaming" 1
+   Samples {
+    AudioBankSampleClass Sample {
+     Filename "{9C4F2FECEBBB5EAA}Sounds/Vehicles/_SharedData/Wheels/Samples/Skid/Skid_Asphalt_1.wav"
+    }
+    AudioBankSampleClass Sample {
+     Filename "{8C7C32B61A0479F2}Sounds/Vehicles/_SharedData/Wheels/Samples/Skid/Skid_Asphalt_2.wav"
+     Index 1
+    }
+   }
+  }
+ }
+ spatialities {
+  SpatialityClass {
+   id 219164
+   name "Touchdown Spatiality"
+   version 5
+   tl -804.556 -1629.222
+   SpatialFactorSource AzimuthCurve
+   Curve0 {
+    CurvePoint "1" {
+    }
+    CurvePoint "2" {
+     X 2
+     Shape Exponential
+     Modifier 0.75
+    }
+    CurvePoint "3" {
+     X 35.12461
+     Y 1
+     Shape Exponential
+     Modifier 0.75
+    }
+   }
+   Curve90 {
+    CurvePoint "1" {
+    }
+    CurvePoint "2" {
+     X 0.89875
+     Shape Exponential
+     Modifier 0.5
+    }
+    CurvePoint "3" {
+     X 35
+     Y 1
+     Shape Exponential
+     Modifier 0.5
+    }
+   }
+  }
+ }
+ version 1
+}

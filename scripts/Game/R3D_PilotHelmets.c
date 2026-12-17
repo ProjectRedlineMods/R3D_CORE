@@ -41,25 +41,74 @@ class ZEL_PilotHelmet : GameEntity
 
     float m_OriginalVolume; //Set players original game master volume value
     InventoryItemComponent m_InventoryItemComponent;
+	protected bool m_bWatching; //Subscribed to the local player controller's controlled-entity change
 
 	//When attaching helmet to player, set the "Game" master volume to 0.1 to mute game audio
     void OnAttach()
     {
 		if(GetGame().GetPlayerController() && GetParent() == GetGame().GetPlayerController().GetControlledEntity()){
-        	m_OriginalVolume = AudioSystem.GetMasterVolume(0);
-			AudioSystem.SetMasterVolume(0,0.1);
-			activeHelmet = this;    
-		}		
+			Muffle();
+			// the player may leave this character while it keeps the helmet on (respawn, possessing another entity):
+			// the volume must follow the controlled character, see OnControlledEntityChanged
+			SCR_PlayerController pc = SCR_PlayerController.Cast(GetGame().GetPlayerController());
+			if(pc && !m_bWatching){
+				pc.m_OnControlledEntityChanged.Insert(OnControlledEntityChanged);
+				m_bWatching = true;
+			}
+		}
     }
-    
+
     //When helmet removed, return "Game" master volume to the value set in m_OriginalVolume
     void OnDetach()
     {
+		Restore();
+		StopWatching();
+    }
+
+	//Set the "Game" master volume to 0.1, remembering the players own value
+	protected void Muffle()
+	{
+		if(activeHelmet==this)
+			return;
+		m_OriginalVolume = AudioSystem.GetMasterVolume(0);
+		// another helmet already muffles: its stored value is the players own one, not the muffled 0.1
+		ZEL_PilotHelmet other = ZEL_PilotHelmet.Cast(activeHelmet);
+		if(other)
+			m_OriginalVolume = other.m_OriginalVolume;
+		AudioSystem.SetMasterVolume(0,0.1);
+		activeHelmet = this;
+	}
+
+	//Return "Game" master volume to the value set in m_OriginalVolume, if this helmet muffles it
+	protected void Restore()
+	{
 		if(activeHelmet==this){
 			AudioSystem.SetMasterVolume(0,m_OriginalVolume);
 			activeHelmet = null;
-		}	
-    }
+		}
+	}
+
+	protected void StopWatching()
+	{
+		if(!m_bWatching)
+			return;
+		m_bWatching = false;
+		if(!GetGame())
+			return;
+		SCR_PlayerController pc = SCR_PlayerController.Cast(GetGame().GetPlayerController());
+		if(pc)
+			pc.m_OnControlledEntityChanged.Remove(OnControlledEntityChanged);
+	}
+
+	//The local player controls another entity now: full volume when it is not the one wearing this helmet,
+	//muffled again when control returns to the wearer
+	protected void OnControlledEntityChanged(IEntity from, IEntity to)
+	{
+		if(to && GetParent() == to)
+			Muffle();
+		else
+			Restore();
+	}
 
     //Set EventMask, Flags, and m_OriginalVolume
     void ZEL_PilotHelmet(IEntitySource src, IEntity parent)
@@ -71,10 +120,8 @@ class ZEL_PilotHelmet : GameEntity
     //Cleanup when session ended and reset "Game" master volume to the original value set in m_OriginalVolume
     void ~ZEL_PilotHelmet()
     {
-		if(activeHelmet==this){
-			AudioSystem.SetMasterVolume(0,m_OriginalVolume);
-			activeHelmet = null;
-		}	
+		Restore();
+		StopWatching();
     }
 
 };

@@ -169,7 +169,8 @@ class ADM_RigidbodyComponent: ScriptComponent
 			// ----------------- [ step 2: forces/moments] ------------------
 			UpdateForcesAndMoments(owner, curTime);
 			vector aNext = forces / m_fMass;
-			vector alpha = m_vInertiaInv.Multiply3(moments - w*(m_vInertia.Multiply3(w)));
+			// Inertia tensors are symmetric, so vector.Multiply3(I) == I * v
+			vector alpha = (moments - w*(w.Multiply3(m_vInertia))).Multiply3(m_vInertiaInv);
 			
 			// ----------------- [ step 3 ] ------------------
 			v += (a+aNext)*0.5*dt;

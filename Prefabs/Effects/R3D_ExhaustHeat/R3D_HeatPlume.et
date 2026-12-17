@@ -1,0 +1,13 @@
+GenericEntity {
+ ID "DFEF0040D625E695"
+ components {
+  R3D_HeatHazeComponent "{7E57FF916BFB0B2B}" {
+   m_Model "{BF80271C63A142F3}Assets/R3D_ExhaustHeat/R3D_HeatStrip.xob"
+   m_Material "{5F2DB34BB6A53D37}Assets/R3D_ExhaustHeat/Data/R3D_Heat_Haze_L2.emat"
+   m_aLevelMaterials {
+    "{34ACE0F483283BDB}Assets/R3D_ExhaustHeat/Data/R3D_Heat_Haze_L1.emat" "{5F2DB34BB6A53D37}Assets/R3D_ExhaustHeat/Data/R3D_Heat_Haze_L2.emat" "{31D3BB071AE5D9A3}Assets/R3D_ExhaustHeat/Data/R3D_Heat_Haze_L3.emat"
+   }
+  }
+ }
+ coords 0 0 0
+}

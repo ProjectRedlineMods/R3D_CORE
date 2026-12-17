@@ -1,0 +1,18 @@
+TracerProjectile : "{A47C098284929418}Prefabs/Weapons/Ammo/Ammo_25x137/Ammo_25x137_HEIT_M792.et" {
+ ID "B4A1621AA1A09730"
+ components {
+  CollisionTriggerComponent "{62B0F25E05EF1700}" {
+   PROJECTILE_EFFECTS {
+    ExplosionEffect "{62B0F25E29D33FE3}" {
+     EffectPrefab "{69FCCA0107F5A969}Prefabs/Weapons/Warheads/Warhead_30x165_OFZ.et"
+    }
+   }
+  }
+  ShellMoveComponent "{851AA4A2AE0A5691}" {
+   InitSpeed 870
+   Mass 0.39
+   AirDrag 7.9e-05
+   Diameter 30
+  }
+ }
+}
