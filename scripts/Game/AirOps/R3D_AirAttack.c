@@ -157,6 +157,12 @@ class R3D_AirAction_Attack : R3D_AirAction
 			case R3D_EAirAttackPhase.AIM:
 				return UpdateAim(run, ap);
 			case R3D_EAirAttackPhase.OUTBOUND:
+				if (run.Now() >= m_fNextDebug && run.GetAircraft().GetPhysics())
+				{
+					m_fNextDebug = run.Now() + 15;
+					vector rel = run.GetAircraft().GetOrigin() - m_vAim;
+					run.Log(string.Format("Attack around: %1 m along / %2 m beside the attack line from the aim point, %3 km/h, mode %4", Math.Round(vector.Dot(rel, m_vDir)), Math.Round(rel[0] * m_vDir[2] - rel[2] * m_vDir[0]), Math.Round(run.GetAircraft().GetPhysics().GetVelocity().Length() * 3.6), typename.EnumToString(R3D_EAutopilotMode, ap.GetMode())));
+				}
 				if (Near(run, m_vRollIn, 600) || (ap.GetMode() != R3D_EAutopilotMode.ROUTE && ap.GetMode() != R3D_EAutopilotMode.AIM))
 					StartDive(run, ap);
 				return false;
@@ -166,6 +172,17 @@ class R3D_AirAction_Attack : R3D_AirAction
 
 	//------------------------------------------------------------------------------------------------
 	protected void SetUpPass(R3D_AirMissionRun run)
+	{
+		PickTarget(run, false);
+		// a line-up point 5 km before the roll-in (a turn at attack speed is wide), so the aircraft is on the attack heading when the dive starts
+		vector lineUp = m_vRollIn - m_vDir * 5000;
+		run.GetAutopilot().EngageRoute({lineUp, m_vRollIn, m_vAim + Vector(0, m_fRollInHeight, 0)}, Speed(run));
+		m_ePhase = R3D_EAirAttackPhase.INBOUND;
+	}
+
+	//! The target for this pass (a live vehicle first while missiles are left, else the nearest live enemy) and the
+	//! aim point; keepDir keeps the attack heading of the passes before
+	protected void PickTarget(R3D_AirMissionRun run, bool keepDir)
 	{
 		int wp = run.GetIndex();
 		vector p = run.GetWaypointPos(wp);
@@ -183,6 +200,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 			if (!m_Target)
 				m_Target = FindTarget(run, p);
 		}
+		if (m_Target)
+			p = m_Target.GetOrigin();
 		m_vAim = GroundAim(world, p);
 		m_vSpread = vector.Zero;
 		if (m_fSpread > 0)
@@ -192,7 +211,11 @@ class R3D_AirAction_Attack : R3D_AirAction
 			m_vSpread = Vector(Math.Cos(ang) * r, 0, Math.Sin(ang) * r);
 			m_vAim = GroundAim(world, m_vAim + m_vSpread);
 		}
-		if (m_fHeading >= 0)
+		if (keepDir)
+		{
+			// same heading as before
+		}
+		else if (m_fHeading >= 0)
 			m_vDir = Vector(Math.Sin(m_fHeading * Math.DEG2RAD), 0, Math.Cos(m_fHeading * Math.DEG2RAD));
 		else
 		{
@@ -209,10 +232,6 @@ class R3D_AirAction_Attack : R3D_AirAction
 		if (m_Target)
 			what = m_Target.GetPrefabData().GetPrefabName();
 		run.Log(string.Format("Attack pass %1/%2 on %3 at %4, heading %5", m_iPass + 1, m_iPasses, what, R3D_AirMissionEntity.Grid(m_vAim), Math.Round(m_vDir.ToYaw())));
-		// a line-up point 5 km before the roll-in (a turn at attack speed is wide), so the aircraft is on the attack heading when the dive starts
-		vector lineUp = m_vRollIn - m_vDir * 5000;
-		run.GetAutopilot().EngageRoute({lineUp, m_vRollIn, m_vAim + Vector(0, m_fRollInHeight, 0)}, Speed(run));
-		m_ePhase = R3D_EAirAttackPhase.INBOUND;
 	}
 
 	protected void UpdateInbound(R3D_AirMissionRun run, R3D_AutopilotComponent ap)
@@ -234,6 +253,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 		m_fNextGuard = 0;
 		m_vBias = vector.Zero;
 		m_fBurstUntil = 0;
+		m_fNextDebug = 0;
 		ap.EngageAim(m_vAim, m_fFloor, Speed(run));
 		m_ePhase = R3D_EAirAttackPhase.AIM;
 	}
@@ -257,14 +277,18 @@ class R3D_AirAction_Attack : R3D_AirAction
 				run.Log(string.Format("Attack: %1 pass(es) flown, weapons used on %2", m_iPass, m_iShots));
 				return true;
 			}
-			// around for the next pass: out ahead, a wide turn, back to the roll-in point
+			// the next pass: a new target if this one is down (same attack heading), then around a racetrack: out
+			// ahead, a turn about, back alongside the attack line, and onto it before the roll-in point
+			PickTarget(run, true);
 			vector side = Vector(m_vDir[2], 0, -m_vDir[0]);
-			vector outPt = m_vAim + m_vDir * 3000 + side * 2500;
-			vector back = m_vRollIn - m_vDir * 6000 + side * 3000;
+			vector outPt = m_vAim + m_vDir * 2000 + side * 1500;
+			// (the route's turns are wide: the line-up point far enough back that it is on the attack heading at the roll-in)
+			vector back = m_vRollIn - m_vDir * 6500 + side * 2500;
 			vector lineUp = m_vRollIn - m_vDir * 5000;
-			outPt[1] = m_vAim[1] + m_fRollInHeight;
-			back[1] = outPt[1];
-			lineUp[1] = outPt[1];
+			// out at the pull-out height (a point far above would make the autopilot ease its bank), the climb after
+			outPt[1] = Math.Max(run.GetAircraft().GetOrigin()[1], m_vAim[1] + 150);
+			back[1] = m_vAim[1] + m_fRollInHeight;
+			lineUp[1] = back[1];
 			ap.EngageRoute({outPt, back, lineUp, m_vRollIn}, Speed(run));
 			m_ePhase = R3D_EAirAttackPhase.OUTBOUND;
 			return false;
