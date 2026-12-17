@@ -149,6 +149,13 @@ class ADM_AirplaneInput : ScriptComponent
 		m_fFlapInput = Math.Clamp(flap, -1, 1);
 	}
 
+	//! Speed brake lever -1..1 for the autopilot: above 0 out by that share, -1 fully in (a speed brake that holds its
+	//! angle on 0 needs -1 to come back in; 0 afterwards leaves it there)
+	void SetPilotSpeedBrake(float brake)
+	{
+		m_fSpeedBrakeInput = Math.Clamp(brake, -1, 1);
+	}
+
 	//! Toe brakes 0..1 and the parking brake
 	void SetPilotBrakes(float wheel, bool parking)
 	{
