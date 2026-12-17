@@ -107,6 +107,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		auto world = ChimeraWorld.CastFrom(owner.GetWorld());
 		m_SignalsManager = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));	
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
+		// test hook: every aircraft with its forces on the physics body (to try an aircraft tuned without it)
+		if (System.IsCLIParam("r3dForcesAtBody"))
+			m_bForcesAtBody = true;
 		m_DamageManager = SCR_VehicleDamageManagerComponent.Cast(owner.FindComponent(SCR_VehicleDamageManagerComponent));
 		
 		if (world) 
@@ -593,8 +596,11 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				float surfaceArea = curSection.m_fSurfaceArea;
 				vector vSpan = owner.VectorToParent(curSection.m_vSpan);
 				vector aerocenter = owner.CoordToParent(curSection.m_vAerodynamicCenter);
-											
-				vector sectionFlowVelocity = owner.GetPhysics().GetVelocityAt(aerocenter) + wind;
+				// the airflow at the point the section's forces act on: the body's, when the forces are placed there
+				vector flowAt = aerocenter;
+				if (m_bForcesAtBody)
+					flowAt = curSection.m_vAerodynamicCenter.Multiply4(bodyMat);
+				vector sectionFlowVelocity = owner.GetPhysics().GetVelocityAt(flowAt) + wind;
 				vector sectionFlowVelocityLocal = owner.VectorToLocal(sectionFlowVelocity);
 				float sectionDynamicPressure = 1/2 * density * sectionFlowVelocity.LengthSq(); // [Pa]
 				
