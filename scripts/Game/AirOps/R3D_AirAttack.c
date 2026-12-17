@@ -62,14 +62,17 @@ class R3D_AirAction_Attack : R3D_AirAction
 	[Attribute("4", UIWidgets.EditBox, "Aimed when the flight path is within this many degrees of the target")]
 	float m_fAimTolerance;
 
-	[Attribute("60", UIWidgets.EditBox, "Trigger held: fire while the nose line meets the ground within this many metres of the aim point")]
+	[Attribute("100", UIWidgets.EditBox, "Trigger held: fire while the nose line meets the ground within this many metres of the aim point")]
 	float m_fFireRadius;
 
-	[Attribute("1800", UIWidgets.EditBox, "Firing window: farthest slant range, metres (single press: the release range)")]
+	[Attribute("2400", UIWidgets.EditBox, "Firing window: farthest slant range, metres (single press: the release range)")]
 	float m_fFireMax;
 
 	[Attribute("600", UIWidgets.EditBox, "Firing window: nearest slant range, metres (trigger held)")]
 	float m_fFireMin;
+
+	[Attribute("2.5", UIWidgets.EditBox, "Trigger held: once firing starts, keep the burst going at least this many seconds (suppression)")]
+	float m_fMinBurst;
 
 	[Attribute("25", UIWidgets.EditBox, "Spread: each pass aims at a random spot this far from the target, metres (an assist and suppression, not a sure kill)")]
 	float m_fSpread;
@@ -92,6 +95,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 	protected vector m_vAim;
 	protected vector m_vSpread;
 	protected vector m_vBias;
+	protected float m_fBurstUntil;
 	protected vector m_vDir;
 	protected vector m_vRollIn;
 	protected int m_iShots;	//!< passes the trigger was used on (test / log)
@@ -201,6 +205,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 		m_bGuardHold = false;
 		m_fNextGuard = 0;
 		m_vBias = vector.Zero;
+		m_fBurstUntil = 0;
 		ap.EngageAim(m_vAim, m_fFloor, Speed(run));
 		m_ePhase = R3D_EAirAttackPhase.AIM;
 	}
@@ -263,7 +268,14 @@ class R3D_AirAction_Attack : R3D_AirAction
 			onTarget = miss >= 0 && miss <= m_fFireRadius;
 		bool inWindow = !m_bGuardHold && onTarget && slant > 0 && slant <= m_fFireMax;
 		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
-			Trigger(run, inWindow && slant >= m_fFireMin);
+		{
+			bool fire = inWindow && slant >= m_fFireMin;
+			if (fire && m_fBurstUntil == 0)
+				m_fBurstUntil = run.Now() + m_fMinBurst;
+			if (!fire && run.Now() < m_fBurstUntil && !m_bGuardHold && slant >= m_fFireMin)
+				fire = true;
+			Trigger(run, fire);
+		}
 		else
 		{
 			// one press: held for a tick, then released
