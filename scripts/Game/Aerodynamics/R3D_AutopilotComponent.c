@@ -353,6 +353,12 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("300", UIWidgets.EditBox, "AIM: after the pull-out, HOLD this many metres above the bottom of the pull-out", category: "Aim")]
 	protected float m_fAimClimbAfter;
 
+	[Attribute("0", desc: "AIM dive: rudder (0..1) per degree of sideslip, to fly the nose along the flight path (no crab onto the target). 0: no rudder", category: "Aim")]
+	protected float m_fAimRudderGain;
+
+	[Attribute("1", desc: "AIM dive: the speed brakes out to hold the speed given to EngageAim (in again for the pull-out)", category: "Aim")]
+	protected bool m_bAimSpeedBrakes;
+
 	[Attribute("3", UIWidgets.EditBox, "Fastest drop of the terrain floor once past high ground, m/s", category: "Terrain")]
 	protected float m_fFloorDecay;
 
@@ -410,6 +416,11 @@ class R3D_AutopilotComponent : ScriptComponent
 	// aim (on the simulating machine)
 	protected int m_iAimSeqSeen;
 	protected bool m_bAimPullOut;
+	protected float m_fAimBrake;			// speed brake share the AIM dive has out
+	protected float m_fAimRudderTrim;		// rudder the AIM dive has learnt for a steady sideslip (wind, asymmetric stores)
+	protected float m_fAimSlip;				// last sideslip the AIM dive measured, deg (flight path right of the nose)
+	protected float m_fAimBrakeInAt = -1;	// when the speed brakes were last commanded in (the lever goes to 0 later)
+	protected bool m_bAimBrakeOut;			// this autopilot has the speed brakes out
 	protected float m_fAimAskedAt = -10;
 	protected float m_fAimBias;			// learnt pitch offset that holds the flight path on the line (the pitch loop's own error)
 	protected R3D_AircraftOverstressComponent m_Overstress;
@@ -645,6 +656,12 @@ class R3D_AutopilotComponent : ScriptComponent
 	}
 
 	//! In AIM and the pull-out has started (stop firing)
+	//! AIM dive: the speed brake share out (0: in)
+	float GetAimSpeedBrake()
+	{
+		return m_fAimBrake;
+	}
+
 	bool IsAimPullingOut()
 	{
 		return m_eMode == R3D_EAutopilotMode.AIM && (m_bAimPulling || (m_bAimPullOut && m_iAimSeqSeen == m_iAimSeq));
@@ -1523,6 +1540,13 @@ class R3D_AutopilotComponent : ScriptComponent
 					m_Input.SetPilotSteer(0);
 				}
 			}
+			// stopped flying with the speed brakes out (switched off or taken over in a dive): in, unless a player has
+			// the controls and works the lever himself
+			if ((m_bAimBrakeOut || m_fAimBrakeInAt >= 0) && m_Input && !m_Input.IsControlActive() && (!m_Rpl || m_Rpl.IsOwner()))
+				UpdateAimBrakes(false, 0, 0, timeSlice);
+			// whatever flies next (this machine later, or another owner) starts the dive's brake and rudder afresh
+			m_fAimBrake = 0;
+			m_fAimRudderTrim = 0;
 			m_bFlying = false;
 			return;
 		}
@@ -1587,6 +1611,10 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_fLastPitch = pitch;
 		m_fLastRoll = roll;
 		m_fLastYaw = yaw;
+
+		// speed brakes in before the ground modes and the landing roll take over (UpdateAimBrakes only acts when out)
+		if (m_eMode != R3D_EAutopilotMode.AIM)
+			UpdateAimBrakes(false, 0, 0, timeSlice);
 
 		// on the ground: the taxi, and the takeoff's run-up, roll and rotation, set the controls themselves
 		float now = owner.GetWorld().GetWorldTime() / 1000.0;
@@ -1902,9 +1930,60 @@ class R3D_AutopilotComponent : ScriptComponent
 			float noseOff = Math.Atan2(rwyLocal[0], rwyLocal[2]) * Math.RAD2DEG;	// runway right of the nose: positive
 			rudder = Math.Clamp(noseOff * m_fDecrabGain - m_fTurnRate * m_fYawDamping, -1, 1) * m_iYawRightSign;
 		}
+		// AIM dive: the nose along the flight path (rudder against the sideslip), and the speed brakes for the speed
+		// (not while the TAWS fly-up or the stall protection has it: both want the energy the brakes would take)
+		bool aimDive = m_eMode == R3D_EAutopilotMode.AIM && !IsAimPullingOut() && !tawsHasStick && stallEase >= 1;
+		// (the ground path: the crab a crosswind gives is taken out as well, so the nose points where the dive goes)
+		if (aimDive && m_fAimRudderGain > 0 && !flare)
+		{
+			vector velL = owner.VectorToLocal(vel);
+			if (velL[2] > 20)
+			{
+				m_fAimSlip = Math.Atan2(velL[0], velL[2]) * Math.RAD2DEG;	// flight path right of the nose: positive
+				m_fAimRudderTrim = Math.Clamp(m_fAimRudderTrim + m_fAimSlip * m_fAimRudderGain * 0.5 * timeSlice, -0.6, 0.6);
+				rudder = Math.Clamp(m_fAimRudderTrim + m_fAimSlip * m_fAimRudderGain - m_fTurnRate * m_fYawDamping, -1, 1) * m_iYawRightSign;
+			}
+		}
+		else
+			m_fAimRudderTrim = 0;
+		UpdateAimBrakes(aimDive, kmh, wantKmh, timeSlice);
 		m_Input.SetPilotControls(m_fAileron * m_iRollRightSign, m_fElevator * m_iPullSign, rudder);
 		m_Input.SetPilotThrust(m_fThrottle);
 		m_Input.SetPilotSteer(0);
+	}
+
+	//! Speed brakes in the AIM dive: out in proportion to the speed over the wanted. In (-1) at the pull-out, the
+	//! fly-up, out of AIM, on the ground and when the autopilot stops flying; the lever then back to 0 after 5 s (so it
+	//! does not count as input on the ground). Nothing is commanded while it never had them out.
+	protected void UpdateAimBrakes(bool aimDive, float kmh, float wantKmh, float timeSlice)
+	{
+		float now = GetOwner().GetWorld().GetWorldTime() / 1000.0;
+		if (aimDive && m_bAimSpeedBrakes)
+		{
+			float want = Math.Clamp((kmh - wantKmh - 5) / 40, 0, 1);
+			m_fAimBrake = Slew(m_fAimBrake, want, timeSlice);
+			if (m_fAimBrake > 0.02)
+			{
+				m_Input.SetPilotSpeedBrake(m_fAimBrake);
+				m_bAimBrakeOut = true;
+				m_fAimBrakeInAt = -1;
+				return;
+			}
+		}
+		else
+			m_fAimBrake = 0;
+		if (m_bAimBrakeOut)
+		{
+			m_bAimBrakeOut = false;
+			m_fAimBrakeInAt = now;
+			m_Input.SetPilotSpeedBrake(-1);
+		}
+		else if (m_fAimBrakeInAt >= 0 && (now - m_fAimBrakeInAt > 5 || now < m_fAimBrakeInAt))
+		{
+			m_fAimBrakeInAt = -1;
+			if (!m_Input.IsControlActive())
+				m_Input.SetPilotSpeedBrake(0);
+		}
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -2732,6 +2811,8 @@ class R3D_AutopilotComponent : ScriptComponent
 		{
 			m_iAimSeqSeen = m_iAimSeq;
 			m_bAimPullOut = m_bAimPulling;	// a new simulating owner carries on a pull-out the authority knows of
+			m_fAimBrake = 0;	// a new dive: its brake demand and rudder trim from nothing
+			m_fAimRudderTrim = 0;
 			m_fAimAskedAt = -10;
 			m_fAimBias = 0;
 		}

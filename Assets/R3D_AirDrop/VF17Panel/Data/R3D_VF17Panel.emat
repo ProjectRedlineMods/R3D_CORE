@@ -1,0 +1,4 @@
+MatPBRBasic {
+ BCRMap "{C2B1328FBAE3D467}Assets/R3D_AirDrop/VF17Panel/Data/R3D_VF17Panel_BCR.edds"
+ NMOMap "{FA69891D639486F9}Assets/R3D_AirDrop/VF17Panel/Data/R3D_VF17Panel_NMO.edds"
+}

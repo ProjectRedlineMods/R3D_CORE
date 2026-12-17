@@ -149,6 +149,13 @@ class ADM_AirplaneInput : ScriptComponent
 		m_fFlapInput = Math.Clamp(flap, -1, 1);
 	}
 
+	//! Speed brake lever -1..1 for the autopilot: above 0 out by that share, -1 fully in (a speed brake that holds its
+	//! angle on 0 needs -1 to come back in; 0 afterwards leaves it there)
+	void SetPilotSpeedBrake(float brake)
+	{
+		m_fSpeedBrakeInput = Math.Clamp(brake, -1, 1);
+	}
+
 	//! Toe brakes 0..1 and the parking brake
 	void SetPilotBrakes(float wheel, bool parking)
 	{
@@ -381,11 +388,44 @@ class ADM_AirplaneInput : ScriptComponent
 			m_fLastFireInputTime = GetGame().GetWorld().GetWorldTime() / 1000.0;
 	}
 
+	//------------------------------------------------------------------------------------------------
+	// AI trigger (R3D air missions): the server holds the trigger for an AI crew, without the player gate
+	protected bool m_bAutopilotFire;
+	protected bool m_bAutopilotRackHeld;	// the rack's trigger was set by the autopilot last frame (released once more)
+
+	//! Authority: hold (true) or release the trigger of the selected weapon group for an AI-flown aircraft.
+	//! Stores (bombs, rocket pods) release once per press, as for a player; guns fire while held.
+	void SetAutopilotFire(bool held)
+	{
+		if (m_RplComponent && m_RplComponent.IsProxy())
+			return;
+		m_bAutopilotFire = held;
+	}
+
+	bool IsAutopilotFiring()
+	{
+		return m_bAutopilotFire;
+	}
+
+	//! Authority: select a weapon group of the pilot's weapons rack by index (as listed on the rack); false if none
+	bool SetAutopilotWeaponGroup(int index)
+	{
+		if (m_RplComponent && m_RplComponent.IsProxy())
+			return false;
+		SCR_FireModeManagerComponent fireModes;
+		TurretControllerComponent rack = R3D_StoresFire.FindRack(GetOwner(), fireModes);
+		if (!rack || !fireModes || index < 0 || index >= fireModes.GetNumberOfAvailableWeaponGroups())
+			return false;
+		fireModes.RequestSetWeaponsGroup(index);
+		return true;
+	}
+
 	// Called every frame: hold the trigger while the fire button is held (bridging single-frame gaps)
 	protected void UpdateWeaponFire()
 	{
 		bool fire = m_fLastFireInputTime >= 0 && IsControlActive()
 			&& GetGame().GetWorld().GetWorldTime() / 1000.0 - m_fLastFireInputTime < FIRE_RELEASE_DELAY;
+		fire = fire || m_bAutopilotFire;
 		if (!fire && !m_bWeaponFireInput)
 			return;
 
@@ -396,12 +436,20 @@ class ADM_AirplaneInput : ScriptComponent
 			RequestFireStores();
 
 		m_bWeaponFireInput = fire;
+		// an AI crew's rack may not be taken over by the pilot compartment: the autopilot trigger drives it directly
+		TurretControllerComponent aiRack;
+		if (m_bAutopilotFire || m_bAutopilotRackHeld)
+		{
+			SCR_FireModeManagerComponent fireModes;
+			aiRack = R3D_StoresFire.FindRack(GetOwner(), fireModes);
+		}
+		m_bAutopilotRackHeld = m_bAutopilotFire;
 		IEntity child = GetOwner().GetChildren();
 		while (child)
 		{
 			// the turret's own trigger stays released for stores, so it can't act on the rounds in flight
 			TurretControllerComponent turret = TurretControllerComponent.Cast(child.FindComponent(TurretControllerComponent));
-			if (turret && turret.GetIsOverridden())
+			if (turret && (turret.GetIsOverridden() || turret == aiRack))
 				turret.SetFireWeaponWanted(fire && !stores);
 			child = child.GetSibling();
 		}

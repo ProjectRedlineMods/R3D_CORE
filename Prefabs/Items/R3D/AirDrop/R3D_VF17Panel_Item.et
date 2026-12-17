@@ -1,0 +1,41 @@
+GenericEntity : "{C95E11C60810F432}Prefabs/Items/Core/Item_Base.et" {
+ ID "B1C498203EBAC1F8"
+ components {
+  MeshObject "{879F667696607335}" {
+   Object "{01F981FE3F801D8B}Assets/R3D_AirDrop/VF17Panel/R3D_VF17Panel_Folded.xob"
+  }
+  RigidBody "{E80FDBCC2902B3AF}" {
+   Mass 1.5
+   ModelGeometry 1
+  }
+  InventoryItemComponent "{5222EB4D0C73006B}" {
+   Attributes SCR_ItemAttributeCollection "{5222EB4D0A2B466B}" {
+    ItemDisplayName UIInfo "{5222EB4D07D865FA}" {
+     Name "VF-17 marker panel"
+     Description "Lay it out on the ground (Lieutenant and above) to call in a supply drop or a paradrop with a long-range radio."
+    }
+    ItemPhysAttributes ItemPhysicalAttributes PhysicalAttributes {
+     Weight 1.5
+     SizeSetupStrategy Manual
+     ItemDimensions 20 6 30
+     ItemVolume 1500
+    }
+    m_Size SLOT_2x1
+    m_SlotType SLOT_ANY
+   }
+  }
+  ActionsManagerComponent "{508AB5952B584B2E}" {
+   additionalActions {
+    R3D_LayOutVF17PanelAction "{8999EE869A3046B4}" {
+     ParentContextList {
+      "default"
+     }
+     UIInfo UIInfo "{69DCC6173A17C7F8}" {
+      Name "Lay out VF-17 panel"
+     }
+     m_sPanelPrefab "{4C054274FD87AEF5}Prefabs/Props/R3D/AirDrop/R3D_VF17Panel.et"
+    }
+   }
+  }
+ }
+}

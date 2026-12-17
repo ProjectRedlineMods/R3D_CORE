@@ -1,0 +1,71 @@
+R3D_AirMissionEntity {
+ ID "733037FE329C95E6"
+ m_sCargoPrefab "{C119F1C66457D0EE}Prefabs/R3D_Parachutes/R3D_SupplyPallet_Airdrop.et"
+ m_sTroopGroup "{DDF3799FA1387848}Prefabs/Groups/BLUFOR/Group_US_RifleSquad.et"
+ m_iTroops 8
+ m_fSpeedKmh 300
+ m_eStart 1
+ m_aWaypoints {
+  R3D_AirWaypoint "{7682AD92B8BBC887}" {
+   m_sName "Entry"
+   m_vPosition 0 0 -9000
+   m_fAltitude 600
+  }
+  R3D_AirWaypoint "{3CEB7B1B6DF21A76}" {
+   m_sName "Run-in"
+   m_vPosition 0 0 -3500
+   m_fAltitude 200
+   m_fSpeedKmh 260
+   m_aActions {
+    R3D_AirAction_SetFlaps "{989661280397F455}" {
+     m_fLever 0.5
+    }
+    R3D_AirAction_SetRamp "{C5CC662A99EDA5FE}" {
+     m_bOpen 1
+    }
+    R3D_AirAction_JumpLight "{EFAD6D38206A35E1}" {
+     m_eLight 1
+    }
+   }
+  }
+  R3D_AirWaypoint "{A2BDC7A0912F4142}" {
+   m_sName "Drop zone"
+   m_vPosition 0 0 -150
+   m_fAltitude 200
+   m_fSpeedKmh 240
+   m_aActions {
+    R3D_AirAction_DropCargo "{CACFC3BF0CC42E74}" {
+    }
+    R3D_AirAction_Paradrop "{89AA6203D81CAB72}" {
+    }
+   }
+  }
+  R3D_AirWaypoint "{26EA467C1C41D138}" {
+   m_sName "Clear"
+   m_vPosition 0 0 2500
+   m_fAltitude 300
+   m_fSpeedKmh 280
+   m_aActions {
+    R3D_AirAction_JumpLight "{5F34BDBF5B088C22}" {
+     m_eLight 0
+    }
+    R3D_AirAction_SetRamp "{D08D403104B7D1ED}" {
+     m_bOpen 0
+    }
+    R3D_AirAction_SetFlaps "{0F8C71362B2751A4}" {
+     m_fLever 0
+    }
+   }
+  }
+  R3D_AirWaypoint "{090D659577B2917C}" {
+   m_sName "Exit"
+   m_vPosition 0 0 9000
+   m_fAltitude 600
+   m_fSpeedKmh 320
+   m_aActions {
+    R3D_AirAction_Despawn "{4C7C5FC6AC0734B2}" {
+    }
+   }
+  }
+ }
+}
