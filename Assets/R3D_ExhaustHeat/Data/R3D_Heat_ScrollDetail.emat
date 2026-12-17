@@ -1,0 +1,39 @@
+MatPBRBasicGlass {
+ Color 1 1 1 1
+ Diffuse 0 0 0 1
+ DiffuseIBL 0 0 0 1
+ SpecularIBL 0 0 0 1
+ Specular 0 0 0 1
+ SpecularMul 0
+ DielectricReflectance 0
+ FresnelPower 1
+ FresnelBias 0
+ RoughnessScale 1
+ MetalnessScale 0
+ ZWrite 0
+ Cull none
+ Sort translucent
+ CastShadow 0
+ ReceiveShadow 0
+ NoDecals 1
+ BlendMode AlphaBlend
+ ApplyWorldNormal 1
+ RefractionColor 1 1 1 1
+ AlbedoRefractionTint 0
+ ChromaticIntensity 0
+ TCModFuncs {
+  TCModShift "{DD7DA77E19DAB25E}" {
+   Refs {
+    "ShiftV" "R3D_HeatHazeComponent.m_fScrollV"
+    "ShiftU" "R3D_HeatHazeComponent.m_fScrollU"
+   }
+  }
+ }
+ AlphaMul 0.3
+ RefractionIntensity 0.6
+ NormalPower 0
+ OpacityMap "{85ECDBE6D48371CD}Assets/R3D_ExhaustHeat/Data/R3D_Heat_Mask_A.edds"
+ DetailNormalPower 1
+ UVSrcDetailNormalMap "UV set 2"
+ DetailNormalMap "{E7D33787B238ABF4}Assets/R3D_ExhaustHeat/Data/R3D_Heat_Tile_NMO.edds"
+}
