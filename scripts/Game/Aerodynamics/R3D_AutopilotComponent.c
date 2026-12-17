@@ -7,7 +7,8 @@ enum R3D_EAutopilotMode
 	ORBIT,	//!< circle a point
 	LAND,	//!< fly onto a runway's final approach, down the glide path, flare, touch down and stop
 	TAXI,	//!< on the ground: follow a path of points at taxi speed and stop on the last one
-	TAKEOFF	//!< on the runway: run-up, takeoff roll on the centreline, rotate, climb out, gear and flaps up, then HOLD
+	TAKEOFF,	//!< on the runway: run-up, takeoff roll on the centreline, rotate, climb out, gear and flaps up, then HOLD
+	AIM		//!< dive with the flight path on a point (EngageAim), pull out above a floor, then HOLD climbing
 }
 
 //! Where a takeoff has got to
@@ -268,6 +269,30 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("0.08", UIWidgets.EditBox, "Elevator per degree a second of pitch rate (damping)", category: "Gains")]
 	protected float m_fPitchDamping;
 
+	[Attribute("0", UIWidgets.EditBox, "Speed the pitch gain, damping and elevator trim rate are set for, km/h. The elevator's power grows with the square of the speed, so away from it they are scaled by (this / speed)^2, within the two limits below; without it, gains that fly the approach well swing the nose at top speed. 0 = off (fixed gains, as before)", category: "Gains")]
+	protected float m_fGainRefSpeed;
+
+	[Attribute("0.2", UIWidgets.EditBox, "Pitch gain scaling never below this share (fast)", category: "Gains")]
+	protected float m_fGainMinScale;
+
+	[Attribute("1", UIWidgets.EditBox, "Pitch gain scaling never above this share (slow, below the reference speed)", category: "Gains")]
+	protected float m_fGainMaxScale;
+
+	[Attribute("0", UIWidgets.EditBox, "As m_fGainRefSpeed, for the roll gain and damping in flight: above this speed they are scaled by (this / speed)^2, never below m_fGainMinScale (an aileron strong enough for the circuit rocks the wings from stop to stop at top speed). 0 = off", category: "Gains")]
+	protected float m_fRollGainRefSpeed;
+
+	[Attribute("0.6", UIWidgets.EditBox, "Most push the autopilot puts on the elevator in normal flight (0..1)", category: "Gains")]
+	protected float m_fMaxPush;
+
+	[Attribute("1", UIWidgets.EditBox, "Most push once the main wing is stalled (stall protection on): stall recovery. Reached 3 degrees past the stall; at least m_fMaxPush", category: "Gains")]
+	protected float m_fStallRecoveryPush;
+
+	[Attribute("0.15", UIWidgets.EditBox, "Extra push per degree past the main wing's stall (stall protection on): the attitude loop alone, pitch eased a few degrees, held the elevator near neutral at a deep stall's high angle of attack", category: "Gains")]
+	protected float m_fStallRecoveryGain;
+
+	[Attribute("0.2", UIWidgets.EditBox, "Pull limit at the main wing's stall (stall protection on, not in the flare); full pull from the stall warning margin up. 1 = no limit (as before)", category: "Gains")]
+	protected float m_fStallPullFloor;
+
 	[Attribute("0.01", UIWidgets.EditBox, "Elevator trim found per degree of pitch error and second: the steady elevator the attitude needs at this speed, weight and balance, as a pilot trims it", category: "Gains")]
 	protected float m_fElevatorTrimRate;
 
@@ -304,6 +329,9 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("3", UIWidgets.EditBox, "Fastest change of the wanted pitch, degrees a second", category: "Smoothing")]
 	protected float m_fPitchSlew;
 
+	[Attribute("10", UIWidgets.EditBox, "Fastest change of the wanted pitch while the nose is below the lowest pitch (m_fMinPitch), degrees a second: the pull out of a steep dive (after a stall recovery or an upset). At m_fPitchSlew the A-10 took 15 s to come up from 65 degrees nose down", category: "Smoothing")]
+	protected float m_fDiveRecoverySlew;
+
 	[Attribute("10", UIWidgets.EditBox, "Fastest change of the wanted bank, degrees a second", category: "Smoothing")]
 	protected float m_fBankSlew;
 
@@ -312,6 +340,18 @@ class R3D_AutopilotComponent : ScriptComponent
 
 	[Attribute("0.3", UIWidgets.EditBox, "Fastest throttle movement, full travel a second", category: "Smoothing")]
 	protected float m_fThrottleSlew;
+
+	[Attribute("30", UIWidgets.EditBox, "AIM: steepest dive, degrees. A point that needs a steeper line is flown at this angle; diving 10 degrees past it starts the pull-out", category: "Aim")]
+	protected float m_fAimMaxDive;
+
+	[Attribute("4", UIWidgets.EditBox, "AIM: pull-out load factor, g, for an aircraft without an R3D_AircraftOverstressComponent limit (with one: 0.8 of its limit)", category: "Aim")]
+	protected float m_fAimPullG;
+
+	[Attribute("4", UIWidgets.EditBox, "AIM: pull out when the straight flight path meets the ground within this many seconds", category: "Aim")]
+	protected float m_fAimImpactTime;
+
+	[Attribute("300", UIWidgets.EditBox, "AIM: after the pull-out, HOLD this many metres above the bottom of the pull-out", category: "Aim")]
+	protected float m_fAimClimbAfter;
 
 	[Attribute("3", UIWidgets.EditBox, "Fastest drop of the terrain floor once past high ground, m/s", category: "Terrain")]
 	protected float m_fFloorDecay;
@@ -358,6 +398,21 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected int m_iColdStartSeq;		// bumped by every cold start: each machine arms its wait once per start
 	[RplProp()]
 	protected int m_iTakeoffSeq;		// bumped by every takeoff command
+	[RplProp()]
+	protected vector m_vAimPoint;		// AIM: the point the flight path is put on
+	[RplProp()]
+	protected float m_fAimFloor;		// AIM: lowest wheel height above the ground, metres
+	[RplProp()]
+	protected int m_iAimSeq;			// bumped by every EngageAim
+	[RplProp()]
+	protected bool m_bAimPulling;		// AIM: the simulating machine started the pull-out (as the authority knows it)
+
+	// aim (on the simulating machine)
+	protected int m_iAimSeqSeen;
+	protected bool m_bAimPullOut;
+	protected float m_fAimAskedAt = -10;
+	protected float m_fAimBias;			// learnt pitch offset that holds the flight path on the line (the pitch loop's own error)
+	protected R3D_AircraftOverstressComponent m_Overstress;
 
 	// taxi and takeoff (on the simulating machine)
 	protected int m_iTaxiSeqSeen;
@@ -473,6 +528,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_Damage = SCR_DamageManagerComponent.Cast(owner.FindComponent(SCR_DamageManagerComponent));
 		m_Sim = ADM_FixedWingSimulation.Cast(owner.FindComponent(ADM_FixedWingSimulation));
 		m_Taws = R3D_TerrainAwarenessComponent.Cast(owner.FindComponent(R3D_TerrainAwarenessComponent));
+		m_Overstress = R3D_AircraftOverstressComponent.Cast(owner.FindComponent(R3D_AircraftOverstressComponent));
 		if (m_fSpeed <= 0)
 			m_fSpeed = m_fCruiseSpeed;
 		// the landing speeds are for the prefab's empty weight (the physics mass before anything is loaded)
@@ -528,6 +584,78 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_fAltitude = points[0][1];
 		SetSpeed(speedKmh);
 		Replication.BumpMe();
+	}
+
+	//! Dive at a point (world position, its y is used) with the flight path on it, at a speed (km/h; 0 keeps the
+	//! speed of the last command), no steeper than m_fAimMaxDive. Pulls out by itself, at AimPullG(), so the wheels stay above floorAglM
+	//! and the path never meets the ground within m_fAimImpactTime; once climbing again it goes to HOLD on the heading
+	//! of the moment, m_fAimClimbAfter above the bottom of the pull-out. Wings level through the pull-out.
+	void EngageAim(vector aimPoint, float floorAglM, float speedKmh = 0)
+	{
+		if (!IsAuthority())
+			return;
+		ClearQueued();
+		m_eMode = R3D_EAutopilotMode.AIM;
+		m_vAimPoint = aimPoint;
+		m_fAimFloor = Math.Max(floorAglM, 10);
+		m_iAimSeq++;
+		m_bAimPulling = false;
+		SetSpeed(speedKmh);
+		Replication.BumpMe();
+	}
+
+	//! Move the point of a dive already under way (a moving target, or another one picked); does not start a new dive
+	void SetAimPoint(vector aimPoint)
+	{
+		if (!IsAuthority() || m_eMode != R3D_EAutopilotMode.AIM)
+			return;
+		m_vAimPoint = aimPoint;
+		Replication.BumpMe();
+	}
+
+	//! In AIM, not pulling out, and the flight path within degTol degrees of the line to the point
+	bool IsAimed(float degTol)
+	{
+		if (m_eMode != R3D_EAutopilotMode.AIM || IsAimPullingOut())
+			return false;
+		IEntity owner = GetOwner();
+		Physics phys = owner.GetPhysics();
+		if (!phys)
+			return false;
+		vector vel = phys.GetVelocity();
+		vector to = m_vAimPoint - owner.GetOrigin();
+		if (vel.LengthSq() < 1 || to.LengthSq() < 1)
+			return false;
+		float c = Math.Clamp(vector.Dot(vel.Normalized(), to.Normalized()), -1, 1);
+		return Math.Acos(c) * Math.RAD2DEG <= degTol;
+	}
+
+	//! Metres from the aircraft to the aim point; -1 when not in AIM
+	float AimSlantRange()
+	{
+		if (m_eMode != R3D_EAutopilotMode.AIM)
+			return -1;
+		return vector.Distance(GetOwner().GetOrigin(), m_vAimPoint);
+	}
+
+	//! The simulating machine's view: pulling out (its own decision for this dive, or the authority's)
+	protected bool AimPullingLocal()
+	{
+		return m_bAimPulling || (m_bAimPullOut && m_iAimSeqSeen == m_iAimSeq);
+	}
+
+	//! In AIM and the pull-out has started (stop firing)
+	bool IsAimPullingOut()
+	{
+		return m_eMode == R3D_EAutopilotMode.AIM && (m_bAimPulling || (m_bAimPullOut && m_iAimSeqSeen == m_iAimSeq));
+	}
+
+	//! Load factor of the pull-out, g: 0.8 of the overstress limit where the aircraft has one, else m_fAimPullG
+	float AimPullG()
+	{
+		if (m_Overstress && m_Overstress.GetGLimit() > 0)
+			return 0.8 * m_Overstress.GetGLimit();
+		return m_fAimPullG;
 	}
 
 	//! Circle a point (its y is ignored) at a radius (metres), to the right (clockwise seen from above) or left
@@ -778,6 +906,28 @@ class R3D_AutopilotComponent : ScriptComponent
 		// a late request from an earlier route does not move the new one on
 		if (m_eMode == R3D_EAutopilotMode.ROUTE && routeSeq == m_iRouteSeq && index == m_iRouteIndex)
 			NextRoutePoint();
+	}
+
+	//! Simulating owner (a client) started the pull-out of a dive
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_AimPullOut(int aimSeq)
+	{
+		if (m_eMode == R3D_EAutopilotMode.AIM && aimSeq == m_iAimSeq && !m_bAimPulling)
+		{
+			m_bAimPulling = true;
+			Replication.BumpMe();
+		}
+	}
+
+	//! Simulating owner (a client) finished the pull-out: HOLD on this heading and altitude
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_AimDone(int aimSeq, float heading, float altitude)
+	{
+		// only after a pull-out it was told of, and to a height near the aircraft's
+		if (m_eMode != R3D_EAutopilotMode.AIM || aimSeq != m_iAimSeq || !m_bAimPulling)
+			return;
+		float y = GetOwner().GetOrigin()[1];
+		EngageHold(Math.Repeat(heading, 360), Math.Clamp(altitude, y, y + Math.Max(m_fAimClimbAfter, 0) + 200), m_fSpeed);
 	}
 
 	//! Simulating owner (a client): the landing finished, stopped on the runway
@@ -1284,6 +1434,18 @@ class R3D_AutopilotComponent : ScriptComponent
 	}
 
 	//! Lowest altitude the flight path keeps over the ground ahead, above sea level
+	//! Pitch the loop is flying to, degrees (for tests and displays)
+	float GetPitchWant()
+	{
+		return m_fPitchWant;
+	}
+
+	//! Elevator commanded, -1 push .. 1 pull
+	float GetElevatorCommand()
+	{
+		return m_fElevator;
+	}
+
 	float GetTerrainFloor()
 	{
 		return m_fTerrainFloor;
@@ -1350,6 +1512,17 @@ class R3D_AutopilotComponent : ScriptComponent
 			UpdateQueued(owner);
 		if (!FliesHere())
 		{
+			// stopped and switched off (a taxi or landing ended): the stick, pedals and nose wheel to neutral, so the
+			// last small steering or rudder command does not count as input and keep the parked aircraft awake
+			if (m_bFlying && m_eMode == R3D_EAutopilotMode.OFF && m_Input && !m_Input.IsControlActive() && (!m_Rpl || m_Rpl.IsOwner()))
+			{
+				Physics phStop = owner.GetPhysics();
+				if (!phStop || phStop.GetVelocity().LengthSq() < 4)
+				{
+					m_Input.SetPilotControls(0, 0, 0);
+					m_Input.SetPilotSteer(0);
+				}
+			}
 			m_bFlying = false;
 			return;
 		}
@@ -1415,24 +1588,32 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_fLastRoll = roll;
 		m_fLastYaw = yaw;
 
-		// terrain floor: rises at once over high ground ahead, falls away slowly once past it (no hunting over every crest)
+		// on the ground: the taxi, and the takeoff's run-up, roll and rotation, set the controls themselves
 		float now = owner.GetWorld().GetWorldTime() / 1000.0;
+		if (m_eMode == R3D_EAutopilotMode.TAXI)
+		{
+			// the next flight starts from a fresh terrain floor, not the one left from before the taxi
+			m_fNextTerrain = 0;
+			m_fTerrainFloor = 0;
+			m_fRawFloor = 0;
+			TaxiFrame(owner, pos, kmh, roll, timeSlice);
+			return;
+		}
+
+		// terrain floor: rises at once over high ground ahead, falls away slowly once past it (no hunting over every crest).
+		// Not sampled on a taxi (no use there: 49-65 height queries four times a second); each aircraft at its own phase.
 		if (now >= m_fNextTerrain)
 		{
-			m_fNextTerrain = now + 0.25;
+			if (m_fNextTerrain <= 0)
+				m_fNextTerrain = now + Math.RandomFloat01() * 0.25;
+			else
+				m_fNextTerrain = now + 0.25;
 			m_fRawFloor = TerrainFloor(owner, pos, vel);
 		}
 		if (m_fRawFloor > m_fTerrainFloor)
 			m_fTerrainFloor = m_fRawFloor;
 		else
 			m_fTerrainFloor = Math.Max(m_fRawFloor, m_fTerrainFloor - m_fFloorDecay * timeSlice);
-
-		// on the ground: the taxi, and the takeoff's run-up, roll and rotation, set the controls themselves
-		if (m_eMode == R3D_EAutopilotMode.TAXI)
-		{
-			TaxiFrame(owner, pos, kmh, roll, timeSlice);
-			return;
-		}
 		bool takeoff = m_eMode == R3D_EAutopilotMode.TAKEOFF;
 		if (takeoff && UpdateTakeoff(owner, pos, vel, kmh, pitch, roll, now, timeSlice))
 			return;
@@ -1477,8 +1658,11 @@ class R3D_AutopilotComponent : ScriptComponent
 		// where to: a direction to fly, and a bank to hold in a steady turn (the orbit)
 		float bankFF;
 		vector dir = WantedDirection(owner, pos, vel, bankFF);
+		bool aim = m_eMode == R3D_EAutopilotMode.AIM;
 		if (landing && m_bGlideCaptured)
 			m_fWantAltitude = m_fGlideAlt;
+		else if (aim)
+			m_fWantAltitude = pos[1];
 		else
 			m_fWantAltitude = Math.Max(m_fAltitude, m_fTerrainFloor);
 
@@ -1494,6 +1678,10 @@ class R3D_AutopilotComponent : ScriptComponent
 			bankLimit = Math.Min(bankLimit, 5);	// wings level until it has climbed away
 		else if (takeoff)
 			bankLimit = Math.Min(bankLimit, 10);	// the climb-out: straight ahead, low and slow
+		else if (aim && AimPullingLocal())
+			bankLimit = Math.Min(bankLimit, 3);		// the pull-out: wings level, all the lift on the climb
+		else if (aim)
+			bankLimit = Math.Min(bankLimit, 30);	// the dive: small corrections onto the point
 		// a heavy aircraft turns gently while it is low and slow for the landing: the wing has little to spare for the
 		// load factor of a steep bank (45 deg empty, about 26 at 59 t)
 		if (landing)
@@ -1515,6 +1703,8 @@ class R3D_AutopilotComponent : ScriptComponent
 		}
 		float bankTarget = Math.Clamp(bankFF + hdgErr * m_fHeadingGain, -bankLimit, bankLimit);
 		m_fWantBank = Slew(m_fWantBank, bankTarget, m_fBankSlew * timeSlice);
+		if (aim && AimPullingLocal())
+			m_fWantBank = Math.Clamp(m_fWantBank, -bankLimit, bankLimit);	// wings level at once, not eased over seconds
 
 		// altitude -> wanted climb rate (soft inside the deadband, rate-limited) -> pitch, with a slow trim term that
 		// finds the level-flight pitch at any speed
@@ -1544,7 +1734,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		float bankComp = (1 / Math.Cos(bankRad) - 1) * m_fBankPitch;
 		// the terrain awareness fly-up has the stick: the trims are not learnt from a pull they did not make
 		bool tawsHasStick = m_Taws && m_Taws.OverridesInput(ADM_InputType.Elevator);
-		if (!tawsHasStick)
+		if (!tawsHasStick && !aim)
 			m_fPitchTrim = Math.Clamp(m_fPitchTrim + (m_fClimbWant - vs) * m_fPitchTrimRate * timeSlice, -8, 10);
 		float maxPitch = m_fMaxPitch;
 		// near the stall the nose may not come up any more, and well into the warning it is eased down; not a fixed
@@ -1555,6 +1745,9 @@ class R3D_AutopilotComponent : ScriptComponent
 			maxPitch = Math.Min(maxPitch, m_fMaxFlarePitch);
 		float pitchTarget = Math.Clamp(m_fPitchTrim + bankComp + (m_fClimbWant - vs) * m_fClimbGain, m_fMinPitch, maxPitch);
 		float pitchSlew = m_fPitchSlew;
+		// (only with the wing well clear of its stall: faster than that, the pull stalled it again and it tumbled)
+		if (m_fPitchWant < m_fMinPitch && pitchTarget > m_fPitchWant && stallEase >= 1 && m_bStallProtection && m_Sim)
+			pitchSlew = Math.Max(pitchSlew, m_fDiveRecoverySlew * Math.Clamp((m_fStallMargin - 3) / 5, 0, 1));
 		if (flare)
 		{
 			// the flare: the nose comes up from the approach attitude to the landing attitude as the wheels near the
@@ -1577,12 +1770,41 @@ class R3D_AutopilotComponent : ScriptComponent
 			pitchTarget = Math.Clamp(Math.Max(pitchTarget, m_fGoAroundPitch), m_fMinPitch, maxPitch);
 			pitchSlew = Math.Max(pitchSlew, 4);
 		}
-		m_fPitchWant = Slew(m_fPitchWant, pitchTarget, pitchSlew * timeSlice);
+		// AIM sets the wanted pitch itself (the climb loop's lowest pitch and its dive pull-out would hold the dive shallow)
+		if (aim)
+			AimPitch(owner, pos, vel, pitch, timeSlice);
+		else
+			m_fPitchWant = Slew(m_fPitchWant, pitchTarget, pitchSlew * timeSlice);
 		if (stallEase < 1)
 			m_fPitchWant = Math.Min(m_fPitchWant, maxPitch);
 
-		float pitchGain = m_fPitchGain;
+		// gains for this speed (the elevator's power grows with the square of the speed)
+		// (airspeed, as the flight model's surfaces feel it: the ground speed plus the wind)
+		float airKmh = kmh;
+		if (m_Sim)
+			airKmh = (vel + m_Sim.GetWindVector()).Length() * 3.6;
+		float gainScale = PitchGainScale(airKmh);
+		float pitchGain = m_fPitchGain * gainScale;
+		float pitchDamping = m_fPitchDamping * gainScale;
 		float elevatorBoost = 0;
+		// push limit, and stall recovery: past the main wing's stall the nose goes down whatever the attitude says
+		float pushLimit = m_fMaxPush;
+		bool stalled = !flare && m_bStallProtection && m_Sim && m_fStallMargin < 0;
+		if (stalled)
+		{
+			float past = -m_fStallMargin;
+			pushLimit = m_fMaxPush + (Math.Max(m_fStallRecoveryPush, m_fMaxPush) - m_fMaxPush) * Math.Clamp(past / 3, 0, 1);
+			elevatorBoost = -past * m_fStallRecoveryGain;
+		}
+		// pull limit near the stall: inside the warning margin the pull fades to m_fStallPullFloor at the stall. The
+		// attitude and climb loops asked for full pull while the nose was low after an upset, and at 400 km/h that
+		// threw the wing to 50 degrees angle of attack in a second (deep stall, then a spin)
+		float pullLimit = 1;
+		if (!flare && m_bStallProtection && m_Sim && m_fStallPullFloor < 1)
+		{
+			float warnMargin = Math.Max(m_Sim.GetStallWarnMargin(), 0.5);
+			pullLimit = m_fStallPullFloor + (1 - m_fStallPullFloor) * Math.Clamp(m_fStallMargin / warnMargin, 0, 1);
+		}
 		if (flare)
 		{
 			// power at idle and the speed falling: the elevator a held attitude needs grows, so the flare pulls harder
@@ -1607,15 +1829,32 @@ class R3D_AutopilotComponent : ScriptComponent
 		if (m_fStickSmoothing > 0)
 			k = Math.Clamp(timeSlice / m_fStickSmoothing, 0, 1);
 		m_fElevatorHand += (pitchErr * pitchGain + 0.05 + m_fElevatorTrim + elevatorBoost - m_fElevatorHand) * k;
-		m_fElevatorHand = Math.Clamp(m_fElevatorHand, -0.6, 1);
-		m_fAileronHand += ((m_fWantBank - roll) * m_fRollGain - m_fAileronHand) * k;
+		m_fElevatorHand = Math.Clamp(m_fElevatorHand, -pushLimit, pullLimit);
+		float rollScale = 1;
+		if (m_fRollGainRefSpeed > 0)
+		{
+			float rr = m_fRollGainRefSpeed / Math.Max(airKmh, 50);
+			rollScale = Math.Clamp(rr * rr, m_fGainMinScale, 1);
+		}
+		m_fAileronHand += ((m_fWantBank - roll) * m_fRollGain * rollScale - m_fAileronHand) * k;
 		m_fAileronHand = Math.Clamp(m_fAileronHand, -m_fMaxAileron, m_fMaxAileron);
-		float elevCmd = m_fElevatorHand - m_fPitchRate * m_fPitchDamping;
-		// elevator trim: not wound further into a stop the stick is already at
-		if (!flare && !tawsHasStick && !((elevCmd >= 1 && pitchErr > 0) || (elevCmd <= -0.6 && pitchErr < 0)))
-			m_fElevatorTrim = Math.Clamp(m_fElevatorTrim + pitchErr * m_fElevatorTrimRate * timeSlice, -0.4, 1);
-		m_fElevator = Math.Clamp(elevCmd, -0.6, 1);
-		m_fAileron = Math.Clamp(m_fAileronHand - m_fRollRate * m_fRollDamping, -m_fMaxAileron, m_fMaxAileron);
+		float elevCmd = m_fElevatorHand - m_fPitchRate * pitchDamping;
+		// elevator trim: not wound further into a stop the stick is already at, nor during a stall recovery
+		bool atPull = elevCmd >= pullLimit || m_fElevatorHand >= pullLimit;
+		bool atPush = elevCmd <= -pushLimit || m_fElevatorHand <= -pushLimit;
+		if (!flare && !tawsHasStick && !stalled && !((atPull && pitchErr > 0) || (atPush && pitchErr < 0)))
+			m_fElevatorTrim = Math.Clamp(m_fElevatorTrim + pitchErr * m_fElevatorTrimRate * gainScale * timeSlice, -0.4, 1);
+		m_fElevator = Math.Clamp(elevCmd, -pushLimit, pullLimit);
+		// stalled: never a pull, whatever trim the stick holds (the trim learnt in the climb could outweigh the
+		// recovery push); ailerons neutral (rolling a stalled wing drops it further and starts a spin), wings level after
+		if (stalled)
+		{
+			m_fElevator = Math.Min(m_fElevator, 0);
+			m_fAileronHand = 0;
+		}
+		m_fAileron = Math.Clamp(m_fAileronHand - m_fRollRate * m_fRollDamping * rollScale, -m_fMaxAileron, m_fMaxAileron);
+		if (stalled)
+			m_fAileron = 0;
 
 		// speed -> throttle, with a slow trim term and the power a climb needs, moved at m_fThrottleSlew
 		float spdErr = wantKmh - kmh;
@@ -1936,7 +2175,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_fElevator += (elevator - m_fElevator) * k;
 		m_fAileron += (aileron - m_fAileron) * k;
 		// the flying stick carries on from here if it lifts off again (a go-around from the runway)
-		m_fElevatorHand = Math.Clamp(m_fElevator + m_fPitchRate * m_fPitchDamping, -0.6, 1);	// flight takes the damping off again
+		m_fElevatorHand = Math.Clamp(m_fElevator + m_fPitchRate * m_fPitchDamping, -m_fMaxPush, 1);	// flight takes the damping off again
 		m_fAileronHand = Math.Clamp(m_fAileron + m_fRollRate * m_fRollDamping, -m_fMaxAileron, m_fMaxAileron);
 
 		// steer at a point on the centreline ahead
@@ -2235,7 +2474,7 @@ class R3D_AutopilotComponent : ScriptComponent
 				m_fPitchTrim = pitch;
 				m_fClimbWant = vel[1];
 				m_fWantBank = roll;
-				m_fElevatorHand = Math.Clamp(m_fElevator + m_fPitchRate * m_fPitchDamping, -0.6, 1);
+				m_fElevatorHand = Math.Clamp(m_fElevator + m_fPitchRate * m_fPitchDamping, -m_fMaxPush, 1);
 				m_fAileronHand = Math.Clamp(m_fAileron + m_fRollRate * m_fRollDamping, -m_fMaxAileron, m_fMaxAileron);
 				// the pull the climb needs, learnt here: the flight code's trim starts from it (its hand settles on
 				// trim + 0.05 at no pitch error)
@@ -2443,6 +2682,15 @@ class R3D_AutopilotComponent : ScriptComponent
 		return true;
 	}
 
+	//! Share of the set pitch gains to use at this speed: (m_fGainRefSpeed / speed)^2 within the limits, 1 when off
+	float PitchGainScale(float kmh)
+	{
+		if (m_fGainRefSpeed <= 0)
+			return 1;
+		float r = m_fGainRefSpeed / Math.Max(kmh, 50);
+		return Math.Clamp(r * r, m_fGainMinScale, m_fGainMaxScale);
+	}
+
 	//! Rotation and initial climb: the nose moved toward the target pitch at a steady rate (at most ROTATE_RATE deg/s),
 	//! the elevator that holds it learnt as it goes (m_fInitialClimbTrim) and carried on from the rotation into the
 	//! climb, so nothing is let go as the wheels leave the runway
@@ -2475,6 +2723,112 @@ class R3D_AutopilotComponent : ScriptComponent
 
 	//------------------------------------------------------------------------------------------------
 	//! Direction to fly now (horizontal), and the bank angle a steady turn needs (orbit)
+	//! AIM on the simulating machine: the wanted pitch that puts the flight path on the point (the angle of attack of
+	//! the moment plus the wanted path angle), and the pull-out: the nose raised at the pitch rate of AimPullG(),
+	//! corrected by the measured load factor. The climb loop is held where it is meanwhile (no trim learnt from it).
+	protected void AimPitch(IEntity owner, vector pos, vector vel, float pitch, float timeSlice)
+	{
+		if (m_iAimSeqSeen != m_iAimSeq)
+		{
+			m_iAimSeqSeen = m_iAimSeq;
+			m_bAimPullOut = m_bAimPulling;	// a new simulating owner carries on a pull-out the authority knows of
+			m_fAimAskedAt = -10;
+			m_fAimBias = 0;
+		}
+		if (m_bAimPulling)
+			m_bAimPullOut = true;
+		m_fWheelAGL = pos[1] - Math.Max(owner.GetWorld().GetSurfaceY(pos[0], pos[2]), 0) - m_fWheelHeight;
+		float hs = Math.Sqrt(vel[0] * vel[0] + vel[2] * vel[2]);
+		float gamma = Math.Atan2(vel[1], Math.Max(hs, 1)) * Math.RAD2DEG;
+		float aoa = pitch - gamma;
+		vector to = m_vAimPoint - pos;
+		float hd = Math.Sqrt(to[0] * to[0] + to[2] * to[2]);
+		float gammaWant = Math.Clamp(Math.Atan2(to[1], Math.Max(hd, 1)) * Math.RAD2DEG, -m_fAimMaxDive, 0);
+		if (!m_bAimPullOut && AimNeedsPullOut(owner, pos, vel, gamma, to))
+		{
+			m_bAimPullOut = true;
+			m_fPitchWant = Math.Max(m_fPitchWant, pitch);	// the pull starts from the nose where it is, not below it
+			if (IsAuthority())
+			{
+				m_bAimPulling = true;
+				Replication.BumpMe();
+			}
+			else
+				Rpc(RpcAsk_AimPullOut, m_iAimSeqSeen);
+		}
+		if (!m_bAimPullOut)
+		{
+			float pathErr = gammaWant - gamma;
+			if (!m_Taws || !m_Taws.OverridesInput(ADM_InputType.Elevator))
+				m_fAimBias = Math.Clamp(m_fAimBias + pathErr * 0.3 * timeSlice, -8, 8);
+			float target = Math.Clamp(aoa + gammaWant + pathErr * 0.5 + m_fAimBias, -m_fAimMaxDive - 10, m_fMaxPitch);
+			m_fPitchWant = Slew(m_fPitchWant, target, Math.Max(m_fPitchSlew, 6) * timeSlice);
+		}
+		else
+		{
+			float nWant = AimPullG();
+			float n = nWant;
+			if (m_Sim)
+				n = m_Sim.GetLoadFactor();
+			float v = Math.Max(vel.Length(), 30);
+			float qDeg = (nWant - Math.Cos(gamma * Math.DEG2RAD)) * 9.81 / v * Math.RAD2DEG;
+			qDeg *= Math.Clamp(1 + (nWant - n) * 0.5, 0.3, 1.5);
+			m_fPitchWant = Slew(m_fPitchWant, Math.Min(aoa + 15, m_fMaxPitch + 10), Math.Max(qDeg, 1) * timeSlice);
+			// climbing again: HOLD on this heading, above the bottom of the pull-out
+			if (gamma > 2)
+			{
+				float heading = Math.Atan2(vel[0], vel[2]) * Math.RAD2DEG;
+				if (heading < 0)
+					heading += 360;
+				float altitude = pos[1] + m_fAimClimbAfter;
+				// HOLD takes over from the attitude of the moment (not the pull's lead, which zoomed it high)
+				m_fPitchWant = pitch;
+				if (IsAuthority())
+					EngageHold(heading, altitude, m_fSpeed);
+				else
+				{
+					float now = owner.GetWorld().GetWorldTime() / 1000.0;
+					if (now - m_fAimAskedAt > 3)
+					{
+						m_fAimAskedAt = now;
+						Rpc(RpcAsk_AimDone, m_iAimSeqSeen, heading, altitude);
+					}
+				}
+			}
+		}
+		m_fClimbWant = vel[1];
+	}
+
+	//! Time to pull out of the dive: below the floor, past the point, too steep, the pull-out's height loss would
+	//! take the wheels below the floor over the ground ahead, or the straight path meets the ground soon
+	protected bool AimNeedsPullOut(IEntity owner, vector pos, vector vel, float gamma, vector to)
+	{
+		if (m_fWheelAGL < m_fAimFloor)
+			return true;
+		if (to[0] * vel[0] + to[2] * vel[2] <= 0)
+			return true;
+		if (gamma < -(m_fAimMaxDive + 10))
+			return true;
+		BaseWorld world = owner.GetWorld();
+		bool descending = vel[1] < -1;
+		float n = AimPullG();
+		float v = vel.Length();
+		// the arc of the pull-out at n g, plus 2 s of the sink while the pull builds up (Su-25: 1 s took it 23 m below)
+		float loss = v * v / (9.81 * Math.Max(n - 1, 0.5)) * (1 - Math.Cos(gamma * Math.DEG2RAD)) - vel[1] * 2;
+		int steps = Math.Ceil(m_fAimImpactTime * 2);
+		for (int i = 0; i <= steps; i++)
+		{
+			float ti = Math.Min(i * 0.5, m_fAimImpactTime);
+			vector p = pos + vel * ti;
+			float ground = Math.Max(world.GetSurfaceY(p[0], p[2]), 0);
+			if (p[1] - m_fWheelHeight < ground + m_fAimFloor * 0.5)
+				return true;
+			if (descending && pos[1] - m_fWheelHeight - ground - loss < m_fAimFloor)
+				return true;
+		}
+		return false;
+	}
+
 	protected vector WantedDirection(IEntity owner, vector pos, vector vel, out float bankFF)
 	{
 		bankFF = 0;
@@ -2484,6 +2838,21 @@ class R3D_AutopilotComponent : ScriptComponent
 			{
 				float h = m_fHeading * Math.DEG2RAD;
 				return Vector(Math.Sin(h), 0, Math.Cos(h));
+			}
+			case R3D_EAutopilotMode.AIM:
+			{
+				// the ground track (not the nose) onto the point: the wanted heading is turned by the crab angle;
+				// in the pull-out straight ahead, wings level
+				vector fwdA = owner.GetTransformAxis(2);
+				fwdA[1] = 0;
+				vector trk = vel;
+				trk[1] = 0;
+				vector toPt = m_vAimPoint - pos;
+				toPt[1] = 0;
+				if (AimPullingLocal() || trk.LengthSq() < 400 || toPt.LengthSq() < 1 || fwdA.LengthSq() < 0.01)
+					return fwdA.Normalized();
+				float wantYaw = Math.Atan2(toPt[0], toPt[2]) + Math.Atan2(fwdA[0], fwdA[2]) - Math.Atan2(trk[0], trk[2]);
+				return Vector(Math.Sin(wantYaw), 0, Math.Cos(wantYaw));
 			}
 			case R3D_EAutopilotMode.TAKEOFF:
 			{
@@ -2605,7 +2974,26 @@ class R3D_AutopilotComponent : ScriptComponent
 				if (lAim < 1)
 					return rdir;
 				vector aimLocal = owner.VectorToLocal(toAim);
-				float etaA = Math.Clamp(Math.Atan2(aimLocal[0], aimLocal[2]), -Math.PI_HALF, Math.PI_HALF);
+				// the angle from the ground track (not the nose) to the aim point: in a crosswind the nose points
+				// into the wind, and pursuing the point with the nose left the track drifting a steady 15 m downwind
+				float trackAngle = 0;
+				vector velFlat = vel;
+				velFlat[1] = 0;
+				if (velFlat.LengthSq() > 400)
+				{
+					vector velLocal = owner.VectorToLocal(velFlat);
+					trackAngle = Math.Atan2(velLocal[0], velLocal[2]);
+					// through the flare back to the nose, in step with the wheels coming down: touching down on the
+					// track with the nose still crabbed into the wind, the wheels turned it off the runway on the rollout
+					if (m_bInFlare)
+						trackAngle *= Math.Clamp(m_fFlareFrac, 0, 1);
+				}
+				float etaA = Math.Atan2(aimLocal[0], aimLocal[2]) - trackAngle;
+				if (etaA > Math.PI)
+					etaA -= Math.PI2;
+				else if (etaA < -Math.PI)
+					etaA += Math.PI2;
+				etaA = Math.Clamp(etaA, -Math.PI_HALF, Math.PI_HALF);
 				bankFF = Math.Atan2(2 * gs * gs * Math.Sin(etaA) / lAim, 9.81) * Math.RAD2DEG;
 				// facing well away from the line (just past the gate, heading out): turn back at full bank
 				if (Math.AbsFloat(etaA) > 45 * Math.DEG2RAD)
