@@ -483,6 +483,13 @@ class R3D_AirResupplyFlight
 	protected ref array<int> m_aMoveOff = {};
 	protected float m_fLastMoveOff = -100;	// world time (s) a player was last put off	// players taken out of a seat, moved clear on the next check
 	protected int m_iTaxiRetries;
+	protected bool m_bDumpTurning;		// on the turn off the taxilane at the dump (arrived from the far side)
+	protected bool m_bDumpTurned;		// stands turned off the lane: the turn back onto it starts the taxi out
+	protected vector m_vTurnCentre;
+	protected float m_fTurnSide;		// +1 left, -1 right
+	protected vector m_vTurnEndDir;	// the lane direction it rejoins, toward the usual exit
+	protected bool m_bEndTurning;		// rolling on to the runway's end to turn there (it missed the last turnoff)
+	protected int m_iFarSide = -1;		// arriving at the dump from the far side: -1 not known yet, 0 no, 1 yes
 	protected bool m_bXPAwarded;
 	protected bool m_bBaseLostSaid;
 
@@ -710,6 +717,7 @@ class R3D_AirResupplyFlight
 				{
 					SetPhase(R3D_EAirResupplyPhase.TAXI_IN, now);
 					sys.NotifyFaction(GetFaction(), string.Format("The supply flight has landed at %1", BaseName()));
+					RunwayEndTurnIfMissed();
 				}
 				else if (mode == R3D_EAutopilotMode.OFF && OnGround())
 				{
@@ -722,9 +730,43 @@ class R3D_AirResupplyFlight
 			case R3D_EAirResupplyPhase.TAXI_IN:
 			{
 				if (mode == R3D_EAutopilotMode.TAXI)
+				{
+					// from the far side: the quarter turn starts one turn radius before the dump, so the ramp ends up
+					// facing it
+					if (!m_bEndTurning && !m_bDumpTurning && !m_bDumpTurned && m_Def.m_fGroundTurnRadius > 0)
+					{
+						float toDump = vector.DistanceXZ(m_Aircraft.GetOrigin(), m_Af.GetNodePosition(m_sDumpNode));
+						if (toDump <= m_Def.m_fGroundTurnRadius + 2 && StartDumpTurn())
+							m_fPhaseAt = now;
+					}
 					return true;
+				}
+				if (m_bEndTurning)
+				{
+					// turned at the runway's end: now the usual way to the dump, starting ahead of the nose
+					m_bEndTurning = false;
+					if (!EngageAheadTo(m_sDumpNode))
+						m_AP.EngageTaxiTo(m_Af, m_sDumpNode);
+					m_fPhaseAt = now;
+					return true;
+				}
+				if (m_bDumpTurning)
+				{
+					// the quarter turn off the lane is done: offload here, ramp toward the dump
+					m_bDumpTurning = false;
+					m_bDumpTurned = true;
+					Print(string.Format("R3D_AirResupply: turned at the dump, heading %1, %2 m from it", Math.Round(m_Aircraft.GetYawPitchRoll()[0]), Math.Round(vector.DistanceXZ(m_Aircraft.GetOrigin(), m_Af.GetNodePosition(m_sDumpNode)))), LogLevel.NORMAL);
+					SetPhase(R3D_EAirResupplyPhase.UNLOAD, now);
+					SetUnloadStep(0, now);
+					return true;
+				}
 				if (AtNode(m_sDumpNode, 40))
 				{
+					if (StartDumpTurn())
+					{
+						m_fPhaseAt = now;
+						return true;
+					}
 					SetPhase(R3D_EAirResupplyPhase.UNLOAD, now);
 					SetUnloadStep(0, now);
 					return true;
@@ -1018,8 +1060,257 @@ class R3D_AirResupplyFlight
 			return;
 		}
 		SetPhase(R3D_EAirResupplyPhase.TAXI_OUT, now);
+		if (m_bDumpTurning)
+		{
+			// called away in the middle of the turn off the lane: back onto it the same way
+			m_bDumpTurning = false;
+			m_bDumpTurned = true;
+		}
+		m_bEndTurning = false;
+		if (m_bDumpTurned && TurnBackOut())
+		{
+			m_AP.SetTakeoffAfterTaxi(m_TakeoffRwy);
+			return;
+		}
 		if (m_AP.EngageTaxiTo(m_Af, m_sLineupNode))
 			m_AP.SetTakeoffAfterTaxi(m_TakeoffRwy);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Arriving at the dump from the far side (it missed the first turnoff and came round from the runway's end), the
+	// way out to the line-up lies behind it: a turn on the narrow lane would put the wheels on the grass. Instead it
+	// turns a quarter circle off the lane (to the side with nothing in the way), so the ramp faces the dump for the
+	// offload, and after it the second quarter of the same circle brings it back onto the lane at the dump, facing
+	// the usual way out.
+
+	//! Just landed: if the way to the dump lies behind it (it rolled past the last turnoff before the runway's end),
+	//! it rolls on to the end and turns there across the runway's width, not on the spot where it stopped; the rest
+	//! is a second taxi once that turn is done (one path doubling back along the runway would be picked up part-way).
+	//! True if the roll-on was engaged.
+	protected bool RunwayEndTurnIfMissed()
+	{
+		if (!m_LandRwy || m_Def.m_fGroundTurnRadius <= 0)
+			return false;
+		vector pos = m_Aircraft.GetOrigin();
+		vector dir = m_LandRwy.GetDir();
+		array<vector> way = {};
+		if (!m_Af.FindTaxiPath(pos, dir, m_sDumpNode, way))
+			return false;
+		vector first = FirstLeg(pos, way);
+		if (first == vector.Zero || vector.Dot(first, dir) > -0.3)
+			return false;	// the way to the dump is ahead (a turnoff or the far end's taxiway)
+		vector thr = m_LandRwy.m_vThreshold;
+		thr[1] = 0;
+		vector p0 = pos;
+		p0[1] = 0;
+		float along = vector.Dot(p0 - thr, dir);
+		float r = Math.Min(m_Def.m_fGroundTurnRadius, m_LandRwy.m_fWidth * 0.5 - 6);
+		float centreAlong = m_LandRwy.m_fLength - 30 - r;
+		if (r < 10 || centreAlong < along + 80)
+			return false;	// too narrow, or too near the end already: the autopilot's own way
+		vector right = Vector(dir[2], 0, -dir[0]);
+		vector c = thr + dir * centreAlong;
+		array<vector> path = {};
+		for (float a = along + 40; a < centreAlong - 60; a += 40)
+			path.Insert(thr + dir * a);
+		// over to the right edge, then a half circle to the left, back onto the centreline facing the other way
+		path.Insert(c - dir * 60);
+		path.Insert(c - dir * 30 + right * r * 0.6);
+		vector start = c + right * r;
+		path.Insert(start);
+		ArcPath(c, start, 1, r, 180, path);
+		path.Insert(c - dir * 30);
+		m_AP.EngageTaxi(path);
+		m_bEndTurning = true;
+		Print(string.Format("R3D_AirResupply: rolled past the last turnoff (%1 m along runway %2): turning at the runway's end, radius %3 m, then to the dump", Math.Round(along), m_LandRwy.m_sName, r), LogLevel.NORMAL);
+		return true;
+	}
+
+	//! Taxi to a node, with the points of the way that lie behind the nose dropped (no turn back to a node it has
+	//! just passed)
+	protected bool EngageAheadTo(string node)
+	{
+		vector pos = m_Aircraft.GetOrigin();
+		vector fwd = m_Aircraft.GetTransformAxis(2);
+		fwd[1] = 0;
+		fwd.Normalize();
+		array<vector> path = {};
+		if (!m_Af.FindTaxiPath(pos, fwd, node, path))
+			return false;
+		while (path.Count() > 1)
+		{
+			vector d = path[0] - pos;
+			d[1] = 0;
+			if (vector.Dot(d, fwd) >= 0)
+				break;
+			path.RemoveOrdered(0);
+		}
+		m_AP.EngageTaxi(path);
+		return true;
+	}
+
+	//! At the dump: true if it has started the quarter turn off the lane (the way out lies behind it)
+	protected bool StartDumpTurn()
+	{
+		if (m_bDumpTurned || m_Def.m_fGroundTurnRadius <= 0 || m_iFarSide == 0)
+			return false;
+		vector dump = m_Af.GetNodePosition(m_sDumpNode);
+		vector fwd = m_Aircraft.GetTransformAxis(2);
+		fwd[1] = 0;
+		fwd.Normalize();
+		// the usual way out is the shorter of the two along the lane; behind the nose means it came from the far side
+		array<vector> ahead = {};
+		array<vector> behind = {};
+		m_iFarSide = 0;
+		bool okAhead = m_Af.FindTaxiPath(dump, fwd, m_sLineupNode, ahead);
+		if (!m_Af.FindTaxiPath(dump, -fwd, m_sLineupNode, behind))
+			return false;
+		vector exitDir = FirstLeg(dump, behind);
+		if (exitDir == vector.Zero || vector.Dot(exitDir, fwd) > -0.3)
+			return false;	// the shorter way out (seen facing the other way) is not behind after all
+		if (okAhead && vector.Dot(FirstLeg(dump, ahead), fwd) > 0.3 && PathLength(dump, ahead) <= PathLength(dump, behind))
+			return false;	// as short a way out straight ahead
+
+		// a side with nothing standing in the way of the circle (left first)
+		float r = m_Def.m_fGroundTurnRadius;
+		vector left = Vector(-fwd[2], 0, fwd[0]);
+		vector pos = m_Aircraft.GetOrigin();
+		int bestHits = -1;
+		for (int i = 0; i < 2; i++)
+		{
+			float side = 1;
+			if (i == 1)
+				side = -1;
+			vector c = pos + left * side * r;
+			int hits = ArcObstacles(c, pos, side, r, 180);
+			if (bestHits < 0 || hits < bestHits)
+			{
+				bestHits = hits;
+				m_fTurnSide = side;
+				m_vTurnCentre = c;
+			}
+		}
+		if (bestHits > 0)
+		{
+			Print(string.Format("R3D_AirResupply: at the dump from the far side, but both sides of the turn are blocked (%1 in the way): no turn", bestHits), LogLevel.NORMAL);
+			return false;
+		}
+		m_iFarSide = 1;
+		m_vTurnEndDir = -fwd;
+		array<vector> path = {};
+		ArcPath(m_vTurnCentre, pos, m_fTurnSide, r, 90, path);
+		// a little straight on, so it stops square to the lane
+		vector last = path[path.Count() - 1];
+		vector tangent = (last - path[path.Count() - 2]).Normalized();
+		path.Insert(last + tangent * 3);
+		m_AP.EngageTaxi(path);
+		m_bDumpTurning = true;
+		string sideName = "right";
+		if (m_fTurnSide > 0)
+			sideName = "left";
+		Print(string.Format("R3D_AirResupply: at the dump from the far side (heading %1): quarter turn %2 off the lane, radius %3 m (%4 obstacles on that side)", Math.Round(m_Aircraft.GetYawPitchRoll()[0]), sideName, r, bestHits), LogLevel.NORMAL);
+		return true;
+	}
+
+	//! After the offload at a turned stand: the second quarter of the circle back onto the lane, then the usual way out
+	protected bool TurnBackOut()
+	{
+		m_bDumpTurned = false;
+		float r = m_Def.m_fGroundTurnRadius;
+		vector pos = m_Aircraft.GetOrigin();
+		// the circle from where it stands (it may have rolled a little past the quarter)
+		vector fwd = m_Aircraft.GetTransformAxis(2);
+		fwd[1] = 0;
+		fwd.Normalize();
+		vector left = Vector(-fwd[2], 0, fwd[0]);
+		vector c = pos + left * m_fTurnSide * r;
+		array<vector> path = {};
+		ArcPath(c, pos, m_fTurnSide, r, 90, path);
+		vector back = path[path.Count() - 1];
+		array<vector> rest = {};
+		if (!m_Af.FindTaxiPath(back, m_vTurnEndDir, m_sLineupNode, rest))
+			return false;
+		foreach (vector q : rest)
+			path.Insert(q);
+		m_AP.EngageTaxi(path);
+		Print(string.Format("R3D_AirResupply: turning back onto the lane, then taxiing out (%1 points)", path.Count()), LogLevel.NORMAL);
+		return true;
+	}
+
+	//! Direction of a taxi path's first leg longer than 15 m from p (zero if none)
+	protected static vector FirstLeg(vector p, array<vector> path)
+	{
+		foreach (vector q : path)
+		{
+			vector d = q - p;
+			d[1] = 0;
+			if (d.Length() > 15)
+				return d.Normalized();
+		}
+		return vector.Zero;
+	}
+
+	protected static float PathLength(vector p, array<vector> path)
+	{
+		float len;
+		vector at = p;
+		foreach (vector q : path)
+		{
+			len += vector.DistanceXZ(at, q);
+			at = q;
+		}
+		return len;
+	}
+
+	//! Points every 5 m along an arc of the circle about c through from, turning left (side +1) or right (-1)
+	protected static void ArcPath(vector c, vector from, float side, float r, float degrees, notnull array<vector> path)
+	{
+		vector rad = from - c;
+		rad[1] = 0;
+		float a0 = Math.Atan2(rad[2], rad[0]);
+		int steps = Math.Max(4, Math.Ceil(r * degrees * Math.DEG2RAD / 5));
+		for (int i = 1; i <= steps; i++)
+		{
+			// a left turn runs anticlockwise seen from above (x east, z north)
+			float a = a0 + side * (degrees * Math.DEG2RAD) * i / steps;
+			path.Insert(Vector(c[0] + Math.Cos(a) * r, 0, c[2] + Math.Sin(a) * r));
+		}
+	}
+
+	protected static int s_iArcHits;
+	protected static IEntity s_ArcIgnore;
+
+	//! Things standing in the way along an arc (buildings, walls, props over 1 m; not trees' crowns, roads or decals)
+	protected int ArcObstacles(vector c, vector from, float side, float r, float degrees)
+	{
+		array<vector> pts = {};
+		ArcPath(c, from, side, r, degrees, pts);
+		s_iArcHits = 0;
+		s_ArcIgnore = m_Aircraft;
+		foreach (vector p : pts)
+		{
+			p[1] = GetGame().GetWorld().GetSurfaceY(p[0], p[2]);
+			GetGame().GetWorld().QueryEntitiesBySphere(p, 18, AddArcObstacle, null, EQueryEntitiesFlags.STATIC | EQueryEntitiesFlags.DYNAMIC);
+		}
+		return s_iArcHits;
+	}
+
+	protected static bool AddArcObstacle(IEntity e)
+	{
+		if (e == s_ArcIgnore || e.GetRootParent() == s_ArcIgnore || ChimeraCharacter.Cast(e) || !e.GetVObject())
+			return true;
+		EntityPrefabData pd = e.GetPrefabData();
+		if (pd)
+		{
+			string n = pd.GetPrefabName();
+			if (n.Contains("Decals") || n.Contains("/Roads/") || n.Contains("Vegetation/Grass") || n.Contains("Lights") || n.Contains("LightRunway"))
+				return true;
+		}
+		vector mins, maxs;
+		e.GetWorldBounds(mins, maxs);
+		if (maxs[1] - mins[1] > 1 && maxs[1] - mins[1] < 100)
+			s_iArcHits++;
+		return true;
 	}
 
 	//! Climb out on the runway heading to the cruise height and keep going until off the map
