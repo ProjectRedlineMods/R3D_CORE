@@ -1,0 +1,15 @@
+GenericEntity : "{D78C1AFF4B89C454}Prefabs/Props/Military/SupplyBox/SupplyPortableContainers/SupplyPortableContainer_01/SupplyPortableContainers_01_large_storage_Base.et" {
+ ID "5BCF6AF49B517532"
+ components {
+  SCR_ResourceComponent "{5D247A59598D71AE}" {
+   m_aContainers {
+    SCR_ResourceContainer "{5D3CDAE74F1A6127}" {
+     m_fResourceValueCurrent 1000
+     m_fResourceValueMax 5000
+     m_bEnableResourceDecay 0
+     m_eOnEmptyBehavior DELETE
+    }
+   }
+  }
+ }
+}
