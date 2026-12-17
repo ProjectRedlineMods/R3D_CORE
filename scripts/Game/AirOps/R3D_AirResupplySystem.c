@@ -1096,11 +1096,34 @@ class R3D_AirResupplyFlight
 		array<vector> way = {};
 		if (!m_Af.FindTaxiPath(pos, dir, m_sDumpNode, way))
 			return false;
-		vector first = FirstLeg(pos, way);
-		if (first == vector.Zero || vector.Dot(first, dir) > -0.3)
-			return false;	// the way to the dump is ahead (a turnoff or the far end's taxiway)
 		vector thr = m_LandRwy.m_vThreshold;
 		thr[1] = 0;
+		// any leg that doubles back while the path is still on the runway (a leg ahead to a runway node, then back the
+		// other way, counts too): the way to the dump lies behind
+		bool back;
+		vector prev = pos;
+		prev[1] = 0;
+		foreach (vector q : way)
+		{
+			vector qq = q;
+			qq[1] = 0;
+			float qa = vector.Dot(qq - thr, dir);
+			vector qs = qq - thr - dir * qa;
+			vector leg = qq - prev;
+			if (leg.Length() > 5)
+			{
+				if (vector.Dot(leg.Normalized(), dir) < -0.3)
+				{
+					back = true;
+					break;
+				}
+				prev = qq;
+			}
+			if (qa < 0 || qa > m_LandRwy.m_fLength || qs.Length() > m_LandRwy.m_fWidth * 0.5)
+				break;	// off the runway: the rest is the taxiway
+		}
+		if (!back)
+			return false;	// the way to the dump is ahead (a turnoff or the far end's taxiway)
 		vector p0 = pos;
 		p0[1] = 0;
 		float along = vector.Dot(p0 - thr, dir);
