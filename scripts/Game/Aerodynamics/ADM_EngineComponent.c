@@ -308,7 +308,16 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		{
 			if (m_fReverseThrust > 0 && m_fPitch < m_fIdlePitch)
 				return -m_fReverseThrust * ReverseBite() * spool;
-			return Math.Clamp((m_fPitch - m_fIdlePitch) / (m_fMaxPitch - m_fIdlePitch), 0, 1) * spool;
+			// spooling up (a start, or a restart with the blades sweeping out of feather): no pull before idle RPM, as
+			// the power is held at idle until then anyway
+			if (!IsAtIdle())
+				return 0;
+			float pitchFrac = Math.Clamp((m_fPitch - m_fIdlePitch) / (m_fMaxPitch - m_fIdlePitch), 0, 1);
+			// past the highest working pitch toward feather the blades turn edge-on: no pull at feather (the start-up,
+			// with the blades still coming out of feather, pulled up to a quarter of full thrust at zero power)
+			if (m_fFeatherPitch > m_fMaxPitch && m_fPitch > m_fMaxPitch)
+				pitchFrac *= Math.Clamp((m_fFeatherPitch - m_fPitch) / (m_fFeatherPitch - m_fMaxPitch), 0, 1);
+			return pitchFrac * spool;
 		}
 		if (m_fPower < 0)
 			return -m_fReverseThrust * GetReverse() * spool;

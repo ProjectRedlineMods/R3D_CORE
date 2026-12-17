@@ -1512,6 +1512,17 @@ class R3D_AutopilotComponent : ScriptComponent
 			UpdateQueued(owner);
 		if (!FliesHere())
 		{
+			// stopped and switched off (a taxi or landing ended): the stick, pedals and nose wheel to neutral, so the
+			// last small steering or rudder command does not count as input and keep the parked aircraft awake
+			if (m_bFlying && m_eMode == R3D_EAutopilotMode.OFF && m_Input && !m_Input.IsControlActive() && (!m_Rpl || m_Rpl.IsOwner()))
+			{
+				Physics phStop = owner.GetPhysics();
+				if (!phStop || phStop.GetVelocity().LengthSq() < 4)
+				{
+					m_Input.SetPilotControls(0, 0, 0);
+					m_Input.SetPilotSteer(0);
+				}
+			}
 			m_bFlying = false;
 			return;
 		}
@@ -1577,24 +1588,32 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_fLastRoll = roll;
 		m_fLastYaw = yaw;
 
-		// terrain floor: rises at once over high ground ahead, falls away slowly once past it (no hunting over every crest)
+		// on the ground: the taxi, and the takeoff's run-up, roll and rotation, set the controls themselves
 		float now = owner.GetWorld().GetWorldTime() / 1000.0;
+		if (m_eMode == R3D_EAutopilotMode.TAXI)
+		{
+			// the next flight starts from a fresh terrain floor, not the one left from before the taxi
+			m_fNextTerrain = 0;
+			m_fTerrainFloor = 0;
+			m_fRawFloor = 0;
+			TaxiFrame(owner, pos, kmh, roll, timeSlice);
+			return;
+		}
+
+		// terrain floor: rises at once over high ground ahead, falls away slowly once past it (no hunting over every crest).
+		// Not sampled on a taxi (no use there: 49-65 height queries four times a second); each aircraft at its own phase.
 		if (now >= m_fNextTerrain)
 		{
-			m_fNextTerrain = now + 0.25;
+			if (m_fNextTerrain <= 0)
+				m_fNextTerrain = now + Math.RandomFloat01() * 0.25;
+			else
+				m_fNextTerrain = now + 0.25;
 			m_fRawFloor = TerrainFloor(owner, pos, vel);
 		}
 		if (m_fRawFloor > m_fTerrainFloor)
 			m_fTerrainFloor = m_fRawFloor;
 		else
 			m_fTerrainFloor = Math.Max(m_fRawFloor, m_fTerrainFloor - m_fFloorDecay * timeSlice);
-
-		// on the ground: the taxi, and the takeoff's run-up, roll and rotation, set the controls themselves
-		if (m_eMode == R3D_EAutopilotMode.TAXI)
-		{
-			TaxiFrame(owner, pos, kmh, roll, timeSlice);
-			return;
-		}
 		bool takeoff = m_eMode == R3D_EAutopilotMode.TAKEOFF;
 		if (takeoff && UpdateTakeoff(owner, pos, vel, kmh, pitch, roll, now, timeSlice))
 			return;
