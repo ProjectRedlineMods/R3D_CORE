@@ -83,7 +83,24 @@ class R3D_AirAction_Attack : R3D_AirAction
 	[Attribute("420", UIWidgets.EditBox, "Give up after this many seconds per pass")]
 	float m_fTimeout;
 
+	[Attribute("AGM-65", UIWidgets.EditBox, "Vehicles: weapon group (name contains this) fired once a pass with the aircraft's TV seeker locked on the vehicle; empty: the gun only")]
+	string m_sMissileGroup;
+
+	[Attribute("2", UIWidgets.EditBox, "Most missiles fired in this attack")]
+	int m_iMissiles;
+
+	[Attribute("5000", UIWidgets.EditBox, "Missiles: lock and fire from this slant range in, metres")]
+	float m_fMissileMax;
+
+	[Attribute("1500", UIWidgets.EditBox, "Missiles: not closer than this, metres")]
+	float m_fMissileMin;
+
 	protected R3D_EAirAttackPhase m_ePhase;
+	protected int m_iMissilesFired;
+	protected int m_iMissileGroup = -2;	// -2 not looked up yet, -1 none
+	protected bool m_bMissilePass;
+	protected int m_iMissileStep;		// 0 waiting for the lock, 1 group selected, 2 trigger pressed, 3 done
+	protected float m_fMissileAt;
 	protected int m_iPass;
 	protected float m_fGiveUp;
 	protected float m_fNextGuard;
@@ -111,6 +128,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 		m_ePhase = R3D_EAirAttackPhase.SETUP;
 		m_iPass = 0;
 		m_iShots = 0;
+		m_iMissilesFired = 0;
+		m_iMissileGroup = -2;
 		m_fGiveUp = run.Now() + m_fTimeout * Math.Max(1, m_iPasses);
 		if (!run.GetInput() || !run.GetInput().SetAutopilotWeaponGroup(m_iWeaponGroup))
 			run.Fail(string.Format("Attack: the aircraft has no weapon group %1", m_iWeaponGroup));
@@ -157,7 +176,13 @@ class R3D_AirAction_Attack : R3D_AirAction
 		BaseWorld world = run.GetAircraft().GetWorld();
 		m_Target = null;
 		if (m_eTarget != R3D_EAirAttackTarget.POINT)
-			m_Target = FindTarget(run, p);
+		{
+			// with missiles left, a vehicle first
+			if (MissileGroup(run) >= 0 && m_iMissilesFired < m_iMissiles)
+				m_Target = FindTarget(run, p, true);
+			if (!m_Target)
+				m_Target = FindTarget(run, p);
+		}
 		m_vAim = GroundAim(world, p);
 		m_vSpread = vector.Zero;
 		if (m_fSpread > 0)
@@ -200,6 +225,9 @@ class R3D_AirAction_Attack : R3D_AirAction
 
 	protected void StartDive(R3D_AirMissionRun run, R3D_AutopilotComponent ap)
 	{
+		m_bMissilePass = Vehicle.Cast(m_Target) && MissileGroup(run) >= 0 && m_iMissilesFired < m_iMissiles && Seeker(run);
+		m_iMissileStep = 0;
+		m_fMissileAt = 0;
 		m_bReleased = false;
 		m_bPressed = false;
 		m_bGuardHold = false;
@@ -263,6 +291,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 			float dYaw = SCR_Math.DeltaAngle(vn.ToYaw(), nose.ToYaw());
 			run.Log(string.Format("Attack aim: slant %1 m, path off %2 deg, nose %3 deg up / %4 deg right of the path, nose line meets the ground %5 m from the aim point, aimed %6", Math.Round(slant), off, dPitch, dYaw, Math.Round(miss), ap.IsAimed(m_fAimTolerance)));
 		}
+		if (UpdateMissile(run, slant))
+			return false;	// the missile has the trigger this moment
 		bool onTarget = ap.IsAimed(m_fAimTolerance);
 		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
 			onTarget = miss >= 0 && miss <= m_fFireRadius;
@@ -314,6 +344,102 @@ class R3D_AirAction_Attack : R3D_AirAction
 			shift = shift.Normalized() * most;
 		vector p = m_vAim + shift;
 		return p;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Missile pass on a vehicle: the TV seeker is locked onto it inside m_fMissileMax, the missile group selected,
+	// the trigger pressed once (the round homes by itself), then the gun group again for the rest of the dive.
+
+	protected R3D_TVSeekerComponent Seeker(R3D_AirMissionRun run)
+	{
+		return R3D_TVSeekerComponent.Cast(run.GetAircraft().FindComponent(R3D_TVSeekerComponent));
+	}
+
+	//! Index of the weapon group whose name contains m_sMissileGroup (-1: none on this aircraft)
+	protected int MissileGroup(R3D_AirMissionRun run)
+	{
+		if (m_iMissileGroup != -2)
+			return m_iMissileGroup;
+		m_iMissileGroup = -1;
+		if (m_sMissileGroup.IsEmpty() || !run.GetAircraft())
+			return -1;
+		SCR_FireModeManagerComponent fireModes;
+		R3D_StoresFire.FindRack(run.GetAircraft(), fireModes);
+		FireModeManagerComponentClass data;
+		if (fireModes)
+			data = fireModes.GetPrefabData();
+		if (!data)
+			return -1;
+		for (int i = 0; i < data.GetNumberOfWeaponsGroups(); i++)
+		{
+			if (data.GetWeaponsGroupName(i).Contains(m_sMissileGroup))
+			{
+				m_iMissileGroup = i;
+				break;
+			}
+		}
+		run.Log(string.Format("Attack: missile group '%1' is %2", m_sMissileGroup, m_iMissileGroup));
+		return m_iMissileGroup;
+	}
+
+	//! True while the missile sequence has the trigger (the gun waits)
+	protected bool UpdateMissile(R3D_AirMissionRun run, float slant)
+	{
+		if (!m_bMissilePass || m_iMissileStep >= 3 || m_bGuardHold)
+			return false;
+		ADM_AirplaneInput input = run.GetInput();
+		R3D_TVSeekerComponent seeker = Seeker(run);
+		if (!input || !seeker || !m_Target || IsDestroyed(m_Target))
+		{
+			m_iMissileStep = 3;
+			return false;
+		}
+		float now = run.Now();
+		switch (m_iMissileStep)
+		{
+			case 0:
+			{
+				if (slant <= 0 || slant > m_fMissileMax || now < m_fMissileAt)
+					return false;
+				if (slant < m_fMissileMin)
+				{
+					m_iMissileStep = 3;	// too close by now: the gun only this pass
+					return false;
+				}
+				m_fMissileAt = now + 0.5;
+				vector spot = m_Target.GetOrigin() + "0 1 0";
+				if (!seeker.ServerLockAt(spot) || seeker.GetTargetEntity() != m_Target)
+					return false;
+				input.SetAutopilotWeaponGroup(MissileGroup(run));
+				m_iMissileStep = 1;
+				m_fMissileAt = now + 0.4;
+				return true;
+			}
+			case 1:
+			{
+				if (now < m_fMissileAt)
+					return true;
+				Trigger(run, false);
+				input.SetAutopilotFire(true);
+				m_iMissileStep = 2;
+				m_fMissileAt = now + 0.3;
+				return true;
+			}
+			case 2:
+			{
+				if (now < m_fMissileAt)
+					return true;
+				input.SetAutopilotFire(false);
+				m_iMissilesFired++;
+				m_iShots++;
+				run.Log(string.Format("Attack: missile %1 of %2 fired at %3 m, locked on %4", m_iMissilesFired, m_iMissiles, Math.Round(slant), m_Target));
+				input.SetAutopilotWeaponGroup(m_iWeaponGroup);
+				m_iMissileStep = 3;
+				m_fBurstUntil = 0;
+				return true;
+			}
+		}
+		return false;
 	}
 
 	//! Where the nose line meets the aim point's height, as a distance from the aim point (-1: nose not below the
@@ -402,12 +528,12 @@ class R3D_AirAction_Attack : R3D_AirAction
 	protected static float s_fBest;
 	protected static bool s_bFriendly;
 
-	protected IEntity FindTarget(R3D_AirMissionRun run, vector p)
+	protected IEntity FindTarget(R3D_AirMissionRun run, vector p, bool vehiclesOnly = false)
 	{
 		s_Own = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().m_sFaction);
 		if (!s_Own)
 			return null;
-		s_bVehicles = m_eTarget == R3D_EAirAttackTarget.ENEMY_VEHICLE;
+		s_bVehicles = vehiclesOnly || m_eTarget == R3D_EAirAttackTarget.ENEMY_VEHICLE;
 		s_vFrom = p;
 		s_Best = null;
 		s_fBest = 1e9;
