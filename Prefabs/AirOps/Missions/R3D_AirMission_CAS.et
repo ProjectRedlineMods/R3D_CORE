@@ -1,0 +1,53 @@
+R3D_AirMissionEntity {
+ ID "C29F0F3EE35138DE"
+ m_fSpeedKmh 450
+ m_eStart 1
+ m_aWaypoints {
+  R3D_AirWaypoint "{EC6269BF52207A80}" {
+   m_sName "Entry"
+   m_vPosition -8000 0 -20000
+   m_fAltitude 1800
+  }
+  R3D_AirWaypoint "{6ADB1CD5B7BE120D}" {
+   m_sName "IP"
+   m_vPosition 0 0 -14000
+   m_fAltitude 1700
+   m_fSpeedKmh 450
+   m_aActions {
+    R3D_AirAction_Orbit "{3AFFC2B78C60F7CC}" {
+     m_fSeconds 60
+     m_fRadius 2000
+    }
+    R3D_AirAction_Notify "{00B5698080699DC9}" {
+     m_sText "CAS: in from the IP"
+    }
+    R3D_AirAction_Attack "{B87F1C2FEA2B17D3}" {
+     m_iTargetPoint -2
+     m_eTarget 2
+     m_iWeaponGroup 0
+     m_iPasses 4
+     m_fSpread 8
+     m_fRollInDistance 4000
+     m_fRollInHeight 1600
+     m_fFloor 250
+    }
+   }
+  }
+  R3D_AirWaypoint "{CAC0F93C21786D41}" {
+   m_sName "Egress"
+   m_vPosition 4000 0 -4000
+   m_fAltitude 1200
+   m_fSpeedKmh 500
+  }
+  R3D_AirWaypoint "{10FA658CC337370F}" {
+   m_sName "Exit"
+   m_vPosition 12000 0 6000
+   m_fAltitude 1500
+   m_fSpeedKmh 500
+   m_aActions {
+    R3D_AirAction_Despawn "{A479A22DA27213CE}" {
+    }
+   }
+  }
+ }
+}
