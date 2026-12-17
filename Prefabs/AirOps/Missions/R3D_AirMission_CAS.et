@@ -25,7 +25,8 @@ R3D_AirMissionEntity {
      m_iTargetPoint -2
      m_eTarget 2
      m_iWeaponGroup 0
-     m_iPasses 2
+     m_iPasses 4
+     m_fSpread 8
      m_fRollInDistance 4000
      m_fRollInHeight 1600
      m_fFloor 250
