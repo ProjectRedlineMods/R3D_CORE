@@ -676,8 +676,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				// Prandtl-Glauert compressibility factor (machSqr: once per step, above)
 				
 				// at mach 0.3 (sqrt = 0.0625) compressibility effects are greater than 5% error, in the transonic-supersonic M > 0.75 (sqrt = 0.5625) regime this correction is not valid
-				if (machSqr > 0.0625 && machSqr < 0.5625) 
-					CL = CL / Math.Sqrt(1 - machSqr);
+				// above mach 0.75 held at its 0.75 value: it used to switch off there, a 34% lift drop from one step to the next
+				if (machSqr > 0.0625)
+					CL = CL / Math.Sqrt(1 - Math.Min(machSqr, 0.5625));
 				
 				vector vLift = liftDir * sectionDynamicPressure * CL * surfaceArea; // [N]
 				vector vDrag = -dragDir * (sectionDynamicPressure * CD * surfaceArea); // [N]
@@ -737,7 +738,10 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		if (flowVelocity.LengthSq() > 0.01)
 			axialShare = flowVelocityLocal[2] * flowVelocityLocal[2] / flowVelocity.LengthSq();
 		vector vLongitudinalDrag = dynamicPressure * axialShare * m_fFrontalDragArea * m_fFrontalDragCoefficient * axialSign * -owner.VectorToParent(vector.Forward);
-		vector vSideslipDrag = dynamicPressure * m_fSideDragArea * m_fSideDragCoefficient * sideSlipAngle * owner.VectorToParent(vector.Right);
+		// per degree of sideslip as before for a small slip (sin x ~ x), rounded off for a large one: linear in degrees, a
+		// 90 degree slide pushed ninety times as hard as one degree (now 57)
+		float slipShape = Math.Sin(sideSlipAngle * Math.DEG2RAD) * Math.RAD2DEG;
+		vector vSideslipDrag = dynamicPressure * m_fSideDragArea * m_fSideDragCoefficient * slipShape * owner.VectorToParent(vector.Right);
 		
 		if (simulates && absoluteVelocity.LengthSq() > 1)
 		{
