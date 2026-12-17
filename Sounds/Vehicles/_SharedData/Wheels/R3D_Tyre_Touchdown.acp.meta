@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{5E7D0C0A1E7A0001}Sounds/Vehicles/_SharedData/Wheels/R3D_Tyre_Touchdown.acp"
+ Configurations {
+  AudioProjectResourceClass PC {
+  }
+  AudioProjectResourceClass XBOX_ONE : PC {
+  }
+  AudioProjectResourceClass XBOX_SERIES : PC {
+  }
+  AudioProjectResourceClass PS4 : PC {
+  }
+  AudioProjectResourceClass PS5 : PC {
+  }
+  AudioProjectResourceClass HEADLESS : PC {
+  }
+ }
+}

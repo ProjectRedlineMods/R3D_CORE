@@ -1,0 +1,17 @@
+AnimSetInstanceSource {
+ Template "{848EC0801DDC164E}Assets/R3D_Parachutes/workspace/R3D_Canopy.ast"
+ Lines {
+  AnimSetInstanceSource_Line "Canopy.Main.Open" {
+   Resource "{696A1832813FE24F}Assets/R3D_Parachutes/R3D_Parachute_D1/anims/R3D_Parachute_D1_Open.anm"
+  }
+  AnimSetInstanceSource_Line "Canopy.Main.Billow" {
+   Resource "{532640CDFE63A16F}Assets/R3D_Parachutes/R3D_Parachute_D1/anims/R3D_Parachute_D1_Billow.anm"
+  }
+  AnimSetInstanceSource_Line "Canopy.Main.BillowGust" {
+   Resource "{0B8D7D8E15EB8DDB}Assets/R3D_Parachutes/R3D_Parachute_D1/anims/R3D_Parachute_D1_BillowGust.anm"
+  }
+  AnimSetInstanceSource_Line "Canopy.Main.Collapse" {
+   Resource "{26720FFEF8FCB174}Assets/R3D_Parachutes/R3D_Parachute_D1/anims/R3D_Parachute_D1_Collapse.anm"
+  }
+ }
+}

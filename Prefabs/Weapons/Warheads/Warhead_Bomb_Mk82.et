@@ -19,6 +19,25 @@ GenericEntity : "{14739638387A6B77}Prefabs/Weapons/Warheads/Warhead_Bomb_Base.et
     }
     SpawnDistanceParticleEffect "{5E3E353673DF0347}" {
      SubEffects {
+      SCR_MineDistanceParticleEffect "{5E3E35367835A7E1}" {
+       ParticleEffect "{AD5DE75242B5E4DA}Particles/Weapons/HeavyWeapons/Mk82/Explosion_Mk82.ptc"
+       SubEffects {
+        SubDistanceParticleEffect "{5CE2E9B5884ABD07}" {
+         ParticleEffect "{AD5DE75242B5E4DA}Particles/Weapons/HeavyWeapons/Mk82/Explosion_Mk82.ptc"
+        }
+        SubDistanceParticleEffect "{5CE2E9B588E94F52}" {
+         ParticleEffect "{AD5DE75242B5E4DA}Particles/Weapons/HeavyWeapons/Mk82/Explosion_Mk82.ptc"
+        }
+       }
+      }
+      SCR_MineDistanceParticleEffect "{5E3E353656EEC0C8}" {
+       ParticleEffect "{AD5DE75242B5E4DA}Particles/Weapons/HeavyWeapons/Mk82/Explosion_Mk82.ptc"
+       SubEffects {
+        SubDistanceParticleEffect "{5CE2E9B5B29D7EEB}" {
+         ParticleEffect "{AD5DE75242B5E4DA}Particles/Weapons/HeavyWeapons/Mk82/Explosion_Mk82.ptc"
+        }
+       }
+      }
       SCR_MineDistanceParticleEffect "{5E3E35365813A44F}" {
        ParticleEffect "{AD5DE75242B5E4DA}Particles/Weapons/HeavyWeapons/Mk82/Explosion_Mk82.ptc"
       }

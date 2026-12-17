@@ -1,0 +1,21 @@
+MatPBRBasicGlass {
+ TCModFuncs {
+  TCModShift "{BFA2DC7CAD83AAE0}" {
+   Refs {
+    "ShiftV" "R3D_HeatHazeComponent.m_fScrollV"
+    "ShiftU" "R3D_HeatHazeComponent.m_fScrollU"
+   }
+  }
+ }
+ ZWrite 0
+ Cull none
+ Sort translucent
+ CastShadow 0
+ NoDecals 1
+ BlendMode AlphaBlend
+ AlphaMul 0.1
+ MetalnessScale 0
+ RoughnessScale 1
+ RefractionIntensity 0
+ NMOMap "{E7D33787B238ABF4}Assets/R3D_ExhaustHeat/Data/R3D_Heat_Tile_NMO.edds"
+}

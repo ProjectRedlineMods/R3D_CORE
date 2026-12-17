@@ -1,0 +1,24 @@
+GenericEntity : "{66DB53097F38DAE3}Prefabs/Weapons/Warheads/Warhead_S5_HEAT_S5KO.et" {
+ ID "D5385FAEA679B805"
+ components {
+  BaseTriggerComponent "{55129E81CBAA1390}" {
+   PROJECTILE_EFFECTS {
+    ExplosionDamageContainer "{567CBC1D0F5B4AEA}" {
+     ExplosionEffects {
+      ExplosionFragmentationEffect "{567CBC1D7AB652C7}" {
+       DamageFragmentCount 500
+       CaseWeight 6500
+      }
+     }
+     ChargeWeight 900
+    }
+    SubmunitionEffect "{567CB8E002C26D97}" {
+     Prefab "{9488623BDAAE5484}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM_Penetrator.et"
+    }
+    SubmunitionEffect "{5D692C94EC533259}" {
+     Prefab "{06D30913B92C2B6E}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM_Spall.et"
+    }
+   }
+  }
+ }
+}

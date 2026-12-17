@@ -1,0 +1,4 @@
+MatPBRBasic {
+ BCRMap "{8F13A1E07EB4C718}Assets/ZEL_Parachutes/Parachute_Backpack/Data/ZEL_Parachute_Backpack_BCR.edds"
+ NMOMap "{B7CB1A72A7C39586}Assets/ZEL_Parachutes/Parachute_Backpack/Data/ZEL_Parachute_Backpack_NMO.edds"
+}

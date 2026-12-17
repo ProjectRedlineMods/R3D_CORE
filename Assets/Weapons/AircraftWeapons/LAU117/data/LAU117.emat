@@ -1,0 +1,4 @@
+MatPBRBasic {
+ BCRMap "{F7021A7D0C1E9804}Assets/Weapons/AircraftWeapons/LAU117/data/LAU117_BCR.edds"
+ NMOMap "{B80AF1BF0A2AD99F}Assets/Weapons/AircraftWeapons/LAU117/data/LAU117_NMO.edds"
+}

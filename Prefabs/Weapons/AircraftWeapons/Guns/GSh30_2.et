@@ -1,0 +1,100 @@
+GenericEntity : "{EFC76BFD1984F44D}Prefabs/Weapons/Core/Cannon_base.et" {
+ ID "436C4A8B359449A4"
+ components {
+  WeaponSoundComponent "{5A8685198A9AEEDD}" {
+   Filenames {
+    "{FDBAF947936E1744}Sounds/Weapons/HeavyWeapons/M242/Weapons_HeavyWeapons_M242_Shot.acp" "{310B4870AE881477}Sounds/Weapons/HeavyWeapons/M242/Weapons_HeavyWeapons_M242_Handling.acp"
+   }
+   IncludeInactive 1
+  }
+  MeshObject "{CFBAA4B701F95D69}" {
+   Object "{D94B9A2224D21918}Assets/Weapons/AircraftWeapons/GSh30_2/GSh30_2.xob"
+  }
+  RigidBody "{62BADD215007119F}" {
+   SimState None
+  }
+  SCR_WeaponAttachmentsStorageComponent "{51F080D5CE45A1A2}" {
+   Attributes SCR_ItemAttributeCollection "{51F080D5C64F12C5}" {
+    ItemDisplayName WeaponUIInfo "{5D667A653DFFE3CB}" {
+     Name "GSh-30-2"
+     Description "Twin-barrel 30 mm aircraft cannon (Su-25)"
+    }
+   }
+  }
+  WeaponComponent "{CFBAA4B706BA66E8}" {
+   components {
+    MuzzleComponent "{50F64C4591CD7AA6}" {
+     components {
+      CaseEjectingEffectComponent "{5122AAD190FCA21D}" {
+       Enabled 0
+      }
+      SCR_MuzzleEffectComponent "{C9B3271BB22CDB68}" {
+       Enabled 0
+      }
+      SCR_MuzzleEffectComponent "{CA2352B5F719D7F1}" {
+       ParticleEffect "{23878DC070F74657}Particles/Weapons/AircraftWeapons/GSh30_2/Muzzle_GSh30_2.ptc"
+       EffectPosition EntitySlotInfo "{629655B9AB4390E6}" {
+        PivotID "barrel_muzzle_01"
+       }
+       ResetOnFire 0
+      }
+      SCR_MuzzleEffectComponent "{41C102E91748AEEC}" {
+       ParticleEffect "{23878DC070F74657}Particles/Weapons/AircraftWeapons/GSh30_2/Muzzle_GSh30_2.ptc"
+       EffectPosition EntitySlotInfo "{3693A07C58EACBF3}" {
+        PivotID "barrel_muzzle_02"
+       }
+       ResetOnFire 0
+      }
+     }
+     MuzzleEndPositions {
+      PointInfo "{B80A64F4B6CFB9BF}" {
+       PivotID "barrel_muzzle_01"
+      }
+      PointInfo "{E7B051B27FC370EF}" {
+       PivotID "barrel_muzzle_02"
+      }
+     }
+     ProjectileSpawnPositions {
+      PointInfo "{50F64C476EC435CA}" {
+       PivotID "barrel_muzzle_01"
+      }
+      PointInfo "{EEC8D300D5C22A10}" {
+       PivotID "barrel_muzzle_02"
+      }
+     }
+     FireModes {
+      BaseFireMode "{B80A64F4A8EF8333}" : "{A512F292D96BCB9F}Prefabs/Weapons/Core/Configs/FireModes/FireMode_Auto.conf" {
+       MaxBurst -1
+       RoundsPerMinute 3000
+       UIName "3000"
+      }
+     }
+     MagazineWell MagazineWellGSh30_2 "{873B169CF436CA7A}" {
+     }
+     DispersionDiameter 0.6
+     DispersionRange 600
+     UIInfo MuzzleUIInfo "{2FBBA72C906C627E}" {
+      m_bShowCaliber 1
+      m_sCaliber "30x165 mm"
+     }
+     ReloadDuration 40
+     MagazinePosition InventoryStorageSlot "{B1F5F4CC17941371}" {
+      PivotID ""
+     }
+     MagazineTemplate "{DB42E904BF23A18C}Prefabs/Weapons/Magazines/Belt_30x165_GSh30_2_250rnd.et"
+    }
+    WeaponAnimationComponent "{60B4EA76EB15F6E0}" {
+     Enabled 0
+    }
+   }
+   UIInfo WeaponUIInfo "{CC3BA6A2C42F09F4}" {
+    Name "GSh-30-2"
+    Description "Twin-barrel 30 mm aircraft cannon (Su-25)"
+    m_bShowWeaponName 1
+   }
+  }
+  RplComponent "{E052E71DCB007AF2}" {
+   "Parent Node From Parent Entity" 1
+  }
+ }
+}

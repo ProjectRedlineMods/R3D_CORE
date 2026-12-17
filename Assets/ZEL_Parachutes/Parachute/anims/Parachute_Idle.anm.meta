@@ -1,0 +1,19 @@
+MetaFileClass {
+ Name "{8B699DE45256B12C}Assets/ZEL_Parachutes/Parachute/anims/Parachute_Idle.anm"
+ Configurations {
+  TXAResourceClass PC {
+   SourcePath "Parachute_AnimationRig_Example.blend"
+   SourceProfile "101_FullBodyABS"
+  }
+  TXAResourceClass XBOX_ONE : PC {
+  }
+  TXAResourceClass XBOX_SERIES : PC {
+  }
+  TXAResourceClass PS4 : PC {
+  }
+  TXAResourceClass HEADLESS : PC {
+  }
+  TXAResourceClass PS5 : PC {
+  }
+ }
+}

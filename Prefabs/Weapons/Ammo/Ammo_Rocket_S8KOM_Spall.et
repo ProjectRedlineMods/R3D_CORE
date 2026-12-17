@@ -1,0 +1,8 @@
+Projectile : "{E05D215E76BE8BE2}Prefabs/Weapons/Ammo/Ammo_Rocket_S5_HEDP_S5KO_Spall.et" {
+ ID "EE9F796293727336"
+ components {
+  ShellMoveComponent "{851AA4A2AE0A5691}" {
+   PenetrationDepth 400
+  }
+ }
+}

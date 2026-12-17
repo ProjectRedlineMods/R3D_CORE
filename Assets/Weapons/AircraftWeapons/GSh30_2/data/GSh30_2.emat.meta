@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{46CE42E5182D54C1}Assets/Weapons/AircraftWeapons/GSh30_2/data/GSh30_2.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

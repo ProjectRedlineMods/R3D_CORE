@@ -1,0 +1,73 @@
+GenericEntity : "{5D3357DC5BFD2F76}Prefabs/Weapons/AircraftWeapons/RocketPods/Pod_B8M1.et" {
+ ID "846C85E8008012A8"
+ components {
+  WeaponComponent "{CFBAA4B706BA66E8}" {
+   components {
+    SCR_RocketEjectorMuzzleComponent "{61A6977B6DC1FE72}" {
+     ProjectilePositions {
+      InventoryStorageSlot Rocket01 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket02 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket03 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket04 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket05 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket06 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket07 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket08 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket09 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket10 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket11 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket12 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket13 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket14 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket15 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket16 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket17 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket18 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket19 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+      InventoryStorageSlot Rocket20 {
+       Prefab "{262F87E9D70C1E2B}Prefabs/Weapons/Ammo/Ammo_Rocket_S8KOM.et"
+      }
+     }
+    }
+   }
+  }
+ }
+}

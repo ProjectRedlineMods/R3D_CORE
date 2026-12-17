@@ -1,0 +1,19 @@
+MetaFileClass {
+ Name "{745172FD44D0A650}Assets/ZEL_Parachutes/Parachute/anims/Parachute_SteerR.anm"
+ Configurations {
+  TXAResourceClass PC {
+   SourcePath "Parachute_AnimationRig_Example.blend"
+   SourceProfile "101_FullBodyABS"
+  }
+  TXAResourceClass XBOX_ONE : PC {
+  }
+  TXAResourceClass XBOX_SERIES : PC {
+  }
+  TXAResourceClass PS4 : PC {
+  }
+  TXAResourceClass HEADLESS : PC {
+  }
+  TXAResourceClass PS5 : PC {
+  }
+ }
+}

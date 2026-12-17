@@ -1,0 +1,69 @@
+//! Cockpit control that steps the MFD brightness up or down (one action per direction on the panel lighting control).
+//! The level is the replicated signal "MFDBrightness" (0..1), set on the server through the airplane controller;
+//! R3D_MFDComponent dims every screen's text, and with it the screens' glow, by that level.
+class R3D_MFDBrightnessAction : ScriptedUserAction
+{
+	static const string SIGNAL = "MFDBrightness";
+	static const float DEFAULT = 0.5;	// until the control is used
+
+	[Attribute("0.1", UIWidgets.Slider, "Brightness change per use; negative dims", "-1 1 0.05")]
+	protected float m_fStep;
+
+	[Attribute("0.1", UIWidgets.Slider, "Lowest brightness", "0 1 0.05")]
+	protected float m_fMin;
+
+	protected ADM_AirplaneControllerComponent m_Controller;
+	protected SignalsManagerComponent m_Signals;
+
+	override void Init(IEntity pOwnerEntity, GenericComponent pManagerComponent)
+	{
+		m_Controller = ADM_AirplaneControllerComponent.Cast(pOwnerEntity.FindComponent(ADM_AirplaneControllerComponent));
+		m_Signals = SignalsManagerComponent.Cast(pOwnerEntity.FindComponent(SignalsManagerComponent));
+	}
+
+	//! Current brightness, DEFAULT until the control has been used
+	static float GetBrightness(SignalsManagerComponent signals)
+	{
+		if (!signals)
+			return DEFAULT;
+		int idx = signals.FindSignal(SIGNAL);
+		if (idx == -1)
+			return DEFAULT;
+		return signals.GetSignalValue(idx);
+	}
+
+	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
+	{
+		if (!Replication.IsServer() || !m_Controller)
+			return;
+		float level = Math.Clamp(GetBrightness(m_Signals) + m_fStep, m_fMin, 1);
+		// round to whole steps so repeated presses land on the same levels
+		level = Math.Round(level * 20) / 20;
+		m_Controller.Rpc_Server_SetSignalValue(SIGNAL, level);
+	}
+
+	override bool GetActionNameScript(out string outName)
+	{
+		string dir = "Up";
+		if (m_fStep < 0)
+			dir = "Down";
+		outName = string.Format("MFD Brightness %1 (%2%%)", dir, Math.Round(GetBrightness(m_Signals) * 100));
+		return true;
+	}
+
+	override bool CanBePerformedScript(IEntity user)
+	{
+		float level = GetBrightness(m_Signals);
+		if (m_fStep > 0 && level >= 1)
+		{
+			SetCannotPerformReason("Full brightness");
+			return false;
+		}
+		if (m_fStep < 0 && level <= m_fMin + 0.001)
+		{
+			SetCannotPerformReason("Minimum brightness");
+			return false;
+		}
+		return true;
+	}
+}
