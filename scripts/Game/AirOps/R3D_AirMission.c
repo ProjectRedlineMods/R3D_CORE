@@ -1,0 +1,1481 @@
+// Arma Reforger (Enfusion) - R3D air missions: a route of waypoints with actions, placed in a world (World Editor)
+// or saved as a prefab template, flown by an AI crew on R3D_AutopilotComponent. The Workbench side (drawing,
+// validation, preview, the R3D Air Mission tool) is in this file under #ifdef WORKBENCH and in
+// scripts/WorkbenchGame/AirOps/R3D_AirMissionTool.c. Design: docs/AI_FLYING_PLAN.md section 7, docs/AIR_MISSIONS.md.
+
+//! What a waypoint's altitude is measured from
+enum R3D_EAirAltRef
+{
+	AGL,	//!< above the ground under the point
+	ASL		//!< above sea level
+}
+
+//! When a mission starts by itself
+enum R3D_EAirMissionStart
+{
+	GAME_START,	//!< when the world starts (after the start delay)
+	MANUAL		//!< only when something calls R3D_AirMissionEntity.StartMission (Scenario Framework, a trigger, a script)
+}
+
+//------------------------------------------------------------------------------------------------
+//! One step a mission does at a waypoint. Begin runs once; Update is called every tick until it returns true.
+//! Subclasses are picked from a dropdown in the waypoint's action list (BaseContainerProps).
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction
+{
+	[Attribute("", UIWidgets.EditBox, "Note shown in the editor")]
+	string m_sNote;
+
+	void Begin(R3D_AirMissionRun run);
+
+	bool Update(R3D_AirMissionRun run)
+	{
+		return true;
+	}
+
+	//! Short text for the waypoint label in the World Editor
+	string Describe()
+	{
+		return ClassName().Substring(14, ClassName().Length() - 14);	// after "R3D_AirAction_"
+	}
+
+	//! Validation of this action at its waypoint (Workbench): problems are added to the list
+	void Check(R3D_AirMissionEntity mission, int index, notnull array<string> problems);
+
+	//! The drop run, attack run and the like: the leg into this waypoint should be straight and long enough
+	float WantsStraightRun()
+	{
+		return 0;
+	}
+}
+
+//! Fly the following legs at this speed (until another speed is set or a waypoint sets its own)
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction_SetSpeed : R3D_AirAction
+{
+	[Attribute("300", UIWidgets.EditBox, "Speed, km/h")]
+	float m_fKmh;
+
+	override void Begin(R3D_AirMissionRun run)
+	{
+		run.m_fSpeedKmh = m_fKmh;
+		if (run.GetAutopilot())
+			run.GetAutopilot().SetTargets(run.GetAutopilot().GetWantedAltitude(), m_fKmh);
+	}
+
+	override string Describe()
+	{
+		return string.Format("Speed %1", Math.Round(m_fKmh));
+	}
+}
+
+//! Flap lever (0 up, 1 full)
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction_SetFlaps : R3D_AirAction
+{
+	[Attribute("0.5", UIWidgets.Slider, "Flap lever: 0 up, 1 full", "0 1 0.05")]
+	float m_fLever;
+
+	override void Begin(R3D_AirMissionRun run)
+	{
+		if (run.GetInput())
+			run.GetInput().SetPilotFlaps(m_fLever);
+	}
+
+	override string Describe()
+	{
+		return string.Format("Flaps %1", m_fLever);
+	}
+}
+
+//! Cargo ramp to a state of its R3D_ToggleAircraftRampAction (open or closed state of the aircraft's catalog entry
+//! when the name is empty); waits while it moves
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction_SetRamp : R3D_AirAction
+{
+	[Attribute("1", UIWidgets.CheckBox, "Open (else closed)")]
+	bool m_bOpen;
+
+	[Attribute("", UIWidgets.EditBox, "Ramp state name (R3D_RampState Name); empty: the aircraft's open / closed state")]
+	string m_sState;
+
+	protected float m_fDoneAt;
+
+	override void Begin(R3D_AirMissionRun run)
+	{
+		string state = m_sState;
+		if (state.IsEmpty())
+		{
+			if (m_bOpen)
+				state = run.GetDef().m_sRampOpenState;
+			else
+				state = run.GetDef().m_sRampClosedState;
+		}
+		R3D_ToggleAircraftRampAction ramp = run.GetRamp();
+		if (ramp)
+			ramp.SetStateByName(state);
+		m_fDoneAt = run.Now() + run.GetDef().m_fRampSeconds;
+	}
+
+	override bool Update(R3D_AirMissionRun run)
+	{
+		return run.Now() >= m_fDoneAt;
+	}
+
+	override string Describe()
+	{
+		if (m_bOpen)
+			return "Ramp open";
+		return "Ramp closed";
+	}
+}
+
+//! Circle the waypoint for a time
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction_Orbit : R3D_AirAction
+{
+	[Attribute("120", UIWidgets.EditBox, "Seconds")]
+	float m_fSeconds;
+
+	[Attribute("0", UIWidgets.EditBox, "Radius, metres (0: twice the turning radius at the speed)")]
+	float m_fRadius;
+
+	[Attribute("0", UIWidgets.CheckBox, "Turn right (clockwise seen from above)")]
+	bool m_bRight;
+
+	protected float m_fDoneAt;
+
+	override void Begin(R3D_AirMissionRun run)
+	{
+		R3D_AutopilotComponent ap = run.GetAutopilot();
+		if (!ap)
+			return;
+		float r = m_fRadius;
+		if (r <= 0)
+			r = 2 * ap.TurnRadius(run.m_fSpeedKmh);
+		vector p = run.GetWaypointPos(run.GetIndex());
+		ap.EngageOrbit(p, r, m_bRight, p[1], run.m_fSpeedKmh);
+		m_fDoneAt = run.Now() + m_fSeconds;
+	}
+
+	override bool Update(R3D_AirMissionRun run)
+	{
+		return run.Now() >= m_fDoneAt;
+	}
+
+	override string Describe()
+	{
+		return string.Format("Orbit %1 s", Math.Round(m_fSeconds));
+	}
+}
+
+//! Hold the present heading and altitude for a time
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction_Wait : R3D_AirAction
+{
+	[Attribute("30", UIWidgets.EditBox, "Seconds")]
+	float m_fSeconds;
+
+	protected float m_fDoneAt;
+
+	override void Begin(R3D_AirMissionRun run)
+	{
+		R3D_AutopilotComponent ap = run.GetAutopilot();
+		IEntity a = run.GetAircraft();
+		if (ap && a && !run.OnGround())
+			ap.EngageHold(a.GetYawPitchRoll()[0], ap.GetWantedAltitude(), run.m_fSpeedKmh);
+		m_fDoneAt = run.Now() + m_fSeconds;
+	}
+
+	override bool Update(R3D_AirMissionRun run)
+	{
+		return run.Now() >= m_fDoneAt;
+	}
+
+	override string Describe()
+	{
+		return string.Format("Wait %1 s", Math.Round(m_fSeconds));
+	}
+}
+
+//! Jump light (R3D_ParatroopDropComponent): GREEN starts the stick of whoever is aboard as passengers
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction_JumpLight : R3D_AirAction
+{
+	[Attribute("1", UIWidgets.ComboBox, "Light", "", ParamEnumArray.FromEnum(R3D_EJumpLight))]
+	R3D_EJumpLight m_eLight;
+
+	override void Begin(R3D_AirMissionRun run)
+	{
+		if (run.GetDrop())
+			run.GetDrop().SetJumpLight(m_eLight);
+	}
+
+	override string Describe()
+	{
+		return "Light " + typename.EnumToString(R3D_EJumpLight, m_eLight);
+	}
+}
+
+//! Release the cargo in the hold (R3D_AircraftCargoComponent) on its parachutes
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction_DropCargo : R3D_AirAction
+{
+	override void Begin(R3D_AirMissionRun run)
+	{
+		string why;
+		if (run.GetDrop())
+			why = run.GetDrop().WhyNoAirdrop();
+		if (!why.IsEmpty())
+		{
+			run.Fail("cargo not dropped: " + why);
+			return;
+		}
+		if (run.GetDrop())
+			run.m_Dropped = run.GetDrop().DropCargo();
+		run.Log(string.Format("cargo dropped: %1", run.m_Dropped));
+	}
+
+	override float WantsStraightRun()
+	{
+		return 2000;
+	}
+
+	override string Describe()
+	{
+		return "Drop cargo";
+	}
+}
+
+//! Every passenger jumps (the stick goes on the green light); done when the last is out (or after 30 s)
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction_Paradrop : R3D_AirAction
+{
+	protected float m_fGiveUp;
+
+	override void Begin(R3D_AirMissionRun run)
+	{
+		m_fGiveUp = run.Now() + 30;
+		if (run.GetDrop())
+			run.GetDrop().SetJumpLight(R3D_EJumpLight.GREEN);
+	}
+
+	override bool Update(R3D_AirMissionRun run)
+	{
+		R3D_ParatroopDropComponent drop = run.GetDrop();
+		if (!drop)
+			return true;
+		if (run.Now() - (m_fGiveUp - 30) < 2 || (drop.IsDropping() && run.Now() < m_fGiveUp))
+			return false;
+		drop.SetJumpLight(R3D_EJumpLight.OFF);
+		return true;
+	}
+
+	override float WantsStraightRun()
+	{
+		return 2000;
+	}
+
+	override string Describe()
+	{
+		return "Paradrop";
+	}
+}
+
+//! Land on an airfield's runway (R3D_Airfields) and stop on it
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction_Land : R3D_AirAction
+{
+	[Attribute("Arland", UIWidgets.EditBox, "Airfield name")]
+	string m_sAirfield;
+
+	[Attribute("", UIWidgets.EditBox, "Runway name (empty: the first)")]
+	string m_sRunway;
+
+	[Attribute("900", UIWidgets.EditBox, "Give up (and go on with the mission) after this many seconds")]
+	float m_fTimeout;
+
+	protected R3D_AirfieldRunway m_Runway;
+	protected int m_iTries;
+
+	protected float m_fGiveUp;
+
+	override void Begin(R3D_AirMissionRun run)
+	{
+		m_fGiveUp = run.Now() + m_fTimeout;
+		R3D_AirfieldRunway r = R3D_AirMissionEntity.FindRunway(m_sAirfield, m_sRunway);
+		if (!r || !run.GetAutopilot())
+		{
+			run.Fail("no runway " + m_sAirfield + " " + m_sRunway);
+			m_fGiveUp = 0;
+			return;
+		}
+		m_Runway = r;
+		m_iTries = 0;
+		run.GetAutopilot().EngageLandingRunway(r);
+	}
+
+	override bool Update(R3D_AirMissionRun run)
+	{
+		R3D_AutopilotComponent ap = run.GetAutopilot();
+		if (!ap)
+			return true;
+		if (run.Now() > m_fGiveUp)
+		{
+			if (m_fGiveUp > 0)
+				run.Fail("Land: not down after " + m_fTimeout + " s");
+			return true;
+		}
+		if (ap.GetMode() == R3D_EAutopilotMode.LAND)
+			return ap.GetLandPhase() == R3D_ELandPhase.STOPPED;
+		if (run.OnGround())
+			return true;	// the autopilot lets go once stopped on the runway
+		// in the air and not landing: the landing was called off (runway blocked, too heavy, missed twice)
+		if (m_iTries < 2)
+		{
+			m_iTries++;
+			run.Log("landing called off, trying again");
+			ap.EngageLandingRunway(m_Runway);
+			return false;
+		}
+		run.Fail("Land: called off on " + m_sAirfield + " " + m_sRunway);
+		run.m_bAirborneAfterFail = true;
+		return true;
+	}
+
+	override void Check(R3D_AirMissionEntity mission, int index, notnull array<string> problems)
+	{
+		R3D_AirfieldRunway r = R3D_AirMissionEntity.FindRunway(m_sAirfield, m_sRunway);
+		if (!r)
+		{
+			problems.Insert(string.Format("WP %1: Land: no runway '%2' at airfield '%3' (in this world)", index, m_sRunway, m_sAirfield));
+			return;
+		}
+		vector from = mission.GetWaypointWorld(index);
+		vector to = r.GetThreshold(null);
+		vector leg = to - from;
+		leg[1] = 0;
+		float off = Math.AbsFloat(SCR_Math.DeltaAngle(leg.ToYaw(), r.GetDir().ToYaw()));
+		if (off > 60)
+			problems.Insert(string.Format("WP %1: Land: the waypoint is %3 deg off runway %2's approach line (the autopilot flies a pattern onto final; put it out on the extended centreline for a straight-in)", index, r.m_sName, Math.Round(off)));
+	}
+
+	override string Describe()
+	{
+		return "Land " + m_sAirfield + " " + m_sRunway;
+	}
+}
+
+//! On the ground: taxi to an airfield taxi node (R3D_AirfieldTaxiNode name, e.g. the dump or parking)
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction_Taxi : R3D_AirAction
+{
+	[Attribute("Arland", UIWidgets.EditBox, "Airfield name")]
+	string m_sAirfield;
+
+	[Attribute("", UIWidgets.EditBox, "Taxi node or airfield spot name (e.g. Supply dump)")]
+	string m_sNode;
+
+	protected float m_fGiveUp;
+	protected float m_fBegun;
+
+	override void Begin(R3D_AirMissionRun run)
+	{
+		m_fBegun = run.Now();
+		m_fGiveUp = m_fBegun + 600;
+		R3D_AirfieldData af = R3D_AirMissionEntity.FindAirfield(m_sAirfield);
+		string node = m_sNode;
+		if (af && af.FindNode(node) < 0 && af.FindSpot(node))
+			node = af.FindSpot(node).m_sNode;	// a spot name (the supply dump, a parking place): its taxi node
+		if (!run.OnGround())
+		{
+			run.Fail("Taxi: not on the ground");
+			m_fGiveUp = 0;
+			return;
+		}
+		if (!af || !run.GetAutopilot() || !run.GetAutopilot().EngageTaxiTo(af, node))
+		{
+			run.Fail("cannot taxi to " + m_sAirfield + " " + m_sNode);
+			m_fGiveUp = 0;
+		}
+	}
+
+	override bool Update(R3D_AirMissionRun run)
+	{
+		R3D_AutopilotComponent ap = run.GetAutopilot();
+		if (!ap || run.Now() > m_fGiveUp)
+			return true;
+		if (run.Now() < m_fBegun + 2)
+			return false;	// the remaining distance is filled in on the autopilot's next frames
+		return ap.GetMode() != R3D_EAutopilotMode.TAXI || ap.GetTaxiRemaining() < 3;
+	}
+
+	override string Describe()
+	{
+		return "Taxi " + m_sNode;
+	}
+}
+
+//! Take off from an airfield's runway (from the ground; climbs out and holds the runway heading)
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction_Takeoff : R3D_AirAction
+{
+	[Attribute("Arland", UIWidgets.EditBox, "Airfield name")]
+	string m_sAirfield;
+
+	[Attribute("", UIWidgets.EditBox, "Runway name (empty: the first)")]
+	string m_sRunway;
+
+	protected float m_fGiveUp;
+	protected float m_fBegun;
+
+	override void Begin(R3D_AirMissionRun run)
+	{
+		m_fGiveUp = run.Now() + 600;
+		m_fBegun = run.Now();
+		if (!run.OnGround())
+		{
+			m_fGiveUp = 0;	// still flying (a landing was called off): nothing to take off from
+			return;
+		}
+		R3D_AirfieldRunway r = R3D_AirMissionEntity.FindRunway(m_sAirfield, m_sRunway);
+		if (!r || !run.GetAutopilot())
+		{
+			run.Fail("no runway " + m_sAirfield + " " + m_sRunway);
+			m_fGiveUp = 0;
+			return;
+		}
+		// not on the runway yet: taxi to its line-up spot first and turn onto it from there
+		R3D_AirfieldData af = R3D_AirMissionEntity.FindAirfield(m_sAirfield);
+		R3D_AirfieldSpot hold;
+		if (af)
+			hold = af.FindSpotOfType(R3D_EAirfieldSpot.RUNWAY_HOLD, r.m_sName);
+		IEntity a = run.GetAircraft();
+		bool onRunway = a && vector.DistanceXZ(a.GetOrigin(), r.GetThreshold(null)) < 150;
+		if (!onRunway && hold && run.GetAutopilot().EngageTaxiTo(af, hold.m_sNode))
+		{
+			run.GetAutopilot().SetTakeoffAfterTaxi(r);
+			run.Log("taxi to " + hold.m_sNode + ", then take off from " + r.m_sName);
+			return;
+		}
+		run.GetAutopilot().EngageTakeoffRunway(r);
+	}
+
+	override bool Update(R3D_AirMissionRun run)
+	{
+		R3D_AutopilotComponent ap = run.GetAutopilot();
+		if (!ap || run.Now() > m_fGiveUp)
+			return true;
+		if (ap.GetMode() == R3D_EAutopilotMode.HOLD)
+			return true;
+		if (ap.GetMode() == R3D_EAutopilotMode.OFF && run.Now() > m_fBegun + 3 && run.OnGround())
+		{
+			run.Fail("Takeoff: rejected on " + m_sAirfield + " " + m_sRunway);
+			run.Finish("takeoff rejected", true);
+			return true;
+		}
+		return false;
+	}
+
+	override void Check(R3D_AirMissionEntity mission, int index, notnull array<string> problems)
+	{
+		if (!R3D_AirMissionEntity.FindRunway(m_sAirfield, m_sRunway))
+			problems.Insert(string.Format("WP %1: Takeoff: no runway '%2' at airfield '%3' (in this world)", index, m_sRunway, m_sAirfield));
+	}
+
+	override string Describe()
+	{
+		return "Takeoff " + m_sAirfield + " " + m_sRunway;
+	}
+}
+
+//! A message to every player of a faction
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction_Notify : R3D_AirAction
+{
+	[Attribute("", UIWidgets.EditBox, "Faction key (empty: the mission's faction)")]
+	string m_sFaction;
+
+	[Attribute("", UIWidgets.EditBox, "Text")]
+	string m_sText;
+
+	override void Begin(R3D_AirMissionRun run)
+	{
+		string key = m_sFaction;
+		if (key.IsEmpty())
+			key = run.GetMission().m_sFaction;
+		run.Log("notify " + key + ": " + m_sText);
+		array<int> players = {};
+		GetGame().GetPlayerManager().GetPlayers(players);
+		foreach (int id : players)
+		{
+			Faction f = SCR_FactionManager.SGetPlayerFaction(id);
+			if (f && f.GetFactionKey() == key)
+				R3D_AirResupplySystem.NotifyPlayer(id, m_sText);
+		}
+	}
+
+	override string Describe()
+	{
+		return "Notify";
+	}
+}
+
+//! The aircraft and its crew are removed; the mission ends
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction_Despawn : R3D_AirAction
+{
+	override void Begin(R3D_AirMissionRun run)
+	{
+		run.Finish("despawned", true);
+	}
+
+	override string Describe()
+	{
+		return "Despawn";
+	}
+}
+
+//------------------------------------------------------------------------------------------------
+//! A point on the route. The position is relative to the mission entity (moved with it; a gizmo per point in the
+//! World Editor); its y is not used: the altitude is m_fAltitude above the ground (AGL) or above sea level (ASL).
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sName")]
+class R3D_AirWaypoint
+{
+	[Attribute("", UIWidgets.EditBox, "Name (labels and the log)")]
+	string m_sName;
+
+	[Attribute("0 0 0", params: "inf inf purpose=coords space=entity", desc: "Position relative to the mission entity (y not used)")]
+	vector m_vPosition;
+
+	[Attribute("300", UIWidgets.EditBox, "Altitude, metres")]
+	float m_fAltitude;
+
+	[Attribute("0", UIWidgets.ComboBox, "Altitude measured from", "", ParamEnumArray.FromEnum(R3D_EAirAltRef))]
+	R3D_EAirAltRef m_eAltRef;
+
+	[Attribute("0", UIWidgets.EditBox, "Speed on the leg to this point, km/h (0: the mission's speed now)")]
+	float m_fSpeedKmh;
+
+	[Attribute(desc: "Done in order on arrival")]
+	ref array<ref R3D_AirAction> m_aActions;
+}
+
+//------------------------------------------------------------------------------------------------
+class R3D_AirMissionEntityClass : GenericEntityClass
+{
+}
+
+//! An air mission: aircraft, crew, cargo and a route. Starts by itself at the game start or when StartMission is
+//! called (server); spawns the aircraft at the first waypoint and flies the route, doing each waypoint's actions.
+class R3D_AirMissionEntity : GenericEntity
+{
+	[Attribute("", UIWidgets.ResourceNamePicker, "Aircraft prefab (needs R3D_AutopilotComponent), e.g. the C-130 or A-10", "et", category: "Aircraft")]
+	ResourceName m_sAircraft;
+
+	[Attribute("US", UIWidgets.EditBox, "Faction key (crew, messages)", category: "Aircraft")]
+	string m_sFaction;
+
+	[Attribute("", UIWidgets.ResourceNamePicker, "Crew character (empty: the aircraft's air resupply catalog entry)", "et", category: "Aircraft")]
+	ResourceName m_sCrewPrefab;
+
+	[Attribute("", UIWidgets.ResourceNamePicker, "Cargo loaded in the hold at the start (e.g. an airdrop pallet; empty: none)", "et", category: "Aircraft")]
+	ResourceName m_sCargoPrefab;
+
+	[Attribute("", UIWidgets.ResourceNamePicker, "Paratroopers: a group prefab whose members sit in the cargo seats at the start (empty: none)", "et", category: "Aircraft")]
+	ResourceName m_sTroopGroup;
+
+	[Attribute("8", UIWidgets.EditBox, "Paratroopers: at most this many", category: "Aircraft")]
+	int m_iTroops;
+
+	[Attribute("300", UIWidgets.EditBox, "Speed, km/h, until a waypoint or action sets another", category: "Flight")]
+	float m_fSpeedKmh;
+
+	[Attribute("0", UIWidgets.CheckBox, "Start on the ground at the first waypoint, engines off (for a Takeoff action there); else in the air at its altitude and speed", category: "Flight")]
+	bool m_bStartOnGround;
+
+	[Attribute("1", UIWidgets.CheckBox, "Remove the aircraft after the last waypoint", category: "Flight")]
+	bool m_bDespawnAtEnd;
+
+	[Attribute("0", UIWidgets.ComboBox, "Starts", "", ParamEnumArray.FromEnum(R3D_EAirMissionStart), category: "Start")]
+	R3D_EAirMissionStart m_eStart;
+
+	[Attribute("5", UIWidgets.EditBox, "Seconds after the world starts (GAME_START)", category: "Start")]
+	float m_fStartDelay;
+
+	[Attribute("3600", UIWidgets.EditBox, "Hard limit: the aircraft is removed this many seconds after the start", category: "Start")]
+	float m_fMaxSeconds;
+
+	[Attribute("60", UIWidgets.EditBox, "Validation: least height above the ground on a leg, metres", category: "Validation")]
+	float m_fMinClearance;
+
+	[Attribute("30", UIWidgets.EditBox, "Validation: bank angle the turns are flown at, degrees", category: "Validation")]
+	float m_fBankDeg;
+
+	[Attribute("10", UIWidgets.EditBox, "Validation: steepest climb, percent", category: "Validation")]
+	float m_fMaxClimbPct;
+
+	[Attribute(desc: "The route", category: "Route")]
+	ref array<ref R3D_AirWaypoint> m_aWaypoints;
+
+	protected ref R3D_AirMissionRun m_Run;
+
+	protected bool m_bPlaced;	// from a world or prefab source (not spawned bare by a script)
+
+	void R3D_AirMissionEntity(IEntitySource src, IEntity parent)
+	{
+		m_bPlaced = src != null;
+		SetEventMask(EntityEvent.INIT);
+	}
+
+	override void EOnInit(IEntity owner)
+	{
+		if (!m_bPlaced || !GetGame().InPlayMode() || !Replication.IsServer())
+			return;
+		if (m_eStart == R3D_EAirMissionStart.GAME_START)
+			GetGame().GetCallqueue().CallLater(StartAuto, Math.Max(m_fStartDelay, 0.1) * 1000);
+	}
+
+	void ~R3D_AirMissionEntity()
+	{
+		if (m_Run && !m_Run.IsOver())
+			m_Run.Finish("the mission entity was removed", true);
+	}
+
+	protected void StartAuto()
+	{
+		string why = StartMission();
+		if (!why.IsEmpty())
+			Print("R3D_AirMission " + GetName() + ": not started: " + why, LogLevel.WARNING);
+	}
+
+	//! Server: start the mission (once at a time). "" when started, else why not.
+	string StartMission()
+	{
+		if (!Replication.IsServer())
+			return "Only the server starts air missions";
+		if (m_Run && !m_Run.IsOver())
+			return "Already flying";
+		if (!m_aWaypoints || m_aWaypoints.IsEmpty())
+			return "No waypoints";
+		m_Run = new R3D_AirMissionRun();
+		string why = m_Run.Start(this);
+		if (!why.IsEmpty())
+		{
+			m_Run.Finish(why, true);
+			m_Run = null;
+		}
+		return why;
+	}
+
+	R3D_AirMissionRun GetRun()
+	{
+		return m_Run;
+	}
+
+	int CountWaypoints()
+	{
+		if (!m_aWaypoints)
+			return 0;
+		return m_aWaypoints.Count();
+	}
+
+	R3D_AirWaypoint GetWaypoint(int i)
+	{
+		return m_aWaypoints[i];
+	}
+
+	//! A waypoint's world position, y = its altitude above sea level
+	vector GetWaypointWorld(int i)
+	{
+		R3D_AirWaypoint wp = m_aWaypoints[i];
+		vector p = CoordToParent(Vector(wp.m_vPosition[0], 0, wp.m_vPosition[2]));
+		if (wp.m_eAltRef == R3D_EAirAltRef.ASL)
+			p[1] = wp.m_fAltitude;
+		else
+			p[1] = Math.Max(GetWorld().GetSurfaceY(p[0], p[2]), 0) + wp.m_fAltitude;
+		return p;
+	}
+
+	//! Speed on the leg to waypoint i if the mission is at `current` before it (km/h)
+	float LegSpeed(int i, float current)
+	{
+		if (m_aWaypoints[i].m_fSpeedKmh > 0)
+			return m_aWaypoints[i].m_fSpeedKmh;
+		return current;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static R3D_AirfieldData FindAirfield(string name)
+	{
+		array<ref R3D_AirfieldData> all = R3D_Airfields.GetAll();
+		if (!all)
+			return null;
+		foreach (R3D_AirfieldData af : all)
+		{
+			if (af.m_sName == name)
+				return af;
+		}
+		return null;
+	}
+
+	static R3D_AirfieldRunway FindRunway(string airfield, string runway)
+	{
+		R3D_AirfieldData af = FindAirfield(airfield);
+		if (!af || !af.m_aRunways || af.m_aRunways.IsEmpty())
+			return null;
+		if (runway.IsEmpty())
+			return af.m_aRunways[0];
+		foreach (R3D_AirfieldRunway r : af.m_aRunways)
+		{
+			if (r.m_sName == runway)
+				return r;
+		}
+		return null;
+	}
+
+	//! Turning radius at a speed and bank (metres)
+	static float TurnRadiusAt(float speedKmh, float bankDeg)
+	{
+		float v = speedKmh / 3.6;
+		return v * v / (9.81 * Math.Tan(Math.Clamp(bankDeg, 5, 60) * Math.DEG2RAD));
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! The route checked the way the editor shows it: terrain clearance along the legs, turns the aircraft can make
+	//! at its speed and bank, climbs, and each action's own checks. One line per problem; badLegs[i] true when the
+	//! leg into waypoint i has a problem.
+	void Validate(notnull array<string> problems, array<bool> badLegs = null)
+	{
+		int n = CountWaypoints();
+		if (badLegs)
+		{
+			badLegs.Clear();
+			for (int b = 0; b < n; b++)
+				badLegs.Insert(false);
+		}
+		if (n == 0)
+		{
+			problems.Insert("No waypoints");
+			return;
+		}
+		float minClear = m_fMinClearance;
+		float bank = m_fBankDeg;
+		float maxClimb = m_fMaxClimbPct;
+		if (bank <= 0)
+			bank = 30;
+		if (maxClimb <= 0)
+			maxClimb = 10;
+		BaseWorld world = GetWorld();
+		float speed = m_fSpeedKmh;
+		for (int i = 0; i < n; i++)
+		{
+			R3D_AirWaypoint wp = m_aWaypoints[i];
+			float legSpeed = LegSpeed(i, speed);	// flown into this point and through the turn before it
+			speed = legSpeed;
+			if (wp.m_aActions)
+			{
+				foreach (R3D_AirAction act : wp.m_aActions)
+				{
+					if (!act)
+						continue;
+					act.Check(this, i, problems);
+					if (R3D_AirAction_SetSpeed.Cast(act))
+						speed = R3D_AirAction_SetSpeed.Cast(act).m_fKmh;	// from this point on
+				}
+			}
+			if (i == 0)
+				continue;
+			vector a = GetWaypointWorld(i - 1);
+			vector c = GetWaypointWorld(i);
+			vector flat = c - a;
+			flat[1] = 0;
+			float len = flat.Length();
+			bool bad;
+			// terrain clearance (a leg from or to a point on the ground is a takeoff or landing leg: not checked)
+			bool groundLeg = IsGroundPoint(i - 1) || IsGroundPoint(i);
+			if (!groundLeg && len > 1)
+			{
+				float worst = 1e9;
+				vector worstAt;
+				float steps = Math.Max(2, Math.Ceil(len / 50));
+				for (int s = 0; s <= steps; s++)
+				{
+					vector p = a + (c - a) * (s / steps);
+					float clear = p[1] - Math.Max(world.GetSurfaceY(p[0], p[2]), 0);
+					if (clear < worst)
+					{
+						worst = clear;
+						worstAt = p;
+					}
+				}
+				if (worst < minClear)
+				{
+					problems.Insert(string.Format("Leg %1-%2: %3 m above the ground at %4 (least %5 m)", i - 1, i, Math.Round(worst), Grid(worstAt), Math.Round(minClear)));
+					bad = true;
+				}
+			}
+			// climb / descent
+			if (!groundLeg && len > 1)
+			{
+				float pct = (c[1] - a[1]) / len * 100;
+				if (pct > maxClimb)
+				{
+					problems.Insert(string.Format("Leg %1-%2: climbs %3 %% (steepest %4 %%)", i - 1, i, Math.Round(pct), Math.Round(maxClimb)));
+					bad = true;
+				}
+				else if (pct < -maxClimb * 1.5)
+				{
+					problems.Insert(string.Format("Leg %1-%2: descends %3 %%", i - 1, i, Math.Round(-pct)));
+					bad = true;
+				}
+			}
+			// the turn at the previous point: the turn starts this far before it, so both legs must be longer
+			if (i >= 2)
+			{
+				vector inLeg = a - GetWaypointWorld(i - 2);
+				inLeg[1] = 0;
+				float turn = Math.AbsFloat(SCR_Math.DeltaAngle(inLeg.ToYaw(), flat.ToYaw()));
+				float lead = TurnRadiusAt(legSpeed, bank) * Math.Tan(Math.Min(turn, 170) * 0.5 * Math.DEG2RAD);
+				if (lead > Math.Min(inLeg.Length(), len))
+				{
+					problems.Insert(string.Format("WP %1: %2 deg turn at %3 km/h needs %4 m of leg (legs %5 m and %6 m)", i - 1, Math.Round(turn), Math.Round(legSpeed), Math.Round(lead), Math.Round(inLeg.Length()), Math.Round(len)));
+					bad = true;
+				}
+			}
+			// drop runs and the like want a straight leg in
+			if (wp.m_aActions)
+			{
+				foreach (R3D_AirAction act2 : wp.m_aActions)
+				{
+					if (act2 && act2.WantsStraightRun() > len)
+					{
+						problems.Insert(string.Format("WP %1: %2 run-in is %3 m (wants %4 m straight)", i, act2.Describe(), Math.Round(len), Math.Round(act2.WantsStraightRun())));
+						bad = true;
+					}
+				}
+			}
+			if (badLegs && bad)
+				badLegs[i] = true;
+		}
+	}
+
+	//! A point at or near the ground (takeoff, landing or taxi)
+	bool IsGroundPoint(int i)
+	{
+		vector p = GetWaypointWorld(i);
+		return p[1] - Math.Max(GetWorld().GetSurfaceY(p[0], p[2]), 0) < 20;
+	}
+
+	//! Seconds from the start to each waypoint, flying the legs straight at their speeds (the editor's ETA)
+	void ComputeEtas(notnull array<float> etas)
+	{
+		etas.Clear();
+		float t, speed = m_fSpeedKmh;
+		for (int i = 0; i < CountWaypoints(); i++)
+		{
+			speed = LegSpeed(i, speed);
+			if (i > 0)
+			{
+				vector d = GetWaypointWorld(i) - GetWaypointWorld(i - 1);
+				t += d.Length() / Math.Max(speed / 3.6, 1);
+			}
+			etas.Insert(t);
+			R3D_AirWaypoint wp = m_aWaypoints[i];
+			if (!wp.m_aActions)
+				continue;
+			foreach (R3D_AirAction act : wp.m_aActions)
+			{
+				if (R3D_AirAction_SetSpeed.Cast(act))
+					speed = R3D_AirAction_SetSpeed.Cast(act).m_fKmh;
+				else if (R3D_AirAction_Orbit.Cast(act))
+					t += R3D_AirAction_Orbit.Cast(act).m_fSeconds;
+				else if (R3D_AirAction_Wait.Cast(act))
+					t += R3D_AirAction_Wait.Cast(act).m_fSeconds;
+			}
+		}
+	}
+
+	static string Grid(vector p)
+	{
+		return string.Format("%1 %2", Math.Round(p[0]), Math.Round(p[2]));
+	}
+
+#ifdef WORKBENCH
+	//------------------------------------------------------------------------------------------------
+	// World Editor: the route drawn in the viewport, checked as it is edited, with a ghost aircraft preview
+	protected bool m_bPreview;
+	protected float m_fPreviewStart;
+	protected float m_fPreviewRate = 4;
+	protected ref array<string> m_aProblems = {};
+	protected ref array<bool> m_aBadLegs = {};
+	protected ref array<float> m_aEtas = {};
+	protected bool m_bChecked;
+
+	override int _WB_GetAfterWorldUpdateSpecs(IEntitySource src)
+	{
+		return EEntityFrameUpdateSpecs.CALL_WHEN_ENTITY_VISIBLE | EEntityFrameUpdateSpecs.CALL_WHEN_ENTITY_SELECTED;
+	}
+
+	override bool _WB_OnKeyChanged(BaseContainer src, string key, BaseContainerList ownerContainers, IEntity parent)
+	{
+		m_bChecked = false;
+		return super._WB_OnKeyChanged(src, key, ownerContainers, parent);
+	}
+
+	//! Re-run the checks (after an edit; the tool calls it too)
+	void Recheck(bool print = false)
+	{
+		m_aProblems.Clear();
+		Validate(m_aProblems, m_aBadLegs);
+		ComputeEtas(m_aEtas);
+		m_bChecked = true;
+		if (!print)
+			return;
+		if (m_aProblems.IsEmpty())
+			Print(string.Format("R3D Air Mission %1: route OK, %2 waypoints, %3", GetName(), CountWaypoints(), FormatEta(LastEta())), LogLevel.NORMAL);
+		foreach (string p : m_aProblems)
+			Print("R3D Air Mission " + GetName() + ": " + p, LogLevel.WARNING);
+	}
+
+	float LastEta()
+	{
+		if (m_aEtas.IsEmpty())
+			return 0;
+		return m_aEtas[m_aEtas.Count() - 1];
+	}
+
+	static string FormatEta(float s)
+	{
+		int m = s / 60;
+		int sec = s - m * 60;
+		return string.Format("%1:%2", m, sec.ToString(2));
+	}
+
+	override void _WB_AfterWorldUpdate(float timeSlice)
+	{
+		super._WB_AfterWorldUpdate(timeSlice);
+		int n = CountWaypoints();
+		if (n == 0)
+			return;
+		if (!m_bChecked)
+			Recheck();
+		BaseWorld world = GetWorld();
+		ShapeFlags flags = ShapeFlags.ONCE | ShapeFlags.NOZBUFFER | ShapeFlags.TRANSP;
+		float speed = m_fSpeedKmh;
+		for (int i = 0; i < n; i++)
+		{
+			vector p = GetWaypointWorld(i);
+			vector ground = p;
+			ground[1] = Math.Max(world.GetSurfaceY(p[0], p[2]), 0);
+			R3D_AirWaypoint wp = m_aWaypoints[i];
+			speed = LegSpeed(i, speed);
+			// stalk to the ground, a disc on it, the point itself
+			Line(0xAAFFFFFF, flags, ground, p);
+			Shape.CreateCylinder(0x5533AAFF, flags, ground + "0 0.5 0", 25, 1);
+			Shape.CreateSphere(0xFFFFCC00, flags, p, 6);
+			if (i > 0)
+			{
+				vector a = GetWaypointWorld(i - 1);
+				int col = 0xFF33DD55;
+				if (i < m_aBadLegs.Count() && m_aBadLegs[i])
+					col = 0xFFFF3333;
+				Line(col, flags, a, p);
+				vector mid = (a + p) * 0.5;
+				vector dir = (p - a).Normalized();
+				Shape.CreateArrow(mid - dir * 40, mid + dir * 40, 15, col, flags);
+			}
+			string label = string.Format("%1 %2\n%3 %4 m  %5 km/h", i, wp.m_sName, typename.EnumToString(R3D_EAirAltRef, wp.m_eAltRef), Math.Round(wp.m_fAltitude), Math.Round(speed));
+			if (i < m_aEtas.Count())
+				label += "  T+" + FormatEta(m_aEtas[i]);
+			if (wp.m_aActions)
+			{
+				foreach (R3D_AirAction act : wp.m_aActions)
+				{
+					if (act)
+						label += "\n" + act.Describe();
+					if (R3D_AirAction_SetSpeed.Cast(act))
+						speed = R3D_AirAction_SetSpeed.Cast(act).m_fKmh;
+				}
+			}
+			DebugTextWorldSpace.Create(world, label, DebugTextFlags.ONCE | DebugTextFlags.CENTER | DebugTextFlags.FACE_CAMERA, p[0], p[1] + 25, p[2], 14, 0xFFFFFFFF, 0x80000000);
+		}
+		if (!m_aProblems.IsEmpty())
+		{
+			vector top = GetWaypointWorld(0) + "0 80 0";
+			string all = string.Format("%1 problem(s):", m_aProblems.Count());
+			foreach (string pr : m_aProblems)
+				all += "\n" + pr;
+			DebugTextWorldSpace.Create(world, all, DebugTextFlags.ONCE | DebugTextFlags.FACE_CAMERA, top[0], top[1], top[2], 13, 0xFFFF6666, 0xA0000000);
+		}
+		if (m_bPreview)
+			DrawGhost(world, flags);
+	}
+
+	protected static void Line(int col, ShapeFlags flags, vector a, vector b)
+	{
+		vector pts[2];
+		pts[0] = a;
+		pts[1] = b;
+		Shape.CreateLines(col, flags, pts, 2);
+	}
+
+	//! A ghost aircraft moving along the route at m_fPreviewRate times its speed (straight legs, no physics)
+	protected void DrawGhost(BaseWorld world, ShapeFlags flags)
+	{
+		float t = (System.GetTickCount() - m_fPreviewStart) / 1000.0 * m_fPreviewRate;
+		int n = m_aEtas.Count();
+		if (n < 2 || t > m_aEtas[n - 1] + 5)
+		{
+			m_bPreview = false;
+			return;
+		}
+		for (int i = 1; i < n; i++)
+		{
+			if (t > m_aEtas[i])
+				continue;
+			vector a = GetWaypointWorld(i - 1);
+			vector b = GetWaypointWorld(i);
+			float leg = m_aEtas[i] - m_aEtas[i - 1];
+			vector p = b;
+			if (leg > 0.01)
+				p = a + (b - a) * Math.Clamp((t - m_aEtas[i - 1]) / leg, 0, 1);
+			vector dir = (b - a).Normalized();
+			Shape.CreateArrow(p - dir * 30, p + dir * 30, 25, 0xFF00FFFF, flags);
+			Shape.CreateSphere(0xFF00FFFF, flags, p, 10);
+			DebugTextWorldSpace.Create(world, "T+" + FormatEta(t), DebugTextFlags.ONCE | DebugTextFlags.CENTER | DebugTextFlags.FACE_CAMERA, p[0], p[1] + 20, p[2], 13, 0xFF00FFFF, 0x80000000);
+			return;
+		}
+	}
+
+	void StartPreview()
+	{
+		Recheck();
+		m_bPreview = true;
+		m_fPreviewStart = System.GetTickCount();
+	}
+
+	override array<ref WB_UIMenuItem> _WB_GetContextMenuItems()
+	{
+		return {new WB_UIMenuItem("R3D: check route", 0), new WB_UIMenuItem("R3D: preview flight (x4)", 1), new WB_UIMenuItem("R3D: print waypoint ETAs", 2)};
+	}
+
+	override void _WB_OnContextMenu(int id)
+	{
+		if (id == 0)
+			Recheck(true);
+		else if (id == 1)
+			StartPreview();
+		else if (id == 2)
+		{
+			Recheck();
+			for (int i = 0; i < m_aEtas.Count(); i++)
+				Print(string.Format("R3D Air Mission %1: WP %2 %3 at T+%4, %5", GetName(), i, m_aWaypoints[i].m_sName, FormatEta(m_aEtas[i]), GetWaypointWorld(i)), LogLevel.NORMAL);
+		}
+	}
+#endif
+}
+
+//------------------------------------------------------------------------------------------------
+//! One flight of a mission (server): the aircraft and crew, where it is on the route and which action is running
+class R3D_AirMissionRun
+{
+	protected R3D_AirMissionEntity m_Mission;
+	protected IEntity m_Aircraft;
+	protected R3D_AutopilotComponent m_AP;
+	protected ADM_AirplaneInput m_Input;
+	protected R3D_ParatroopDropComponent m_Drop;
+	protected R3D_ToggleAircraftRampAction m_Ramp;
+	protected ref R3D_AirResupplyAircraft m_Def;
+	protected ref array<IEntity> m_aCrew = {};
+	protected ref array<IEntity> m_aTroops = {};
+	protected int m_iIndex;
+	protected int m_iAction = -1;
+	protected bool m_bFlying;		// on the leg to m_iIndex
+	protected vector m_vLegDir;
+	ref array<string> m_aFailed = {};
+	bool m_bAirborneAfterFail;	//!< actions that could not do their job (the log has why)
+	protected bool m_bOver;
+	protected float m_fStartedAt;
+	float m_fSpeedKmh;
+	IEntity m_Dropped;
+
+	R3D_AirMissionEntity GetMission() { return m_Mission; }
+	IEntity GetAircraft() { return m_Aircraft; }
+	R3D_AutopilotComponent GetAutopilot() { return m_AP; }
+	ADM_AirplaneInput GetInput() { return m_Input; }
+	R3D_ParatroopDropComponent GetDrop() { return m_Drop; }
+	R3D_ToggleAircraftRampAction GetRamp() { return m_Ramp; }
+	R3D_AirResupplyAircraft GetDef() { return m_Def; }
+	int GetIndex() { return m_iIndex; }
+	bool IsOver() { return m_bOver; }
+
+	float Now()
+	{
+		return GetGame().GetWorld().GetWorldTime() / 1000.0;
+	}
+
+	bool OnGround()
+	{
+		if (!m_Aircraft)
+			return false;
+		vector p = m_Aircraft.GetOrigin();
+		return p[1] - m_Aircraft.GetWorld().GetSurfaceY(p[0], p[2]) < 6;
+	}
+
+	vector GetWaypointPos(int i)
+	{
+		return m_Mission.GetWaypointWorld(i);
+	}
+
+	//! An action could not do its job: logged, and listed in m_aFailed
+	void Fail(string s)
+	{
+		m_aFailed.Insert(s);
+		Log("FAILED: " + s);
+	}
+
+	void Log(string s)
+	{
+		Print(string.Format("R3D_AirMission %1: %2", m_Mission.GetName(), s), LogLevel.NORMAL);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	string Start(R3D_AirMissionEntity mission)
+	{
+		m_Mission = mission;
+		m_fSpeedKmh = mission.m_fSpeedKmh;
+		m_Def = FindDef(mission.m_sAircraft);
+		Resource res = Resource.Load(mission.m_sAircraft);
+		if (!res || !res.IsValid())
+			return "Cannot load the aircraft " + mission.m_sAircraft;
+		BaseWorld world = GetGame().GetWorld();
+		vector p = mission.GetWaypointWorld(0);
+		float yaw = mission.GetYawPitchRoll()[0];
+		if (mission.CountWaypoints() > 1)
+		{
+			vector d = mission.GetWaypointWorld(1) - p;
+			d[1] = 0;
+			yaw = d.ToYaw();
+		}
+		if (mission.m_bStartOnGround)
+			p[1] = world.GetSurfaceY(p[0], p[2]) + 0.5;
+		EntitySpawnParams sp = new EntitySpawnParams();
+		sp.TransformMode = ETransformMode.WORLD;
+		Math3D.AnglesToMatrix(Vector(yaw, 0, 0), sp.Transform);
+		sp.Transform[3] = p;
+		m_Aircraft = GetGame().SpawnEntityPrefab(res, world, sp);
+		if (!m_Aircraft)
+			return "The aircraft could not be spawned";
+		m_AP = R3D_AutopilotComponent.Cast(m_Aircraft.FindComponent(R3D_AutopilotComponent));
+		if (!m_AP)
+			return "The aircraft has no R3D_AutopilotComponent";
+		m_Input = ADM_AirplaneInput.Cast(m_Aircraft.FindComponent(ADM_AirplaneInput));
+		m_Drop = R3D_ParatroopDropComponent.Cast(m_Aircraft.FindComponent(R3D_ParatroopDropComponent));
+		m_Ramp = FindRamp(m_Def.m_sRampSignal);
+		SeatCrew();
+		m_AP.SetNoBoarding(true);
+		if (!mission.m_sCargoPrefab.IsEmpty())
+			LoadCargo(mission.m_sCargoPrefab);
+		if (!mission.m_sTroopGroup.IsEmpty())
+			LoadTroops(mission.m_sTroopGroup, mission.m_iTroops);
+		if (!mission.m_bStartOnGround)
+			m_AP.HotStart(m_Mission.LegSpeed(0, m_fSpeedKmh) * m_AP.WeightFactor());
+		m_fStartedAt = Now();
+		m_iIndex = 0;
+		m_bFlying = false;	// at the first point: its actions first
+		m_iAction = -1;
+		Log(string.Format("started: %1 at %2, heading %3, %4 waypoints", m_Def.m_sDisplayName, p, Math.Round(yaw), mission.CountWaypoints()));
+		GetGame().GetCallqueue().CallLater(Tick, 250, true);
+		return "";
+	}
+
+	//! The air resupply catalog entry for the prefab (crew, ramp), else a default one
+	protected R3D_AirResupplyAircraft FindDef(ResourceName prefab)
+	{
+		array<ref R3D_AirResupplyAircraft> all = R3D_AirResupplyCatalog.GetAll();
+		if (all)
+		{
+			foreach (R3D_AirResupplyAircraft a : all)
+			{
+				if (a.m_sPrefab == prefab)
+					return a;
+			}
+		}
+		R3D_AirResupplyAircraft def = new R3D_AirResupplyAircraft();
+		def.m_sPrefab = prefab;
+		def.m_sDisplayName = FilePath.StripExtension(FilePath.StripPath(prefab));
+
+		def.m_iCrew = 2;
+		def.m_sRampOpenState = "Down";
+		def.m_sRampClosedState = "Closed";
+		def.m_fRampSeconds = 8;
+		return def;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void Tick()
+	{
+		if (m_bOver)
+			return;
+		if (!m_Mission)
+		{
+			Finish("the mission entity is gone", true);
+			return;
+		}
+		if (!m_Aircraft || !m_AP)
+		{
+			Finish("the aircraft is gone", true);
+			return;
+		}
+		SCR_DamageManagerComponent dmg = SCR_DamageManagerComponent.Cast(m_Aircraft.FindComponent(SCR_DamageManagerComponent));
+		if (dmg && dmg.GetState() == EDamageState.DESTROYED)
+		{
+			Finish("the aircraft was destroyed", false);
+			return;
+		}
+		if (m_Mission.m_fMaxSeconds > 0 && Now() - m_fStartedAt > m_Mission.m_fMaxSeconds)
+		{
+			Finish("time limit", true);
+			return;
+		}
+		if (m_bFlying)
+		{
+			// arrived: passed the line through the waypoint square to the leg (the autopilot turns for the next point
+			// only after that), or close to it, or the autopilot finished the route
+			vector to = GetWaypointPos(m_iIndex) - m_Aircraft.GetOrigin();
+			to[1] = 0;
+			bool passed = vector.Dot(to, m_vLegDir) <= 0;
+			if (!passed && to.Length() > 40 && (m_AP.GetMode() == R3D_EAutopilotMode.ROUTE || m_AP.GetMode() == R3D_EAutopilotMode.ORBIT))
+				return;
+			m_bFlying = false;
+			m_iAction = -1;
+			Log(string.Format("at WP %1 %2 (T+%3 s)", m_iIndex, m_Mission.GetWaypoint(m_iIndex).m_sName, Math.Round(Now() - m_fStartedAt)));
+		}
+		// the waypoint's actions, one after the other
+		R3D_AirWaypoint wp = m_Mission.GetWaypoint(m_iIndex);
+		int count;
+		if (wp.m_aActions)
+			count = wp.m_aActions.Count();
+		while (!m_bOver)
+		{
+			if (m_iAction >= 0 && m_iAction < count)
+			{
+				R3D_AirAction act = wp.m_aActions[m_iAction];
+				if (act && !act.Update(this))
+					return;
+			}
+			if (m_bOver)
+				return;
+			m_iAction++;
+			if (m_iAction >= count)
+				break;
+			R3D_AirAction next = wp.m_aActions[m_iAction];
+			if (next)
+			{
+				Log(string.Format("WP %1: %2", m_iIndex, next.Describe()));
+				next.Begin(this);
+			}
+		}
+		if (m_bOver)
+			return;
+		// on to the next waypoint
+		m_iIndex++;
+		if (m_iIndex >= m_Mission.CountWaypoints())
+		{
+			if (m_Mission.m_bDespawnAtEnd)
+				Finish("route flown", true);
+			else
+				Finish("route flown (aircraft left circling the last point)", false);
+			return;
+		}
+		m_fSpeedKmh = m_Mission.LegSpeed(m_iIndex, m_fSpeedKmh);
+		// the leg to this point and on to the next one, so the autopilot flies through the point instead of circling it
+		vector p = GetWaypointPos(m_iIndex);
+		vector from = m_Aircraft.GetOrigin();
+		if (m_iIndex > 0)
+			from = GetWaypointPos(m_iIndex - 1);
+		m_vLegDir = p - from;
+		m_vLegDir[1] = 0;
+		m_vLegDir.Normalize();
+		array<vector> pts = {p};
+		if (m_iIndex + 1 < m_Mission.CountWaypoints() && !m_Mission.IsGroundPoint(m_iIndex + 1))
+			pts.Insert(GetWaypointPos(m_iIndex + 1));
+		else
+			pts.Insert(p + m_vLegDir * 5000);	// the autopilot circles the last point of a route well before it
+		m_AP.EngageRoute(pts, m_fSpeedKmh);
+		m_bFlying = true;
+	}
+
+	//! The mission is over: the aircraft and crew are removed when `remove`
+	void Finish(string why, bool remove)
+	{
+		if (m_bOver)
+			return;
+		m_bOver = true;
+		GetGame().GetCallqueue().Remove(Tick);
+		if (m_Mission)
+			Log("over: " + why);
+		if (!remove)
+			return;
+		foreach (IEntity c : m_aCrew)
+		{
+			if (c)
+				SCR_EntityHelper.DeleteEntityAndChildren(c);
+		}
+		m_aCrew.Clear();
+		foreach (IEntity t : m_aTroops)
+		{
+			ChimeraCharacter ch = ChimeraCharacter.Cast(t);
+			if (ch && ch.IsInVehicle())
+				SCR_EntityHelper.DeleteEntityAndChildren(ch);	// still aboard: goes with the aircraft
+		}
+		m_aTroops.Clear();
+		if (m_Aircraft)
+			SCR_EntityHelper.DeleteEntityAndChildren(m_Aircraft);
+		m_Aircraft = null;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected R3D_ToggleAircraftRampAction FindRamp(string signal)
+	{
+		if (signal.IsEmpty())
+			return null;
+		ActionsManagerComponent am = ActionsManagerComponent.Cast(m_Aircraft.FindComponent(ActionsManagerComponent));
+		if (!am)
+			return null;
+		array<BaseUserAction> actions = {};
+		am.GetActionsList(actions);
+		foreach (BaseUserAction a : actions)
+		{
+			R3D_ToggleAircraftRampAction r = R3D_ToggleAircraftRampAction.Cast(a);
+			if (r && r.GetSignalName() == signal)
+				return r;
+		}
+		return null;
+	}
+
+	protected void SeatCrew()
+	{
+		ResourceName crew = m_Mission.m_sCrewPrefab;
+		if (crew.IsEmpty())
+			crew = m_Def.m_sCrewPrefab;
+		if (crew.IsEmpty())
+			return;
+		Resource res = Resource.Load(crew);
+		BaseCompartmentManagerComponent cm = BaseCompartmentManagerComponent.Cast(m_Aircraft.FindComponent(BaseCompartmentManagerComponent));
+		if (!res || !res.IsValid() || !cm)
+			return;
+		array<BaseCompartmentSlot> all = {};
+		cm.GetCompartments(all);
+		array<BaseCompartmentSlot> seats = {};
+		int want = m_Def.m_iCrew;
+		if (m_Def.m_aCrewSeats && !m_Def.m_aCrewSeats.IsEmpty())
+		{
+			want = m_Def.m_aCrewSeats.Count();
+			foreach (string name : m_Def.m_aCrewSeats)
+			{
+				foreach (BaseCompartmentSlot s : all)
+				{
+					if (s.GetCompartmentUniqueName() == name)
+						seats.Insert(s);
+				}
+			}
+		}
+		else
+		{
+			foreach (BaseCompartmentSlot s2 : all)
+			{
+				if (s2.GetType() == ECompartmentType.PILOT)
+					seats.Insert(s2);
+			}
+		}
+		EntitySpawnParams sp = new EntitySpawnParams();
+		sp.TransformMode = ETransformMode.WORLD;
+		sp.Transform[3] = m_Aircraft.GetOrigin();
+		foreach (BaseCompartmentSlot seat : seats)
+		{
+			if (m_aCrew.Count() >= want)
+				break;
+			if (seat.GetOccupant())
+				continue;
+			IEntity c = GetGame().SpawnEntityPrefab(res, m_Aircraft.GetWorld(), sp);
+			SCR_CompartmentAccessComponent acc;
+			if (c)
+				acc = SCR_CompartmentAccessComponent.Cast(c.FindComponent(SCR_CompartmentAccessComponent));
+			if (!acc || !acc.MoveInVehicle(seat.GetOwner(), seat.GetType(), false, seat))
+			{
+				if (c)
+					SCR_EntityHelper.DeleteEntityAndChildren(c);
+				continue;
+			}
+			m_aCrew.Insert(c);
+		}
+	}
+
+	//! Members of a group prefab in the free cargo seats (not the crew's)
+	protected void LoadTroops(ResourceName group, int most)
+	{
+		Resource gres = Resource.Load(group);
+		BaseCompartmentManagerComponent cm = BaseCompartmentManagerComponent.Cast(m_Aircraft.FindComponent(BaseCompartmentManagerComponent));
+		if (!gres || !gres.IsValid() || !cm)
+		{
+			Fail("paratroopers not loaded (no group prefab or no seats)");
+			return;
+		}
+		array<ResourceName> slots = {};
+		IEntitySource gsrc = gres.GetResource().ToEntitySource();
+		if (gsrc)
+			gsrc.Get("m_aUnitPrefabSlots", slots);
+		array<BaseCompartmentSlot> all = {};
+		cm.GetCompartments(all);
+		EntitySpawnParams sp = new EntitySpawnParams();
+		sp.TransformMode = ETransformMode.WORLD;
+		sp.Transform[3] = m_Aircraft.GetOrigin();
+		int i;
+		foreach (BaseCompartmentSlot s : all)
+		{
+			if (m_aTroops.Count() >= most || i >= slots.Count())
+				break;
+			if (s.GetType() != ECompartmentType.CARGO || s.GetOccupant() || (m_Drop && m_Drop.IsCrewSeat(s)))
+				continue;
+			Resource cres = Resource.Load(slots[i]);
+			i++;
+			if (!cres || !cres.IsValid())
+				continue;
+			IEntity c = GetGame().SpawnEntityPrefab(cres, m_Aircraft.GetWorld(), sp);
+			SCR_CompartmentAccessComponent acc;
+			if (c)
+				acc = SCR_CompartmentAccessComponent.Cast(c.FindComponent(SCR_CompartmentAccessComponent));
+			if (!acc || !acc.MoveInVehicle(s.GetOwner(), s.GetType(), false, s))
+			{
+				if (c)
+					SCR_EntityHelper.DeleteEntityAndChildren(c);
+				continue;
+			}
+			m_aTroops.Insert(c);
+		}
+		Log(string.Format("%1 paratroopers seated", m_aTroops.Count()));
+	}
+
+	protected void LoadCargo(ResourceName prefab)
+	{
+		R3D_AircraftCargoComponent cargo = R3D_AircraftCargoComponent.Find(m_Aircraft);
+		Resource res = Resource.Load(prefab);
+		if (!cargo || !res || !res.IsValid())
+		{
+			Log("cargo not loaded (no hold or no prefab)");
+			return;
+		}
+		EntitySpawnParams sp = new EntitySpawnParams();
+		sp.TransformMode = ETransformMode.WORLD;
+		sp.Transform[3] = m_Aircraft.GetOrigin();
+		IEntity e = GetGame().SpawnEntityPrefab(res, m_Aircraft.GetWorld(), sp);
+		if (!e || !cargo.SetCargo(e))
+		{
+			if (e)
+				SCR_EntityHelper.DeleteEntityAndChildren(e);
+			Log("cargo could not be loaded");
+		}
+	}
+}
