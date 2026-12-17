@@ -1,0 +1,15 @@
+MetaFileClass {
+ Name "{6ECA8A5B0722A7DB}Assets/R3D_ExhaustHeat/Data/R3D_Heat_Flip.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}
