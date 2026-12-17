@@ -1,0 +1,19 @@
+MatPBRBasicGlass {
+ ZWrite 0
+ Sort translucent
+ CastShadow 0
+ NoDecals 1
+ BlendMode AlphaBlend
+ SpecularMul 0
+ SpecularIBL 0 0 0 1
+ DielectricReflectance 0
+ MetalnessScale 0
+ FresnelBias 0
+ FresnelPower 20
+ DimIntensity 0
+ ApplyWorldNormal 0
+ NormalPower 1
+ AlphaMul 0.006
+ RefractionIntensity 0.01
+ NMOMap "{D1882D8441A763D1}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO.edds"
+}
