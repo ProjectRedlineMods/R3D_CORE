@@ -107,6 +107,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		auto world = ChimeraWorld.CastFrom(owner.GetWorld());
 		m_SignalsManager = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));	
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
+		// test hook: every aircraft with its forces on the physics body (to try an aircraft tuned without it)
+		if (System.IsCLIParam("r3dForcesAtBody"))
+			m_bForcesAtBody = true;
 		m_DamageManager = SCR_VehicleDamageManagerComponent.Cast(owner.FindComponent(SCR_VehicleDamageManagerComponent));
 		
 		if (world) 
@@ -553,12 +556,16 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		vector com = owner.CoordToParent(owner.GetPhysics().GetCenterOfMass());
 		vector coa = owner.CoordToParent(m_vAerodynamicCenter + m_vAerodynamicCenterOffset);
 		// where the forces are applied: the same model points carried by the physics body's own transform
+		// The body's direct world transform has its origin at the centre of mass, not the model origin (measured on the
+		// C-130: direct world origin = CoordToParent(GetCenterOfMass())), so model points are taken relative to it first.
+		// Without that every force moved with the centre of mass and the moment arms were the model origin's.
 		vector bodyMat[4];
+		vector bodyCom = owner.GetPhysics().GetCenterOfMass();
 		vector coaApply = coa;
 		if (m_bForcesAtBody)
 		{
 			owner.GetPhysics().GetDirectWorldTransform(bodyMat);
-			coaApply = (m_vAerodynamicCenter + m_vAerodynamicCenterOffset).Multiply4(bodyMat);
+			coaApply = (m_vAerodynamicCenter + m_vAerodynamicCenterOffset - bodyCom).Multiply4(bodyMat);
 		}
 		
 		vector wind = GetWindVector();
@@ -593,8 +600,11 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				float surfaceArea = curSection.m_fSurfaceArea;
 				vector vSpan = owner.VectorToParent(curSection.m_vSpan);
 				vector aerocenter = owner.CoordToParent(curSection.m_vAerodynamicCenter);
-											
-				vector sectionFlowVelocity = owner.GetPhysics().GetVelocityAt(aerocenter) + wind;
+				// the airflow at the point the section's forces act on: the body's, when the forces are placed there
+				vector flowAt = aerocenter;
+				if (m_bForcesAtBody)
+					flowAt = (curSection.m_vAerodynamicCenter - bodyCom).Multiply4(bodyMat);
+				vector sectionFlowVelocity = owner.GetPhysics().GetVelocityAt(flowAt) + wind;
 				vector sectionFlowVelocityLocal = owner.VectorToLocal(sectionFlowVelocity);
 				float sectionDynamicPressure = 1/2 * density * sectionFlowVelocity.LengthSq(); // [Pa]
 				
@@ -687,7 +697,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				{
 					vector applyAt = aerocenter;
 					if (m_bForcesAtBody)
-						applyAt = curSection.m_vAerodynamicCenter.Multiply4(bodyMat);
+						applyAt = (curSection.m_vAerodynamicCenter - bodyCom).Multiply4(bodyMat);
 					owner.GetPhysics().ApplyImpulseAt(applyAt, vLift * timeSlice);
 					owner.GetPhysics().ApplyImpulseAt(applyAt, vDrag * timeSlice);
 				}

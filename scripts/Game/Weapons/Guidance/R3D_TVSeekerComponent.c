@@ -132,6 +132,23 @@ class R3D_TVSeekerComponent : R3D_LaserDesignatorComponent
 		m_fEl = Math.Clamp(el, -m_fElevationDown, m_fElevationUp);
 	}
 
+	//! Server, for AI crews (R3D_AirAction_Attack): point the seeker at a world point and lock what is there; false
+	//! when the point is outside the gimbal limits or nothing is in range
+	bool ServerLockAt(vector point)
+	{
+		if (!IsAuthority())
+			return false;
+		float az, el, range;
+		Angles(point, az, el, range);
+		if (Math.AbsFloat(az) > m_fAzimuthLimit || el > m_fElevationUp || el < -m_fElevationDown)
+			return false;
+		m_bAnglesSet = true;
+		m_fAz = az;
+		m_fEl = el;
+		Release();
+		return Designate();
+	}
+
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_Lock(float az, float el, bool lock)
 	{
