@@ -364,6 +364,36 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		}
 	}
 	
+	protected IEntity m_LocalAboardCheckedFor;
+	protected bool m_bLocalAboard;
+	protected float m_fLocalAboardAt = -1;
+
+	//! The full aerodynamics are needed on this machine although it does not simulate the aircraft: the authority (it
+	//! deals the overstress damage from the load factor), a local player aboard (cockpit g and stall signals), and the
+	//! plane debug view. The player check is refreshed twice a second.
+	protected bool IsAeroNeededHere(IEntity owner)
+	{
+		if (!m_RplComponent || !m_RplComponent.IsProxy())
+			return true;
+		if (DiagMenu.GetBool(SCR_DebugMenuID.DEBUGUI_R3DCORE_AIRPLANES_SHOWPLANEDEBUG))
+			return true;
+		float now = owner.GetWorld().GetWorldTime() / 1000.0;
+		IEntity me = SCR_PlayerController.GetLocalControlledEntity();
+		if (me != m_LocalAboardCheckedFor || m_fLocalAboardAt < 0 || now - m_fLocalAboardAt > 0.5 || now < m_fLocalAboardAt)
+		{
+			m_LocalAboardCheckedFor = me;
+			m_fLocalAboardAt = now;
+			m_bLocalAboard = false;
+			if (me)
+			{
+				SCR_CompartmentAccessComponent acc = SCR_CompartmentAccessComponent.Cast(me.FindComponent(SCR_CompartmentAccessComponent));
+				if (acc && acc.GetVehicle() && acc.GetVehicle().GetRootParent() == owner.GetRootParent())
+					m_bLocalAboard = true;
+			}
+		}
+		return m_bLocalAboard;
+	}
+
 	//! A gear leg still on its way to the commanded position (a parked aircraft's physics is woken for it)
 	protected bool GearTravelling()
 	{
@@ -505,6 +535,10 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		// deployed state. Every machine animates them itself from that, with signals of its own: networked signals
 		// fought each machine's own values (the server's copy arriving a moment late kept pulling them back).
 		bool simulates = !m_RplComponent || m_RplComponent.IsOwner();
+		// Light copy: a machine that neither simulates the aircraft, nor is its authority (the server deals the overstress
+		// damage from the load factor), nor has its own player aboard (the g and stall signals in the cockpit), nor shows
+		// the debug forces. There only the surfaces, their signals and the stall margin are kept: no lift and drag curves.
+		bool light = !simulates && !IsAeroNeededHere(owner);
 		ADM_AirplaneInput input = m_AirplaneController.GetAirplaneInput();
 		int surfaceIndex = 0;
 
@@ -547,6 +581,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		foreach (ADM_Wing w : m_Wings)
 			mainArea = Math.Max(mainArea, w.GetSurfaceArea());
 
+		float speedOfSound = ADM_InternationalStandardAtmosphere.GetValue(GetAltitude(), ADM_ISAProperties.SpeedOfSound);
+		float machSqr = flowVelocity.LengthSq() / speedOfSound / speedOfSound;
 		for (int i = 0; i < m_Wings.Count(); i++)
 		{
 			float aspectRatio = m_Wings[i].GetAspectRatio();	
@@ -628,15 +664,16 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 						wingStallMargin = Math.Min(wingStallMargin, curSection.m_fStallAoA - angleOfAttack);
 				}
 
+				if (light)
+					continue;
+
 				//float dist = (angleOfAttack + 90) / 180;
 				// the section's own lift and what its surfaces add (a flap's lift, per unit of section area) are both 2D
 				// coefficients, so both take the finite-wing factor
 				CL = (CL + LegacyCurve.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vLiftCurve)[1]) * (aspectRatio / (aspectRatio + 2));
 				CD += LegacyCurve.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vDragCurve)[1];
 				
-				// Prandtl-Glauert compressibility factor
-				float speedOfSound = ADM_InternationalStandardAtmosphere.GetValue(GetAltitude(), ADM_ISAProperties.SpeedOfSound);
-				float machSqr = flowVelocity.LengthSq() / speedOfSound / speedOfSound;
+				// Prandtl-Glauert compressibility factor (machSqr: once per step, above)
 				
 				// at mach 0.3 (sqrt = 0.0625) compressibility effects are greater than 5% error, in the transonic-supersonic M > 0.75 (sqrt = 0.5625) regime this correction is not valid
 				if (machSqr > 0.0625 && machSqr < 0.5625) 
@@ -685,7 +722,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			m_SignalsManager.SetSignalValue(m_iStallWarningSignal, flying && stallMargin < m_fStallWarnMargin);
 		}
 
-		// Fueslage Drag
+		// Fueslage Drag (not on a light copy: nothing there reads it)
+		if (!light)
+		{
 		// against the motion along the fuselage, either way (it used to push backward always, speeding up a backward
 		// roll), and the sideslip measured from the fuselage axis the flow comes along, so it does not flip from +180 to
 		// -180 degrees moving backward
@@ -715,6 +754,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		m_vDebugForces.Insert(vSideslipDrag);
 		m_iDebugForceColor.Insert(Color.ORANGE);
 		//#endif
+		}
 		
 		int i = 0;
 		foreach (ADM_LandingGear gear: m_Gear)
@@ -724,7 +764,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			float fState = m_fGearStates[i];
 			if (!simulates)
 				fState = ShownGear(i);
-			if (fState > 0)
+			if (fState > 0 && !light)
 			{
 				vector gearMat[4];
 				gear.m_vPosition.GetWorldTransform(gearMat);
@@ -767,7 +807,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		
 		// load factor: every aerodynamic force of this step along the up axis, over the weight
 		float weight = owner.GetPhysics().GetMass() * 9.81;
-		if (weight > 0)
+		if (light)
+			m_fLoadFactor = 1;
+		else if (weight > 0)
 		{
 			vector aeroSum;
 			foreach (vector f : m_vDebugForces)
