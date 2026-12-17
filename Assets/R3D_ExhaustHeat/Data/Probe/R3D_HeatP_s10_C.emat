@@ -1,0 +1,20 @@
+MatPBRBasicGlass {
+ ZWrite 0
+ Cull none
+ Sort translucent
+ CastShadow 0
+ NoDecals 1
+ BlendMode AlphaBlend
+ SpecularMul 0
+ SpecularIBL 0 0 0 1
+ DielectricReflectance 0
+ MetalnessScale 0
+ FresnelBias 0
+ FresnelPower 20
+ DimIntensity 0
+ ApplyWorldNormal 1
+ NormalPower 1
+ AlphaMul 0.006
+ RefractionIntensity 0.01
+ NMOMap "{CF6DE6A2C9ACB8EA}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f00.edds" "{6D063690D7186C3B}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f01.edds" "{C27DAE7CFA4106DD}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f02.edds" "{8C93A82D5BA7CB59}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f03.edds" "{849C896F854307C4}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f04.edds" "{C0414F3762620E10}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f05.edds" "{64FEABEAD621D16E}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f06.edds" "{4B5FCA0F76A36D46}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f07.edds" "{6EB3DB9552B8B20A}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f08.edds" "{0F346DED510AEA38}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f09.edds" "{7DA8EE653DE55996}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f10.edds" "{B062C1FEB2F08DAC}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f11.edds" "{8890F85419B8F905}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f12.edds" "{7A6450E16FC7342B}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f13.edds" "{86C20B0C062EF14F}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f14.edds" "{3625D66877138203}Assets/R3D_ExhaustHeat/Data/R3D_Heat_NMO_f15.edds" anim( 15 )
+}

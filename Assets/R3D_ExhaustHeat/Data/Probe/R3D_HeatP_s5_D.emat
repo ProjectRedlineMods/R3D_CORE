@@ -1,0 +1,31 @@
+MatPBRBasicGlass {
+ TCModFuncs {
+  TCModShift "{B23FEA0DCDF8434A}" {
+   Refs {
+    "ShiftV" "R3D_HeatHazeComponent.m_fScrollV"
+    "ShiftU" "R3D_HeatHazeComponent.m_fScrollU"
+   }
+  }
+ }
+ ZWrite 0
+ Cull none
+ Sort translucent
+ CastShadow 0
+ NoDecals 1
+ BlendMode AlphaBlend
+ SpecularMul 0
+ SpecularIBL 0 0 0 1
+ DielectricReflectance 0
+ MetalnessScale 0
+ FresnelBias 0
+ FresnelPower 20
+ DimIntensity 0
+ ApplyWorldNormal 1
+ NormalPower 1
+ AlphaMul 0.01
+ RefractionIntensity 0.3
+ Color 1 1 1 1
+ Diffuse 1 1 1 1
+ AlbedoRefractionTint 1
+ NMOMap "{E7D33787B238ABF4}Assets/R3D_ExhaustHeat/Data/R3D_Heat_Tile_NMO.edds"
+}
