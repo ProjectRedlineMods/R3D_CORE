@@ -1405,13 +1405,22 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_vTaxiFrom = here;
 		m_iTaxiSeg = 0;
 		// picked up part-way (another machine began it): carry on from the leg the aircraft is on, not back to the first
-		// point. A leg counts when the aircraft is alongside it, within 30 m.
+		// point. A leg counts when the aircraft is alongside it, within 30 m. Starting beside the path (a dump 29 m off
+		// the taxiway, level with its first point) is not part-way: the leg must be at most half as far as that point,
+		// or the aircraft skips the way out to the taxiway and cuts across the grass.
+		float alongside = 30;
+		if (!m_aTaxiPath.IsEmpty())
+		{
+			float toFirst = vector.DistanceXZ(here, TaxiPoint(0));
+			if (toFirst > 15)
+				alongside = Math.Min(alongside, toFirst * 0.5);
+		}
 		for (int i = 1; i < m_aTaxiPath.Count(); i++)
 		{
 			vector a = TaxiPoint(i - 1);
 			vector b = TaxiPoint(i);
 			float t = SegmentParam(here, a, b);
-			if (t <= 0 || t >= 1 || vector.DistanceXZ(here, a + (b - a) * t) > 30)
+			if (t <= 0 || t >= 1 || vector.DistanceXZ(here, a + (b - a) * t) > alongside)
 				continue;
 			m_iTaxiSeg = i;
 			m_vTaxiFrom = a;
