@@ -168,7 +168,24 @@ class ADM_AirplaneInput : ScriptComponent
 	{
 		m_fSteeringInput = Math.Clamp(steer, -1, 1);
 		if (m_AirplaneController)
-			m_fSteeringAngle = m_fSteeringInput * m_AirplaneController.m_fMaxSteerAngle;
+		{
+			float lim = GetSteerLimit();
+			m_fSteeringAngle = Math.Clamp(m_fSteeringInput * m_AirplaneController.m_fMaxSteerAngle, -lim, lim);
+		}
+	}
+	
+	//! Nose wheel angle limit for the current ground speed, degrees: full angle when taxiing, easing to
+	//! m_fSteerFastAngle by m_fSteerFastSpeedKmh (a keyboard tap at takeoff speed cannot put 20 degrees on)
+	float GetSteerLimit()
+	{
+		float maxA = m_AirplaneController.m_fMaxSteerAngle;
+		float fastA = m_AirplaneController.m_fSteerFastAngle;
+		if (fastA <= 0 || fastA >= maxA)
+			return maxA;
+		float v0 = m_AirplaneController.m_fSteerSlowSpeedKmh;
+		float v1 = Math.Max(m_AirplaneController.m_fSteerFastSpeedKmh, v0 + 1);
+		float t = Math.Clamp((m_AirplaneController.GetSimulation().GetSpeedKmh() - v0) / (v1 - v0), 0, 1);
+		return maxA + (fastA - maxA) * t;
 	}
 
 	//! Throttle lever position
@@ -703,7 +720,8 @@ class ADM_AirplaneInput : ScriptComponent
 			steeringStrength = LegacyCurve.Curve(ECurveType.CurveProperty2D, speed, m_AirplaneController.m_fSteeringBackwardStrength)[1]; 
 		}
 		
-		float targetAngle = m_AirplaneController.m_fMaxSteerAngle;
+		float steerLimit = GetSteerLimit();
+		float targetAngle = steerLimit;
 		if (m_fSteeringInput < 0)
 			targetAngle *= -1;
 		
@@ -724,7 +742,7 @@ class ADM_AirplaneInput : ScriptComponent
 			delta *= -1;
 		
 		m_fSteeringAngle += delta;
-		m_fSteeringAngle = Math.Clamp(m_fSteeringAngle, -m_AirplaneController.m_fMaxSteerAngle, m_AirplaneController.m_fMaxSteerAngle);
+		m_fSteeringAngle = Math.Clamp(m_fSteeringAngle, -steerLimit, steerLimit);
 	}
 	
 	override void EOnFrame(IEntity owner, float timeSlice)
