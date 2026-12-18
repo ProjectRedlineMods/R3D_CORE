@@ -74,7 +74,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 	[Attribute("2.5", UIWidgets.EditBox, "Trigger held: once firing starts, keep the burst going at least this many seconds (suppression)")]
 	float m_fMinBurst;
 
-	[Attribute("25", UIWidgets.EditBox, "Spread: each pass aims at a random spot this far from the target, metres (an assist and suppression, not a sure kill)")]
+	[Attribute("25", UIWidgets.EditBox, "Spread: each pass aims at a random spot this far from the target, metres (an assist, not a guaranteed hit)")]
 	float m_fSpread;
 
 	[Attribute("150", UIWidgets.EditBox, "Hold fire when a friendly is this close to the target, metres (0: no check)")]
