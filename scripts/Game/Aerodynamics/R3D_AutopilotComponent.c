@@ -542,6 +542,12 @@ class R3D_AutopilotComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
 	{
+		// test hooks: climb and descent limits for an aircraft without them set (-r3dApMaxClimb N, -r3dApMaxDescent N)
+		string cliClimb;
+		if (System.GetCLIParam("r3dApMaxClimb", cliClimb) && cliClimb.ToFloat() > 0)
+			m_fMaxClimb = cliClimb.ToFloat();
+		if (System.GetCLIParam("r3dApMaxDescent", cliClimb) && cliClimb.ToFloat() > 0)
+			m_fMaxDescent = cliClimb.ToFloat();
 		super.OnPostInit(owner);
 		m_Controller = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
 		m_Input = ADM_AirplaneInput.Cast(owner.FindComponent(ADM_AirplaneInput));
