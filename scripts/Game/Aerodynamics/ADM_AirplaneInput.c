@@ -184,7 +184,7 @@ class ADM_AirplaneInput : ScriptComponent
 			return maxA;
 		float v0 = m_AirplaneController.m_fSteerSlowSpeedKmh;
 		float v1 = Math.Max(m_AirplaneController.m_fSteerFastSpeedKmh, v0 + 1);
-		float t = Math.Clamp((m_AirplaneController.GetSimulation().GetSpeedKmh() - v0) / (v1 - v0), 0, 1);
+		float t = Math.Clamp((Math.AbsFloat(m_AirplaneController.GetSimulation().GetSpeedKmh()) - v0) / (v1 - v0), 0, 1);
 		return maxA + (fastA - maxA) * t;
 	}
 
