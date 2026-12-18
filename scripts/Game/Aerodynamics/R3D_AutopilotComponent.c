@@ -468,6 +468,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	// queued next commands (authority only)
 	protected ref R3D_AirfieldData m_NextTaxiAirfield;
 	protected string m_sNextTaxiNode;
+	protected bool m_bTaxiByTurnoff;	// authority: this taxi leaves the runway by a turnoff set on it
 	protected ref R3D_AirfieldRunway m_NextTakeoffRunway;
 	protected bool m_bUpset;			// rolling wings level before any pull (see the bank loop)
 	protected float m_fRwyWidth;		// LAND (authority): runway width, m (0: not known; no turn at the runway's end)
@@ -1063,6 +1064,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			m_fEngineStartAt = -1;
 		}
 		m_eMode = R3D_EAutopilotMode.TAXI;
+		m_bTaxiByTurnoff = false;
 		m_aTaxiPath.Copy(path);
 		m_fSpeed = m_fTaxiSpeed;
 		if (speedKmh > 0)
@@ -1194,9 +1196,15 @@ class R3D_AutopilotComponent : ScriptComponent
 		return false;
 	}
 
+	//! Authority: the taxi now driven leaves the runway by one of its set turnoffs (nothing to add to the way off)
+	bool IsTaxiByTurnoff()
+	{
+		return m_eMode == R3D_EAutopilotMode.TAXI && m_bTaxiByTurnoff;
+	}
+
 	//! Authority, just landed with a taxi queued: leave the runway by its primary turnoff, or by the secondary one when
 	//! the primary is behind or too close to slow down for. False if the runway has none set or none can be made
-	//! (missed: one is still ahead, but too close: do not try it, carry on to the runway's end).
+	//! (missed: one is too close or just passed: do not try it, carry on to the runway's end).
 	protected bool TaxiByTurnoff(R3D_AirfieldData af, string node, out bool missed)
 	{
 		missed = false;
@@ -1215,7 +1223,10 @@ class R3D_AutopilotComponent : ScriptComponent
 		foreach (int i, string turnoff : turnoffs)
 		{
 			if (i == 0 && System.IsCLIParam("r3dMissTurnoff"))
-				continue;	// test hook: as if it had rolled past the primary one
+			{
+				missed = true;	// test hook: as if it had just rolled past the primary one
+				continue;
+			}
 			bool tooClose;
 			if (!af.FindTurnoffPath(rwy, turnoff, pos, minAhead, node, path, tooClose))
 			{
@@ -1223,6 +1234,7 @@ class R3D_AutopilotComponent : ScriptComponent
 				continue;
 			}
 			EngageTaxi(path);
+			m_bTaxiByTurnoff = true;
 			string which = "primary";
 			if (i > 0)
 				which = "secondary";

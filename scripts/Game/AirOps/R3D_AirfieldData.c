@@ -289,7 +289,8 @@ class R3D_AirfieldData
 
 	//! Taxi path off the runway after a landing, by one of its turnoffs: along the centreline to the turnoff, then
 	//! through the network to the target node. False when the turnoff is not set, lies behind or closer than minAhead
-	//! metres, or the way on from it leads back along the runway. tooClose: it is ahead, but closer than minAhead.
+	//! metres, or the way on from it leads back along the runway. tooClose: it is
+	//! closer than that, or just passed.
 	bool FindTurnoffPath(notnull R3D_AirfieldRunway runway, string turnoff, vector pos, float minAhead, string targetNode, notnull array<vector> path, out bool tooClose)
 	{
 		path.Clear();
@@ -308,8 +309,8 @@ class R3D_AirfieldData
 		runway.ToRunway(exitPos, exitAlong, right);
 		runway.ToRunway(pos, posAlong, right);
 		float ahead = exitAlong - posAlong;
-		if (ahead <= 0)
-			return false;
+		if (ahead < -30)
+			return false;	// well behind: the taxi network sees that too
 		if (ahead < minAhead)
 		{
 			tooClose = true;
