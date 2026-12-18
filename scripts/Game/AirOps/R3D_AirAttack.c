@@ -547,17 +547,30 @@ class R3D_AirAction_Attack : R3D_AirAction
 			// the flight path's own ground point: the autopilot steers that, so it is sent the aim point less the
 			// rounds' offset from it (gravity drop, the gun's angle to the path), worked out afresh every update
 			vector vel = aircraft.GetPhysics().GetVelocity();
-			if (m_bGunAimed && vel[1] < -1)
+			// as an angle: the rounds' direction off the flight path's, taken off the line to the aim point. (As a
+			// ground offset from where the path meets the ground it blew up on a shallow path: early in a long run-in
+			// that point lay kilometres beyond, the capped offset pulled the steering hundreds of metres to the side
+			// and passes 2-4 never came on the target.)
+			// only once the path is near the target: far off, in the turn onto it, the rounds' bend swings with the bank and
+			// the sideslip, the steering chased it and the path hung 10 deg off for the whole dive (passes 2-4 from a
+			// racetrack turn-in). Until then the nose line steers, which converges
+			if (m_bGunAimed && vel.Length() > 10)
 			{
-				vector pathHit = o + vel * ((m_vAim[1] - o[1]) / vel[1]);
-				m_vGunOffset = impact - pathHit;
-				m_vGunOffset[1] = 0;
-				float most = vector.Distance(o, m_vAim) * 0.27;	// at most 15 deg off the line (never a point behind)
-				if (m_vGunOffset.Length() > most)
-					m_vGunOffset = m_vGunOffset.Normalized() * most;
+				float offPath = Math.Acos(Math.Clamp(vector.Dot(vel.Normalized(), (m_vAim - o).Normalized()), -1, 1)) * Math.RAD2DEG;
+				if (offPath > 6)
+					m_bGunAimed = false;
+			}
+			if (m_bGunAimed && vel.Length() > 10)
+			{
+				vector bend = (impact - o).Normalized() - vel.Normalized();
+				if (bend.Length() > 0.26)
+					bend = bend.Normalized() * 0.26;	// at most 15 deg
+				vector toAim = m_vAim + m_vPassCorr - o;
+				vector steerDir = (toAim.Normalized() - bend).Normalized();
+				m_vGunOffset = m_vAim + m_vPassCorr - (o + steerDir * toAim.Length());
 			}
 			else
-				m_bGunAimed = false;	// not diving: no fresh offset, the nose line instead
+				m_bGunAimed = false;	// no fresh solution: the nose line instead
 		}
 		vector err = m_vAim - hit;
 		if (m_bGunAimed)
