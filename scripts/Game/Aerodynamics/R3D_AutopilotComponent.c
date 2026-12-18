@@ -457,6 +457,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected ref R3D_AirfieldData m_NextTaxiAirfield;
 	protected string m_sNextTaxiNode;
 	protected ref R3D_AirfieldRunway m_NextTakeoffRunway;
+	protected bool m_bUpset;			// rolling wings level before any pull (see the bank loop)
 	protected float m_fRwyWidth;		// LAND (authority): runway width, m (0: not known; no turn at the runway's end)
 	protected ref R3D_AirfieldData m_EndTurnAirfield;	// turning at the runway's end: then on to this node
 	protected string m_sEndTurnNode;
@@ -1875,6 +1876,18 @@ class R3D_AutopilotComponent : ScriptComponent
 		}
 		float bankTarget = Math.Clamp(bankFF + hdgErr * m_fHeadingGain, -bankLimit, bankLimit);
 		m_fWantBank = Slew(m_fWantBank, bankTarget, m_fBankSlew * timeSlice);
+		// upset (taken over far past the bank limit, or banked in a steep dive): wings level first, with the elevator
+		// unloaded; only then the attitude and climb loops pull. Pulling (or pushing) at 60-80 deg of bank turned the
+		// aircraft and dug the nose in: the A-10 spun in from an 80 deg bank at 355 km/h
+		if (landing || takeoff || aim)
+			m_bUpset = false;
+		else if (Math.AbsFloat(roll) > Math.Max(bankLimit + 20, 65) || (Math.AbsFloat(roll) > 35 && pitch < -25))
+			m_bUpset = true;
+		else if (Math.AbsFloat(roll) < 20)
+			m_bUpset = false;	// held until the wings are nearly level
+		bool upset = m_bUpset;
+		if (upset)
+			m_fWantBank = 0;
 		if (aim && AimPullingLocal())
 			m_fWantBank = Math.Clamp(m_fWantBank, -bankLimit, bankLimit);	// wings level at once, not eased over seconds
 
@@ -1900,13 +1913,17 @@ class R3D_AutopilotComponent : ScriptComponent
 		// a go-around from low on the approach: the sink stopped at once, not eased out over seconds onto the runway
 		if (goAround)
 			slew = Math.Max(slew, m_fClimbSlew * 3);
+		// still climbing (or sinking) away from the wanted height, e.g. taken over in a zoom: turned round quickly, not
+		// eased (a 25 m/s zoom eased at the usual rate carried it hundreds of metres past the height)
+		if (!(landing && m_bGlideCaptured) && altErr * m_fClimbWant < 0 && Math.AbsFloat(altErr) > band)
+			slew = Math.Max(slew, m_fClimbSlew * 3);
 		m_fClimbWant = Slew(m_fClimbWant, climbTarget, slew * timeSlice);
 		// in a bank the lift tilts: more pitch for the load factor 1 / cos(bank), so the turn holds its height
 		float bankRad = Math.Min(Math.AbsFloat(roll), 70) * Math.DEG2RAD;
 		float bankComp = (1 / Math.Cos(bankRad) - 1) * m_fBankPitch;
 		// the terrain awareness fly-up has the stick: the trims are not learnt from a pull they did not make
 		bool tawsHasStick = m_Taws && m_Taws.OverridesInput(ADM_InputType.Elevator);
-		if (!tawsHasStick && !aim)
+		if (!tawsHasStick && !aim && !upset)
 			m_fPitchTrim = Math.Clamp(m_fPitchTrim + (m_fClimbWant - vs) * m_fPitchTrimRate * timeSlice, -8, 10);
 		float maxPitch = m_fMaxPitch;
 		// near the stall the nose may not come up any more, and well into the warning it is eased down; not a fixed
@@ -1992,6 +2009,11 @@ class R3D_AutopilotComponent : ScriptComponent
 		// its limit, the aircraft sinks in the turn and the stick swings from pull to push when it overshoots. Not
 		// wound further into a stop the elevator is already at. Held through the flare (its own integrator pulls there)
 		// and while the terrain awareness fly-up has the stick.
+		if (upset && !stalled)
+		{
+			m_fPitchWant = pitch;	// no attitude demand while it rolls level
+			m_fClimbWant = vs;
+		}
 		float pitchErr = m_fPitchWant - pitch;
 		// stick smoothing: a first-order lag on what the attitude asks for, so the surfaces move like a pilot's hands,
 		// not a switch; held within the stick's travel. The rate damping goes on after it, undelayed: smoothed with the
