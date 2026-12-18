@@ -174,18 +174,20 @@ class ADM_AirplaneInput : ScriptComponent
 		}
 	}
 	
-	//! Nose wheel angle limit for the current ground speed, degrees: full angle when taxiing, easing to
-	//! m_fSteerFastAngle by m_fSteerFastSpeedKmh (a keyboard tap at takeoff speed cannot put 20 degrees on)
+	//! Nose wheel angle limit for the current ground speed, degrees: full angle when taxiing, then falling as
+	//! 1 / speed squared (the same sideways grip at any speed) to m_fSteerFastAngle (a keyboard tap at takeoff speed
+	//! cannot put 20 degrees on; a 60 degree A-10 wheel allows 15 at 60 km/h and 8 from 82 km/h)
 	float GetSteerLimit()
 	{
 		float maxA = m_AirplaneController.m_fMaxSteerAngle;
 		float fastA = m_AirplaneController.m_fSteerFastAngle;
 		if (fastA <= 0 || fastA >= maxA)
 			return maxA;
-		float v0 = m_AirplaneController.m_fSteerSlowSpeedKmh;
-		float v1 = Math.Max(m_AirplaneController.m_fSteerFastSpeedKmh, v0 + 1);
-		float t = Math.Clamp((Math.AbsFloat(m_AirplaneController.GetSimulation().GetSpeedKmh()) - v0) / (v1 - v0), 0, 1);
-		return maxA + (fastA - maxA) * t;
+		float v0 = Math.Max(m_AirplaneController.m_fSteerSlowSpeedKmh, 1);
+		float v = Math.AbsFloat(m_AirplaneController.GetSimulation().GetSpeedKmh());
+		if (v <= v0)
+			return maxA;
+		return Math.Max(maxA * (v0 / v) * (v0 / v), fastA);
 	}
 
 	//! Throttle lever position
@@ -680,7 +682,11 @@ class ADM_AirplaneInput : ScriptComponent
 		// Nosewheel follows only the pilot's steering input. Without this the vanilla car controller's
 		// mouse steering (PilotCompartmentSlot MouseSteering) points the wheel at the camera direction.
 		if (m_AirplaneController.m_fMaxSteerAngle > 0)
-			m_WheeledSim.SetSteering(m_fSteeringAngle / m_AirplaneController.m_fMaxSteerAngle);
+		{
+			// the speed limit again: several physics steps can run between two frames' steering updates
+			float simLim = GetSteerLimit();
+			m_WheeledSim.SetSteering(Math.Clamp(m_fSteeringAngle, -simLim, simLim) / m_AirplaneController.m_fMaxSteerAngle);
+		}
 
 		// (the vanilla engine is left running when the aircraft's engines stop by themselves: the brakes keep following too)
 		if (!m_AirplaneController.IsAirplaneEngineOn() && !m_AirplaneController.IsEngineOn())
