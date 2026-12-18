@@ -9,6 +9,7 @@ class ADM_Wing {
 	protected float m_fSpan;
 	protected float m_fChord;
 	protected float m_fAspectRatio;
+	protected float m_fWingspan;		// tip to tip, metres: twice m_fSpan for one half of a wing (the other is its own ADM_Wing)
 	protected float m_fSurfaceArea;
 	protected vector m_vAerodynamicCenter;
 
@@ -17,6 +18,20 @@ class ADM_Wing {
 		return m_fAspectRatio; 
 	}
 	
+	//! Tip to tip span, metres (both halves when this is one half of a wing)
+	float GetWingspan()
+	{
+		return m_fWingspan;
+	}
+
+	//! Aspect ratio of the whole wing, tip to tip (GetAspectRatio is this ADM_Wing's own, half of it for a wing half)
+	float GetWholeAspectRatio()
+	{
+		if (m_fSpan <= 0)
+			return m_fAspectRatio;
+		return m_fAspectRatio * m_fWingspan / m_fSpan;
+	}
+
 	float GetSurfaceArea()
 	{
 		return m_fSurfaceArea;
@@ -88,5 +103,18 @@ class ADM_Wing {
 		
 		m_vAerodynamicCenter = acTotal;
 		m_fSurfaceArea = acTotalArea;
+		m_fSpan = totalSpan;
+		m_fWingspan = totalSpan;
+		// every section on one side of the centreline: one half of a wing
+		bool left, right;
+		foreach (ADM_WingSection s : m_Sections)
+		{
+			if (s.m_vAerodynamicCenter[0] < 0)
+				left = true;
+			else
+				right = true;
+		}
+		if (left != right)
+			m_fWingspan = totalSpan * 2;
 	}
 }

@@ -45,6 +45,12 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Measure each wing section's angle of attack against its own surface (the flow across the section's normal), not against the aircraft's up axis. An upright section (a fin) then answers to sideslip, as a fin does; off, it takes the aircraft's pitch for its angle of attack, so a single fin pushes sideways whenever the nose is raised (two mirrored fins cancel). Level sections are unchanged apart from dihedral, which now adds its roll response to sideslip. Off: as before (aircraft tuned around it). Fins need a symmetric lift curve with this on")]
 	protected bool m_bSectionAoA;
 	
+	[Attribute("0", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Ground effect: close to the ground or the water (within about a wingspan) the wing makes more lift and less induced drag, so the aircraft floats in the flare and lifts off a little earlier. 1: the textbook amount, 0: off (aircraft tuned without it)")]
+	protected float m_fGroundEffect;
+
+	[Attribute(uiwidget: UIWidgets.Object, category: "Fixed Wing Simulation", desc: "What damage to the hit zones does to the flying: drag and lost lift")]
+	protected ref array<ref ADM_DamageEffect> m_aDamageEffects;
+
 	//------------------------------------------------------------------------------------------------
 	protected ADM_FixedWingSimulationSystem m_UpdateSystem = null;
 	protected ADM_AirplaneControllerComponent m_AirplaneController = null;
@@ -64,6 +70,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected int m_iStallSection = -1;		// wing * 100 + section nearest its stall
 	protected float m_fWingStallMargin = 30;	// main wing, pitch-up side only
 	protected bool m_bIsDestroyed = false;
+	protected R3D_AircraftMassComponent m_Mass;
+	protected ref array<float> m_aWingLift;	// share of each wing's lift left after damage (null: all of it)
 	
 	static const float SHARED_SURFACE_FADE = 0.1;	// s: a control surface not simulated here closes about two thirds of the gap to the shared angle
 
@@ -609,6 +617,15 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				}
 			}
 		}
+		// ground effect: the surface below, looked up once per step
+		float groundY = -10000;
+		if (m_fGroundEffect > 0 && !light)
+		{
+			vector at = owner.GetOrigin();
+			groundY = Math.Max(owner.GetWorld().GetSurfaceY(at[0], at[2]), 0);
+		}
+		if (simulates && absoluteVelocity.LengthSq() > 1)
+			ApplyLoadAndDamage(owner, flowVelocity, dynamicPressure, com, timeSlice);
 		for (int i = 0; i < m_Wings.Count(); i++)
 		{
 			float aspectRatio = m_Wings[i].GetAspectRatio();	
@@ -711,7 +728,24 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				// above mach 0.75 held at its 0.75 value: it used to switch off there, a 34% lift drop from one step to the next
 				if (machSqr > 0.0625)
 					CL = CL / Math.Sqrt(1 - Math.Min(machSqr, 0.5625));
+
+				// ground effect (level sections): the ground weakens the wingtip vortices. The share of the induced drag
+				// left at height h with wingspan b is (16 h/b)^2 / (1 + (16 h/b)^2), and the wing lifts as one of that
+				// much higher aspect ratio
+				float spanB = m_Wings[i].GetWingspan();
+				float heightH = Math.Max(aerocenter[1] - groundY, 0.5);
+				if (m_fGroundEffect > 0 && heightH < spanB && Math.AbsFloat(curSection.m_vSpan[1]) < 0.7 * curSection.m_vSpan.Length())
+				{
+					float hb = 16 * heightH / spanB;
+					float left = 1 - m_fGroundEffect / (1 + hb * hb);
+					float ar = m_Wings[i].GetWholeAspectRatio();
+					CD = Math.Max(CD - (1 - left) * CL * CL / (Math.PI * ar * 0.8), CD * 0.4);
+					CL *= (ar + 2) / (ar + 2 * left);
+				}
 				
+				if (m_aWingLift)
+					CL *= m_aWingLift[i];
+
 				vector vLift = liftDir * sectionDynamicPressure * CL * surfaceArea; // [N]
 				vector vDrag = -dragDir * (sectionDynamicPressure * CD * surfaceArea); // [N]
 				
@@ -875,6 +909,52 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		}		
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	//! Simulating machine: the drag and imbalance of the stores carried, and what damage adds (drag, lift lost per wing)
+	protected void ApplyLoadAndDamage(IEntity owner, vector flow, float dynamicPressure, vector com, float timeSlice)
+	{
+		Physics ph = owner.GetPhysics();
+		vector right = owner.VectorToParent(vector.Right);
+		vector dragDir = -flow.Normalized();
+		if (!m_Mass)
+			m_Mass = R3D_AircraftMassComponent.Cast(owner.FindComponent(R3D_AircraftMassComponent));
+		if (m_Mass)
+		{
+			float side;
+			float area = m_Mass.GetStoresDrag(side);
+			if (area > 0)
+				ph.ApplyImpulseAt(com + right * side, dragDir * (dynamicPressure * area * timeSlice));
+			// the aircraft's whole mass sits at its centre: the uneven part is added as a pair of forces, no net weight
+			float uneven = m_Mass.GetStoresImbalance();
+			if (Math.AbsFloat(uneven) > 1)
+			{
+				vector pull = Vector(0, -uneven * 9.81 * timeSlice, 0);
+				ph.ApplyImpulseAt(com + right, pull);
+				ph.ApplyImpulseAt(com, -pull);
+			}
+		}
+		if (!m_aDamageEffects || m_aDamageEffects.IsEmpty())
+			return;
+		m_aWingLift = null;
+		foreach (ADM_DamageEffect effect : m_aDamageEffects)
+		{
+			float amount = effect.GetAmount(m_DamageManager);
+			if (amount <= 0)
+				continue;
+			if (effect.m_fDragArea > 0)
+				ph.ApplyImpulseAt(owner.CoordToParent(effect.m_vPosition), dragDir * (dynamicPressure * effect.m_fDragArea * amount * timeSlice));
+			if (effect.m_iWing < 0 || effect.m_iWing >= m_Wings.Count() || effect.m_fLiftLoss <= 0)
+				continue;
+			if (!m_aWingLift)
+			{
+				m_aWingLift = {};
+				for (int w = 0; w < m_Wings.Count(); w++)
+					m_aWingLift.Insert(1);
+			}
+			m_aWingLift[effect.m_iWing] = m_aWingLift[effect.m_iWing] * (1 - effect.m_fLiftLoss * amount);
+		}
+	}
+
 	//------------------------------------------------------------------------------------------------
 	//! A retracting gear stops carrying the vehicle: its wheels' radius shrinks with the gear state (1 down, 0 up), so
 	//! raising the gear on the ground lets the vehicle settle onto its belly. Fully down, the wheels get their radius back.
