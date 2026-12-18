@@ -222,9 +222,52 @@ class ADM_AirplaneInput : ScriptComponent
 		return false;
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	// A player in the pilot seat while the autopilot flies (a Game Master put them there, or they got in mid-flight):
+	// their axes are not written over the autopilot's (a centred stick, a mouse twitch or the camera moving the
+	// mouse-flown controls fought it: a C-130 was pulled to 3.8 g in its climb-out and broke up). Input held well past
+	// the centre (TAKEOVER_INPUT for TAKEOVER_TIME) takes the controls: the autopilot lets go, and the input counts from then
+	static const float TAKEOVER_INPUT = 0.5;
+	static const float TAKEOVER_TIME = 0.4;
+	protected ref array<float> m_aTakeoverSince = {-1, -1, -1, -1};	// per axis: aileron, elevator, rudder, throttle
+	protected ref array<float> m_aTakeoverLast = {-1, -1, -1, -1};
+	protected R3D_AutopilotComponent m_Autopilot;
+
+	//! True while the autopilot keeps the controls: the player's input on this axis is not used (and, held past the
+	//! centre for TAKEOVER_TIME without a gap, ends that)
+	protected bool AutopilotHolds(int axis, float value)
+	{
+		if (!m_Autopilot)
+			m_Autopilot = R3D_AutopilotComponent.Cast(GetOwner().FindComponent(R3D_AutopilotComponent));
+		if (!m_Autopilot || !m_Autopilot.IsEngaged())
+		{
+			m_aTakeoverSince[axis] = -1;
+			return false;
+		}
+		if (axis == 3)
+			m_fIdleGateStart = -1;	// (the throttle's reverse gate starts again once the player has it)
+		if (Math.AbsFloat(value) < TAKEOVER_INPUT)
+		{
+			m_aTakeoverSince[axis] = -1;
+			return true;
+		}
+		float now = GetGame().GetWorld().GetWorldTime() / 1000.0;
+		if (m_aTakeoverSince[axis] < 0 || now - m_aTakeoverLast[axis] > 0.15)
+			m_aTakeoverSince[axis] = now;	// a new push (or one after a gap)
+		m_aTakeoverLast[axis] = now;
+		if (now - m_aTakeoverSince[axis] < TAKEOVER_TIME)
+			return true;
+		for (int i = 0; i < 4; i++)
+			m_aTakeoverSince[i] = -1;
+		m_Autopilot.PilotTookOver();
+		return false;
+	}
+
 	void AileronInput(float aileron = 0.0, EActionTrigger reason = 0) 
 	{
 		if (!IsControlActive()) return;
+		if (AutopilotHolds(0, aileron))
+			return;
 		
 		m_fAileronInput = aileron;
 		m_fAileronInput = Math.Clamp(m_fAileronInput, -1, 1);
@@ -233,6 +276,8 @@ class ADM_AirplaneInput : ScriptComponent
 	void ElevatorInput(float elevator = 0.0, EActionTrigger reason = 0) 
 	{ 
 		if (!IsControlActive()) return;
+		if (AutopilotHolds(1, elevator))
+			return;
 		
 		m_fElevatorInput = elevator;
 		m_fElevatorInput = Math.Clamp(m_fElevatorInput, -1, 1);
@@ -241,6 +286,8 @@ class ADM_AirplaneInput : ScriptComponent
 	void RudderInput(float rudder = 0.0, EActionTrigger reason = 0) 
 	{
 		if (!IsControlActive()) return;
+		if (AutopilotHolds(2, rudder))
+			return;
 		
 		m_fRudderInput = rudder;
 		m_fRudderInput = Math.Clamp(m_fRudderInput, -1, 1);
@@ -249,6 +296,8 @@ class ADM_AirplaneInput : ScriptComponent
 	void ThrustInput(float thrust = 0.0, EActionTrigger reason = 0) 
 	{ 
 		if (!IsControlActive()) return;
+		if (AutopilotHolds(3, thrust))
+			return;
 		
 		float next = m_fThrustInput + thrust * m_AirplaneController.m_fThrustVelocity;
 		float lowest = ReverseLimit();

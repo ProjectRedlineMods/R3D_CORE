@@ -1460,6 +1460,30 @@ class R3D_AutopilotComponent : ScriptComponent
 		}
 	}
 
+	//! A player in the pilot seat moved the stick, pedals or throttle well past the centre while this was flying
+	//! (ADM_AirplaneInput): the autopilot lets go, here or (from the player's machine) on the authority
+	void PilotTookOver()
+	{
+		if (m_eMode == R3D_EAutopilotMode.OFF)
+			return;
+		Print("R3D_AutopilotComponent: the pilot took the controls: autopilot off", LogLevel.NORMAL);
+		if (IsAuthority())
+			Disengage();
+		else
+		{
+			int mode = m_eMode;
+			m_eMode = R3D_EAutopilotMode.OFF;	// stop flying here at once; the authority's reply confirms it
+			Rpc(RpcAsk_PilotTookOver, mode);
+		}
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_PilotTookOver(int mode)
+	{
+		if (m_eMode == mode)	// (not a newer engagement a late request would cut off)
+			Disengage();
+	}
+
 	//! Simulating owner (a client): the taxi reached its last point
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_TaxiDone(int taxiSeq)
@@ -1669,8 +1693,9 @@ class R3D_AutopilotComponent : ScriptComponent
 			return false;
 		if (m_Rpl && !m_Rpl.IsOwner())
 			return false;
-		if (m_Input.IsControlActive())
-			return false;
+		// (a player in the pilot seat does not stop it: ADM_AirplaneInput keeps their axes off it until they take
+		// the controls, which switches it off. Letting go on the seating alone handed a climbing C-130 to whatever
+		// the mouse did, and it broke up at 3.8 g)
 		if (m_Damage && m_Damage.GetState() == EDamageState.DESTROYED)
 			return false;
 		return true;
