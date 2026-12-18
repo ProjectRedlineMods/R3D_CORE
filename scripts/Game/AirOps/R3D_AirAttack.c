@@ -6,7 +6,9 @@ enum R3D_EAirAttackTarget
 {
 	POINT,			//!< the waypoint's ground point
 	ENEMY_VEHICLE,	//!< the nearest enemy vehicle within the search radius (else the point)
-	ENEMY_ANY		//!< the nearest enemy vehicle or character within the search radius (else the point)
+	ENEMY_ANY,		//!< the nearest enemy vehicle or character within the search radius (else the point)
+	ENEMY_INFANTRY,	//!< the nearest dismounted enemy character
+	ENEMY_BUILDING	//!< an intact structure in the requested square
 }
 
 enum R3D_EAirAttackWeapon
@@ -20,7 +22,8 @@ enum R3D_EAirAttackPhase
 	SETUP,
 	INBOUND,	//!< to the roll-in point
 	AIM,		//!< on the line to the target
-	OUTBOUND	//!< after the pull-out, around for the next pass
+	OUTBOUND,	//!< after the pull-out, around for the next pass
+	FLYOVER		//!< unarmed look at the radio grid before the first pass
 }
 
 [BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
@@ -134,6 +137,70 @@ class R3D_AirAction_Attack : R3D_AirAction
 	protected int m_iShots;	//!< passes the trigger was used on (test / log)
 	protected bool m_bFiredThisPass;
 	protected bool m_bWeaponReady;
+	protected bool m_bRadio;
+	protected bool m_bRadioCleared;
+	protected bool m_bRadioPrimaryLoaded;
+	protected float m_fRadioHalfWidth;
+	protected float m_fNextSearch;
+	protected bool m_bFlyover;
+	protected bool m_bFlownOver;
+	protected vector m_vSmoke;
+	protected float m_fSmokeRadius;
+
+	//! Radio options belong to this sortie only. Placed missions keep their configured guard.
+	void ConfigureRadio(bool cleared, float halfWidth = 0, bool flyover = false)
+	{
+		m_bRadio = true;
+		m_bRadioCleared = cleared;
+		m_fRadioHalfWidth = halfWidth;
+		if (m_eTarget == R3D_EAirAttackTarget.ENEMY_BUILDING && m_fRadioHalfWidth <= 0)
+			m_fRadioHalfWidth = 50;
+		m_bFlyover = flyover;
+		m_bFlownOver = false;
+		m_fNextSearch = 0;
+		m_fSmokeRadius = 0;
+	}
+
+	//! Verified friendly smoke remains protected even on a danger-close order.
+	void SetRadioSmoke(vector point, float radius)
+	{
+		m_vSmoke = point;
+		m_fSmokeRadius = radius;
+	}
+
+	bool IsFlyingOver()
+	{
+		return m_bRadio && m_ePhase == R3D_EAirAttackPhase.FLYOVER;
+	}
+
+	bool HasFlownOver()
+	{
+		return m_bRadio && m_bFlownOver;
+	}
+
+	bool IsRadio()
+	{
+		return m_bRadio;
+	}
+
+	void EndRadio()
+	{
+		m_bRadio = false;
+		m_bRadioCleared = false;
+		m_fRadioHalfWidth = 0;
+		m_bFlyover = false;
+		m_fSmokeRadius = 0;
+		if (m_Impacts)
+			m_Impacts.Stop();
+	}
+
+	void AbortRadio(R3D_AirMissionRun run)
+	{
+		ReleaseWeapons(run);
+		// Let the gun tracker credit the last round the rack releases after the trigger goes up.
+		if (m_Impacts)
+			GetGame().GetCallqueue().CallLater(m_Impacts.Stop, 500);
+	}
 
 	//! A missile, a gun burst and any subsequent bursts on one pass count only once.
 	protected void RecordFiredPass()
@@ -190,7 +257,14 @@ class R3D_AirAction_Attack : R3D_AirAction
 		switch (m_ePhase)
 		{
 			case R3D_EAirAttackPhase.SETUP:
+				PickTarget(run, false);
+				// A convoy may enter a radio square after the IP. Look again on approach.
+				if ((!m_bRadio || m_fRadioHalfWidth <= 0 || m_Target || m_eTarget == R3D_EAirAttackTarget.POINT) && !CanFlyPass(run))
+					return true;
 				SetUpPass(run);
+				return false;
+			case R3D_EAirAttackPhase.FLYOVER:
+				UpdateFlyover(run, ap);
 				return false;
 			case R3D_EAirAttackPhase.INBOUND:
 				UpdateInbound(run, ap);
@@ -215,11 +289,58 @@ class R3D_AirAction_Attack : R3D_AirAction
 	//------------------------------------------------------------------------------------------------
 	protected void SetUpPass(R3D_AirMissionRun run)
 	{
-		PickTarget(run, false);
 		// a line-up point 5 km before the roll-in (a turn at attack speed is wide), so the aircraft is on the attack heading when the dive starts
 		vector lineUp = m_vRollIn - m_vDir * 5000;
+		if (m_bRadio && m_bFlyover)
+		{
+			ReleaseWeapons(run);
+			vector over = run.GetMission().GetOrigin() + Vector(0, m_fRollInHeight, 0);
+			lineUp = over - m_vDir * (m_fRollInDistance + 5000);
+			run.GetAutopilot().EngageRoute({lineUp, over, over + m_vDir * 3000}, Speed(run));
+			m_ePhase = R3D_EAirAttackPhase.FLYOVER;
+			run.Log("CAS: flyover, weapons safe");
+			return;
+		}
 		run.GetAutopilot().EngageRoute({lineUp, m_vRollIn, m_vAim + Vector(0, m_fRollInHeight, 0)}, Speed(run));
 		m_ePhase = R3D_EAirAttackPhase.INBOUND;
+	}
+
+	//! Cross at altitude before reusing the normal turn for another approach. This never enters AIM or spends a pass.
+	protected void UpdateFlyover(R3D_AirMissionRun run, R3D_AutopilotComponent ap)
+	{
+		SearchOnApproach(run);
+		vector rel = run.GetAircraft().GetOrigin() - run.GetMission().GetOrigin();
+		if (vector.Dot(rel, m_vDir) < 100)
+		{
+			if (ap.GetMode() != R3D_EAutopilotMode.ROUTE)
+				run.RequestEgress();
+			return;
+		}
+		m_bFlownOver = true;
+		run.Log("CAS: flyover complete, returning for identification");
+		PickTarget(run, true);
+		ReturnToRollIn(run, ap);
+	}
+
+	protected void ReturnToRollIn(R3D_AirMissionRun run, R3D_AutopilotComponent ap)
+	{
+		vector side = Vector(m_vDir[2], 0, -m_vDir[0]);
+		vector outPt = m_vAim + m_vDir * 2000 + side * 1500;
+		vector back = m_vRollIn - m_vDir * 6500 + side * 2500;
+		// Lead the turn by the route's turn-radius allowance. Aiming at the line itself
+		// carries us across it, still banking back right as the dive starts.
+		float lead = Math.Min(ap.TurnRadius(Speed(run)) * 0.4, 1250);
+		vector lineUp = m_vRollIn - m_vDir * 5000 + side * lead;
+		// out at the pull-out height (a point far above would make the autopilot ease its bank), the climb after
+		outPt[1] = Math.Max(run.GetAircraft().GetOrigin()[1], m_vAim[1] + 150);
+		back[1] = m_vAim[1] + m_fRollInHeight;
+		lineUp[1] = back[1];
+		// Track the bearing to the target through roll-in. Chasing a nearby waypoint
+		// magnifies any remaining cross-track error into a last-second heading change.
+		array<vector> returnRoute = {outPt, back, lineUp, m_vAim + Vector(0, m_fRollInHeight, 0)};
+		m_iReturnRouteLastIndex = returnRoute.Count() - 1;
+		ap.EngageRoute(returnRoute, Speed(run));
+		m_ePhase = R3D_EAirAttackPhase.OUTBOUND;
 	}
 
 	//! The target for this pass (a live vehicle first while missiles are left, else the nearest live enemy) and the
@@ -233,20 +354,12 @@ class R3D_AirAction_Attack : R3D_AirAction
 		else if (m_iTargetPoint >= 0 && m_iTargetPoint < run.GetMission().CountWaypoints())
 			p = run.GetWaypointPos(m_iTargetPoint);
 		BaseWorld world = run.GetAircraft().GetWorld();
-		m_Target = null;
-		if (m_eTarget != R3D_EAirAttackTarget.POINT)
-		{
-			// with missiles left, a vehicle first
-			if (MissileGroup(run) >= 0 && m_iMissilesFired < m_iMissiles)
-				m_Target = FindTarget(run, p, true);
-			if (!m_Target)
-				m_Target = FindTarget(run, p);
-		}
+		m_Target = Acquire(run, p);
 		if (m_Target)
-			p = m_Target.GetOrigin();
+			p = TargetPoint(m_Target);
 		m_vAim = GroundAim(world, p);
 		m_vSpread = vector.Zero;
-		if (m_fSpread > 0)
+		if (m_fSpread > 0 && (!m_bRadio || m_fRadioHalfWidth <= 0))
 		{
 			float ang = Math.RandomFloat(0, Math.PI2);
 			float r = m_fSpread * Math.Sqrt(Math.RandomFloat01());
@@ -271,13 +384,16 @@ class R3D_AirAction_Attack : R3D_AirAction
 		m_vRollIn = m_vAim - m_vDir * m_fRollInDistance;
 		m_vRollIn[1] = m_vAim[1] + m_fRollInHeight;
 		string what = "the point";
-		if (m_Target)
+		if (m_Target && m_Target.GetPrefabData())
 			what = m_Target.GetPrefabData().GetPrefabName();
+		else if (m_bRadio && m_eTarget != R3D_EAirAttackTarget.POINT)
+			what = "searching the grid";
 		run.Log(string.Format("Attack pass %1/%2 on %3 at %4, heading %5", m_iPass + 1, m_iPasses, what, R3D_AirMissionEntity.Grid(m_vAim), Math.Round(m_vDir.ToYaw())));
 	}
 
 	protected void UpdateInbound(R3D_AirMissionRun run, R3D_AutopilotComponent ap)
 	{
+		SearchOnApproach(run);
 		vector to = m_vRollIn - run.GetAircraft().GetOrigin();
 		to[1] = 0;
 		if (vector.Dot(to, m_vDir) <= 0 || to.Length() < 300 || ap.GetMode() != R3D_EAutopilotMode.ROUTE)
@@ -286,7 +402,17 @@ class R3D_AirAction_Attack : R3D_AirAction
 
 	protected void StartDive(R3D_AirMissionRun run, R3D_AutopilotComponent ap)
 	{
-		m_bMissilePass = Vehicle.Cast(m_Target) && MissileGroup(run) >= 0 && m_iMissilesFired < m_iMissiles && Seeker(run);
+		// A radio target may have gone during the long return turn. Reacquire before committing.
+		if (!RadioTargetValid(run))
+			PickTarget(run, true);
+		if (!CanFlyPass(run))
+		{
+			run.RequestEgress();
+			return;
+		}
+		if (m_bRadio && m_Target)
+			m_vAim = GroundAim(run.GetAircraft().GetWorld(), TargetPoint(m_Target) + m_vSpread);
+		m_bMissilePass = Vehicle.Cast(m_Target) && MissilesAvailable(run) && Seeker(run);
 		m_iMissileStep = 0;
 		m_fMissileAt = 0;
 		m_bFiredThisPass = false;
@@ -314,7 +440,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 	protected bool UpdateAim(R3D_AirMissionRun run, R3D_AutopilotComponent ap)
 	{
 		if (m_Target)
-			m_vAim = GroundAim(run.GetAircraft().GetWorld(), m_Target.GetOrigin() + m_vSpread);
+			m_vAim = GroundAim(run.GetAircraft().GetWorld(), TargetPoint(m_Target) + m_vSpread);
 		float miss = NoseMiss(run.GetAircraft());
 		vector steer = NoseOnAim(run.GetAircraft());
 		if (!m_bGunAimed)
@@ -354,28 +480,27 @@ class R3D_AirAction_Attack : R3D_AirAction
 			// the next pass: a new target if this one is down (same attack heading), then around a racetrack: out
 			// ahead, a turn about, back alongside the attack line, and onto it before the roll-in point
 			PickTarget(run, true);
-			vector side = Vector(m_vDir[2], 0, -m_vDir[0]);
-			vector outPt = m_vAim + m_vDir * 2000 + side * 1500;
-			vector back = m_vRollIn - m_vDir * 6500 + side * 2500;
-			// Lead the turn by the route's turn-radius allowance. Aiming at the line itself
-			// carries us across it, still banking back right as the dive starts.
-			float lead = Math.Min(ap.TurnRadius(Speed(run)) * 0.4, 1250);
-			vector lineUp = m_vRollIn - m_vDir * 5000 + side * lead;
-			// out at the pull-out height (a point far above would make the autopilot ease its bank), the climb after
-			outPt[1] = Math.Max(run.GetAircraft().GetOrigin()[1], m_vAim[1] + 150);
-			back[1] = m_vAim[1] + m_fRollInHeight;
-			lineUp[1] = back[1];
-			// Track the bearing to the target through roll-in. Chasing a nearby waypoint
-			// magnifies any remaining cross-track error into a last-second heading change.
-			array<vector> returnRoute = {outPt, back, lineUp, m_vAim + Vector(0, m_fRollInHeight, 0)};
-			m_iReturnRouteLastIndex = returnRoute.Count() - 1;
-			ap.EngageRoute(returnRoute, Speed(run));
-			m_ePhase = R3D_EAirAttackPhase.OUTBOUND;
+			if (!CanFlyPass(run))
+			{
+				if (m_Impacts)
+					m_Impacts.Stop();
+				return true;
+			}
+			ReturnToRollIn(run, ap);
+			return false;
+		}
+		// A target-specific radio order never falls back to shooting the grid, even during a minimum burst.
+		if (!RadioTargetValid(run) || ProtectedBySmoke(m_vAim))
+		{
+			ReleaseWeapons(run);
+			m_fBurstUntil = 0;
+			m_fNextGuard = 0;
+			SearchOnApproach(run);
 			return false;
 		}
 		// Refresh the guard just before the missile press, even if the last scan was less than a second ago.
 		bool aboutToPress = m_iMissileStep == 1 && run.Now() >= m_fMissileAt;
-		if (m_fFriendlyGuard > 0 && (aboutToPress || run.Now() >= m_fNextGuard))
+		if (!m_bRadioCleared && m_fFriendlyGuard > 0 && (aboutToPress || run.Now() >= m_fNextGuard))
 		{
 			m_fNextGuard = run.Now() + 1;
 			bool hold = FriendlyNear(run, m_vAim, m_fFriendlyGuard);
@@ -398,6 +523,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 		}
 		if (UpdateMissile(run, slant))
 			return false;	// the missile has the trigger this moment
+		if (m_bRadio && !m_bRadioPrimaryLoaded)
+			return false;
 		bool onTarget = ap.IsAimed(m_fAimTolerance);
 		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
 		{
@@ -492,6 +619,14 @@ class R3D_AirAction_Attack : R3D_AirAction
 		}
 		run.Log(string.Format("Attack: missile group '%1' is %2", m_sMissileGroup, m_iMissileGroup));
 		return m_iMissileGroup;
+	}
+
+	protected bool MissilesAvailable(R3D_AirMissionRun run)
+	{
+		int group = MissileGroup(run);
+		if (group < 0 || m_iMissilesFired >= m_iMissiles)
+			return false;
+		return !m_bRadio || (Seeker(run) && GroupLoaded(run, group));
 	}
 
 	protected bool MissileSelected()
@@ -671,6 +806,47 @@ class R3D_AirAction_Attack : R3D_AirAction
 			run.Log(string.Format("Attack: trigger released, rounds %1", RoundsLeft(run)));
 	}
 
+	//! Check the whole group without changing the rack selection. A spent station can have a loaded partner.
+	protected static bool GroupLoaded(R3D_AirMissionRun run, int group)
+	{
+		SCR_FireModeManagerComponent modes;
+		TurretControllerComponent rack = R3D_StoresFire.FindRack(run.GetAircraft(), modes);
+		if (!rack || !rack.GetWeaponManager() || !modes || group < 0)
+			return false;
+		FireModeManagerComponentClass data = modes.GetPrefabData();
+		if (!data || group >= data.GetNumberOfWeaponsGroups())
+			return false;
+		array<int> ids = {};
+		data.GetWeaponIndices(group, ids);
+		array<WeaponSlotComponent> slots = {};
+		rack.GetWeaponManager().GetWeaponsSlots(slots);
+		foreach (int id : ids)
+		{
+			if (!slots.IsIndexValid(id) || !slots[id].GetWeaponEntity())
+				continue;
+			BaseWeaponComponent weapon = BaseWeaponComponent.Cast(slots[id].GetWeaponEntity().FindComponent(BaseWeaponComponent));
+			if (weapon && weapon.GetCurrentMuzzle() && weapon.GetCurrentMuzzle().GetAmmoCount() > 0)
+				return true;
+		}
+		return false;
+	}
+
+	protected bool CanFlyPass(R3D_AirMissionRun run)
+	{
+		if (!m_bRadio)
+			return m_eTarget != R3D_EAirAttackTarget.ENEMY_BUILDING;
+		if (!RadioTargetValid(run))
+		{
+			run.Log("Attack: no matching target, leaving the area");
+			return false;
+		}
+		m_bRadioPrimaryLoaded = GroupLoaded(run, m_iWeaponGroup);
+		if (m_bRadioPrimaryLoaded || (Vehicle.Cast(m_Target) && MissilesAvailable(run)))
+			return true;
+		run.Log("Attack: no usable ammunition, leaving the area");
+		return false;
+	}
+
 	//! Rounds left in the selected group's first weapon (log)
 	static int RoundsLeft(R3D_AirMissionRun run)
 	{
@@ -710,7 +886,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 
 	//------------------------------------------------------------------------------------------------
 	protected static Faction s_Own;
-	protected static bool s_bVehicles;
+	protected static R3D_EAirAttackTarget s_eSearch;
 	protected static vector s_vFrom;
 	protected static IEntity s_Best;
 	protected static float s_fBest;
@@ -721,7 +897,9 @@ class R3D_AirAction_Attack : R3D_AirAction
 		s_Own = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().m_sFaction);
 		if (!s_Own)
 			return null;
-		s_bVehicles = vehiclesOnly || m_eTarget == R3D_EAirAttackTarget.ENEMY_VEHICLE;
+		s_eSearch = m_eTarget;
+		if (vehiclesOnly)
+			s_eSearch = R3D_EAirAttackTarget.ENEMY_VEHICLE;
 		s_vFrom = p;
 		s_Best = null;
 		s_fBest = 1e9;
@@ -729,14 +907,190 @@ class R3D_AirAction_Attack : R3D_AirAction
 		return s_Best;
 	}
 
+	//! A six-digit cell is half-open on its northern and eastern edges. Bounds queries also return
+	//! objects protruding from adjacent cells, so test the actual aim point before choosing one.
+	protected bool InSquare(vector p, vector center)
+	{
+		vector d = p - center;
+		return d[0] >= -m_fRadioHalfWidth && d[0] < m_fRadioHalfWidth && d[2] >= -m_fRadioHalfWidth && d[2] < m_fRadioHalfWidth;
+	}
+
+	protected vector TargetPoint(IEntity e)
+	{
+		if (m_eTarget != R3D_EAirAttackTarget.ENEMY_BUILDING)
+			return e.GetOrigin();
+		vector low, high;
+		e.GetWorldBounds(low, high);
+		return (low + high) * 0.5;
+	}
+
+	protected bool ProtectedBySmoke(vector p)
+	{
+		return m_bRadio && m_fSmokeRadius > 0 && vector.DistanceXZ(p, m_vSmoke) <= m_fSmokeRadius;
+	}
+
+	//! Map buildings usually have no faction. Require a real standing building and reject allied ownership or occupants.
+	protected static bool BuildingEligible(IEntity e, Faction own)
+	{
+		if (!Building.Cast(e) || IsDestroyed(e))
+			return false;
+		BuildingClass data = BuildingClass.Cast(e.GetPrefabData());
+		if (!data || !data.IsBuilding())
+			return false;
+#ifdef ENABLE_BUILDING_DESTRUCTION
+		SCR_DestructibleBuildingEntity destructible = SCR_DestructibleBuildingEntity.Cast(e);
+		if (destructible && destructible.GetDestroyed())
+			return false;
+#endif
+		string name = e.GetPrefabData().GetPrefabName();
+		name.ToLower();
+		if (name.Contains("ruin") || name.Contains("rubble") || name.Contains("destroyed"))
+			return false;
+		Faction owner = EntityFaction(e);
+		if (owner && !own.IsFactionEnemy(owner))
+			return false;
+		vector low, high;
+		e.GetWorldBounds(low, high);
+		s_Own = own;
+		s_bFriendly = false;
+		e.GetWorld().QueryEntitiesByAABB(low, high, AddRadioFriendly, null, EQueryEntitiesFlags.DYNAMIC);
+		return !s_bFriendly;
+	}
+
+	protected bool RadioCandidate(IEntity e, Faction own, R3D_EAirAttackTarget kind)
+	{
+		if (kind == R3D_EAirAttackTarget.ENEMY_BUILDING)
+			return BuildingEligible(e, own);
+		if (!MatchesTarget(e, own, kind))
+			return false;
+		// An enemy vehicle can be captured before its affiliation updates.
+		if (Vehicle.Cast(e))
+		{
+			s_Own = own;
+			return AddRadioFriendly(e);
+		}
+		return true;
+	}
+
+	protected ref array<IEntity> m_aRadioCandidates = {};
+
+	protected bool AddRadioCandidate(IEntity entity)
+	{
+		m_aRadioCandidates.Insert(entity);
+		return true;
+	}
+
+	protected IEntity SearchSquare(R3D_AirMissionRun run, vector center, R3D_EAirAttackTarget kind)
+	{
+		Faction own = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().m_sFaction);
+		if (!own)
+			return null;
+		vector extent = Vector(m_fRadioHalfWidth, 200, m_fRadioHalfWidth);
+		EQueryEntitiesFlags flags = EQueryEntitiesFlags.DYNAMIC;
+		if (kind == R3D_EAirAttackTarget.ENEMY_BUILDING)
+			flags = EQueryEntitiesFlags.ALL;
+		// Collect first so checking building occupancy never nests two world queries.
+		m_aRadioCandidates.Clear();
+		run.GetAircraft().GetWorld().QueryEntitiesByAABB(center - extent, center + extent, AddRadioCandidate, null, flags);
+		IEntity best;
+		float bestDistance = 1e9;
+		foreach (IEntity candidate : m_aRadioCandidates)
+		{
+			if (!candidate || (kind == R3D_EAirAttackTarget.ENEMY_BUILDING && !Building.Cast(candidate)))
+				continue;
+			vector p = TargetPoint(candidate);
+			float distance = vector.DistanceXZ(center, p);
+			if (distance >= bestDistance || !InSquare(p, center) || ProtectedBySmoke(p))
+				continue;
+			if (RadioCandidate(candidate, own, kind))
+			{
+				bestDistance = distance;
+				best = candidate;
+			}
+		}
+		m_aRadioCandidates.Clear();
+		return best;
+	}
+
+	protected IEntity Acquire(R3D_AirMissionRun run, vector center)
+	{
+		if (m_eTarget == R3D_EAirAttackTarget.POINT)
+			return null;
+		bool preferVehicles = m_eTarget == R3D_EAirAttackTarget.ENEMY_ANY && MissilesAvailable(run);
+		IEntity target;
+		if (m_fRadioHalfWidth > 0)
+		{
+			if (preferVehicles)
+				target = SearchSquare(run, center, R3D_EAirAttackTarget.ENEMY_VEHICLE);
+			if (!target)
+				target = SearchSquare(run, center, m_eTarget);
+		}
+		else
+		{
+			if (preferVehicles)
+				target = FindTarget(run, center, true);
+			if (!target)
+				target = FindTarget(run, center);
+		}
+		return target;
+	}
+
+	protected void SearchOnApproach(R3D_AirMissionRun run)
+	{
+		if (m_fRadioHalfWidth <= 0 || m_eTarget == R3D_EAirAttackTarget.POINT || run.Now() < m_fNextSearch)
+			return;
+		m_fNextSearch = run.Now() + 1;
+		if (RadioTargetValid(run))
+			return;
+		m_Target = Acquire(run, run.GetMission().GetOrigin());
+		if (m_Target)
+			run.Log("CAS: target located on approach");
+	}
+
+	protected bool RadioTargetValid(R3D_AirMissionRun run)
+	{
+		if (!m_bRadio)
+			return true;
+		if (m_eTarget == R3D_EAirAttackTarget.POINT)
+			return !ProtectedBySmoke(m_vAim);
+		if (!m_Target)
+			return false;
+		vector p = TargetPoint(m_Target);
+		vector center = run.GetMission().GetOrigin();
+		if (ProtectedBySmoke(p))
+			return false;
+		// Only a vehicle previously acquired in this square may be followed outside it.
+		if (m_fRadioHalfWidth <= 0 || !InSquare(p, center))
+		{
+			if ((m_fRadioHalfWidth > 0 && !Vehicle.Cast(m_Target)) || vector.DistanceXZ(p, center) > m_fSearchRadius)
+				return false;
+		}
+		Faction own = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().m_sFaction);
+		return own && RadioCandidate(m_Target, own, m_eTarget);
+	}
+
+	protected static bool MatchesTarget(IEntity e, Faction own, R3D_EAirAttackTarget kind)
+	{
+		if (kind == R3D_EAirAttackTarget.ENEMY_BUILDING)
+			return false;
+		if (Vehicle.Cast(e))
+		{
+			if (kind == R3D_EAirAttackTarget.ENEMY_INFANTRY)
+				return false;
+		}
+		else
+		{
+			ChimeraCharacter ch = ChimeraCharacter.Cast(e);
+			if (kind == R3D_EAirAttackTarget.ENEMY_VEHICLE || !ch || ch.IsInVehicle())
+				return false;
+		}
+		Faction f = EntityFaction(e);
+		return f && own.IsFactionEnemy(f) && !IsDestroyed(e);
+	}
+
 	protected static bool AddTarget(IEntity e)
 	{
-		bool vehicle = Vehicle.Cast(e) != null;
-		ChimeraCharacter ch = ChimeraCharacter.Cast(e);
-		if (!vehicle && (s_bVehicles || !ch || ch.IsInVehicle()))
-			return true;
-		Faction f = EntityFaction(e);
-		if (!f || !s_Own.IsFactionEnemy(f) || IsDestroyed(e))
+		if (!MatchesTarget(e, s_Own, s_eSearch))
 			return true;
 		float d = vector.DistanceXZ(e.GetOrigin(), s_vFrom);
 		if (d < s_fBest)
@@ -747,14 +1101,46 @@ class R3D_AirAction_Attack : R3D_AirAction
 		return true;
 	}
 
-	protected static bool FriendlyNear(R3D_AirMissionRun run, vector p, float r)
+	protected bool FriendlyNear(R3D_AirMissionRun run, vector p, float r)
 	{
 		s_Own = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().m_sFaction);
+		if (m_bRadio)
+			return RadioFriendliesNear(s_Own, p, r);
 		if (!s_Own)
 			return false;
 		s_bFriendly = false;
 		run.GetAircraft().GetWorld().QueryEntitiesBySphere(p, r, AddFriendly, null, EQueryEntitiesFlags.DYNAMIC);
 		return s_bFriendly;
+	}
+
+	//! Shared by the radio request check and the final in-flight guard.
+	static bool RadioFriendliesNear(Faction own, vector p, float radius)
+	{
+		if (!own || radius <= 0)
+			return false;
+		s_Own = own;
+		s_bFriendly = false;
+		GetGame().GetWorld().QueryEntitiesBySphere(p, radius, AddRadioFriendly, null, EQueryEntitiesFlags.DYNAMIC);
+		return s_bFriendly;
+	}
+
+	protected static bool AddRadioFriendly(IEntity e)
+	{
+		if (!AddFriendly(e))
+			return false;
+		if (!Vehicle.Cast(e))
+			return true;
+		BaseCompartmentManagerComponent cm = BaseCompartmentManagerComponent.Cast(e.FindComponent(BaseCompartmentManagerComponent));
+		if (!cm)
+			return true;
+		array<BaseCompartmentSlot> seats = {};
+		cm.GetCompartments(seats);
+		foreach (BaseCompartmentSlot seat : seats)
+		{
+			if (seat && seat.GetOccupant() && !AddFriendly(seat.GetOccupant()))
+				return false;
+		}
+		return true;
 	}
 
 	protected static bool AddFriendly(IEntity e)

@@ -1111,6 +1111,9 @@ class R3D_AirMissionRun
 	ref array<string> m_aFailed = {};
 	bool m_bAirborneAfterFail;	//!< actions that could not do their job (the log has why)
 	protected bool m_bOver;
+	protected R3D_AirAction_Attack m_RadioAttack;
+	protected FuelManagerComponent m_RadioFuel;
+	protected bool m_bEgressRequested;
 	protected float m_fStartedAt;
 	float m_fSpeedKmh;
 	IEntity m_Dropped;
@@ -1123,7 +1126,27 @@ class R3D_AirMissionRun
 	R3D_ToggleAircraftRampAction GetRamp() { return m_Ramp; }
 	R3D_AirResupplyAircraft GetDef() { return m_Def; }
 	int GetIndex() { return m_iIndex; }
+	bool IsFlyingLeg() { return m_bFlying; }
 	bool IsOver() { return m_bOver; }
+
+	//! The radio CAS template has its attack on WP 1, egress on WP 2 and exit on WP 3.
+	bool IsEgressing()
+	{
+		return m_RadioAttack && (m_bEgressRequested || m_iIndex >= 2);
+	}
+
+	//! Cancel from any phase. Release the trigger now and let AIM level the wings and pull out before turning.
+	bool RequestEgress()
+	{
+		if (!m_RadioAttack || m_bOver || !m_Aircraft || !m_AP || IsEgressing())
+			return false;
+		m_bEgressRequested = true;
+		m_RadioAttack.AbortRadio(this);
+		if (m_AP.GetMode() == R3D_EAutopilotMode.AIM && !m_AP.IsAimPullingOut())
+			m_AP.SetAimPoint(m_Aircraft.GetOrigin());	// passed point triggers AIM's normal pull-out
+		Log("CAS: breaking off for egress");
+		return true;
+	}
 
 	float Now()
 	{
@@ -1190,6 +1213,19 @@ class R3D_AirMissionRun
 		m_Ramp = FindRamp(m_Def.m_sRampSignal);
 		SeatCrew();
 		m_AP.SetNoBoarding(true);
+		if (mission.CountWaypoints() >= 4 && mission.GetWaypoint(1).m_aActions)
+		{
+			foreach (R3D_AirAction action : mission.GetWaypoint(1).m_aActions)
+			{
+				R3D_AirAction_Attack attack = R3D_AirAction_Attack.Cast(action);
+				if (attack && attack.IsRadio())
+				{
+					m_RadioAttack = attack;
+					m_RadioFuel = FuelManagerComponent.Cast(m_Aircraft.FindComponent(FuelManagerComponent));
+					break;
+				}
+			}
+		}
 		if (callerPlayerId > 0 && GetGame().GetPlayerManager().IsPlayerConnected(callerPlayerId))
 		{
 			m_iCallerPlayerId = callerPlayerId;
@@ -1295,6 +1331,24 @@ class R3D_AirMissionRun
 			Finish("time limit", true);
 			return;
 		}
+		if (m_RadioAttack && m_iIndex < 2)
+		{
+			if (!m_bEgressRequested && m_RadioFuel && m_RadioFuel.GetTotalMaxFuel() > 0 && m_RadioFuel.GetTotalFuel() <= 0.1 * m_RadioFuel.GetTotalMaxFuel())
+			{
+				Log("CAS: fuel at reserve");
+				RequestEgress();
+			}
+			if (m_bEgressRequested)
+			{
+				if (m_AP.GetMode() != R3D_EAutopilotMode.AIM)
+				{
+					m_iIndex = 2;
+					m_iAction = -1;
+					FlyLeg(m_Aircraft.GetOrigin());
+				}
+				return;
+			}
+		}
 		if (m_bFlying)
 		{
 			// arrived: passed the line through the waypoint square to the leg (the autopilot turns for the next point
@@ -1345,12 +1399,18 @@ class R3D_AirMissionRun
 				Finish("route flown (aircraft left circling the last point)", false);
 			return;
 		}
+		vector from = m_Aircraft.GetOrigin();
+		if (m_iIndex > 0 && !(m_RadioAttack && m_iIndex == 2))
+			from = GetWaypointPos(m_iIndex - 1);
+		FlyLeg(from);
+	}
+
+	//! Arrival uses the actual leg direction, including when breaking off far from the initial point.
+	protected void FlyLeg(vector from)
+	{
 		m_fSpeedKmh = m_Mission.LegSpeed(m_iIndex, m_fSpeedKmh);
 		// the leg to this point and on to the next one, so the autopilot flies through the point instead of circling it
 		vector p = GetWaypointPos(m_iIndex);
-		vector from = m_Aircraft.GetOrigin();
-		if (m_iIndex > 0)
-			from = GetWaypointPos(m_iIndex - 1);
 		m_vLegDir = p - from;
 		m_vLegDir[1] = 0;
 		m_vLegDir.Normalize();
@@ -1369,6 +1429,8 @@ class R3D_AirMissionRun
 		if (m_bOver)
 			return;
 		m_bOver = true;
+		if (m_RadioAttack)
+			m_RadioAttack.EndRadio();
 		if (m_iCallerPlayerId > 0)
 			R3D_StoresFire.s_OnStoreLaunched.Remove(OnMissionStore);
 		GetGame().GetCallqueue().Remove(Tick);

@@ -65,6 +65,42 @@ A mission removes its aircraft after the last waypoint (`m_bDespawnAtEnd`), on D
 
 ### Calling in CAS as a player
 
+Equip a backpack radio and select **Close air support** on the radio wheel or the map wheel.
+The caller must be a US Lieutenant or higher. A team radio alone does not qualify. The R3D A-10
+add-on must be loaded.
+
+1. Enter a **six-digit grid**, easting first. Both `013 022` and `013022` select the same 100 m
+   square. The map wheel fills the field from the cursor. The server uses the center of the square.
+2. Choose **Area**, **Troops**, **Vehicles / convoy** or **Building**. Use **Fly over to identify**
+   to make a first pass without firing. The pilot searches the square on approach and leaves if
+   there is no matching target. A vehicle first located in the square can be tracked as it moves
+   up to 150 m from the center. For buildings, choose the square carefully. An intact building may
+   have no faction, so the pilot cannot determine its occupants' intentions.
+3. Select the **attack heading** and **egress heading** separately. Each is the direction of travel.
+   Choose gun only or allow AGM-65s against vehicles for Area and Vehicles / convoy. Choose one to
+   three attack passes or repeat until recall, ammunition depletion, fuel reserve (10%) or the sortie
+   limit (16 passes or two hours). Select **Request support**.
+4. If warned about friendlies, review the grid and use **Approve danger close** only if you intend
+   to waive the normal friendly hold. The hold is 150 m with the gun and 300 m with missiles enabled.
+   The initial check includes another 150 m for moving targets. Approval expires after 20 seconds.
+   Changing the request requires a new check.
+5. To identify friendlies with smoke, select **Close to throw smoke**, throw a smoke grenade using
+   the normal controls, then reopen the radio and request support again. The form saves the settings
+   for 90 seconds. In the warning, pick the **Friendly smoke** color and select **Identify friendly smoke**.
+   The server checks for a matching activated canister within 20 m of a friendly. Confirm the
+   identification before approving. The pilot keeps a 50 m hold around that friendly mark even after
+   approval. Smoke never designates a target.
+6. Reopen the menu to see flight status and cooldown. Only the caller can select **Recall A-10**.
+   The friendly CAS map marker clears on recall or departure. Closing the menu leaves a flight running.
+
+Conflict defaults to **500 supplies** from the nearest friendly base that can pay the full cost and a
+**five-minute faction cooldown** from launch. Only one radio flight can be active at a time, including
+the return leg. A failed launch refunds the cost. Recall does not. Scenarios without a supply economy
+skip the debit. Override the defaults in the server profile's `R3D_CAS.json` with
+`{"supplies": 500, "cooldownSeconds": 300}`.
+
+### Placed radios and scripted player requests
+
 For a placed radio or interaction point, add `R3D_RequestAirMissionAction` to its user actions and
 set the action's mission name to the name of a placed `MANUAL` mission. The server checks the
 requesting character's player ID and faction. Scripts with the caller's character can use
