@@ -437,6 +437,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected float m_fAimBrakeInAt = -1;	// when the speed brakes were last commanded in (the lever goes to 0 later)
 	protected bool m_bAimBrakeOut;			// this autopilot has the speed brakes out
 	protected float m_fAimAskedAt = -10;
+	protected float m_fAimBankBias;		// AIM: learnt bank that holds the ground track on the point (a steady sideways pull, e.g. uneven stores)
 	protected float m_fAimBias;			// learnt pitch offset that holds the flight path on the line (the pitch loop's own error)
 	protected R3D_AircraftOverstressComponent m_Overstress;
 
@@ -1996,7 +1997,13 @@ class R3D_AutopilotComponent : ScriptComponent
 				bankLimit = Math.Min(bankLimit, m_fMaxBank - (m_fMaxBank - Math.Min(m_fLowBank, m_fMaxBank)) * lowFrac);
 			}
 		}
-		float bankTarget = Math.Clamp(bankFF + hdgErr * m_fHeadingGain, -bankLimit, bankLimit);
+		// AIM dive: a slow integral on the track error, so a steady sideways pull does not leave the path a degree off
+		// the point (the heading loop alone needs that error to hold the bank against it)
+		if (aim && !AimPullingLocal() && Math.AbsFloat(hdgErr) < 5)
+			m_fAimBankBias = Math.Clamp(m_fAimBankBias + hdgErr * m_fHeadingGain * 0.6 * timeSlice, -5, 5);
+		else if (!aim || AimPullingLocal())
+			m_fAimBankBias = 0;
+		float bankTarget = Math.Clamp(bankFF + hdgErr * m_fHeadingGain + m_fAimBankBias, -bankLimit, bankLimit);
 		m_fWantBank = Slew(m_fWantBank, bankTarget, m_fBankSlew * timeSlice);
 		// upset (taken over far past the bank limit, or banked in a steep dive): wings level first, with the elevator
 		// unloaded; only then the attitude and climb loops pull. Pulling (or pushing) at 60-80 deg of bank turned the
@@ -3103,6 +3110,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			m_fAimRudderTrim = 0;
 			m_fAimAskedAt = -10;
 			m_fAimBias = 0;
+			m_fAimBankBias = 0;
 		}
 		if (m_bAimPulling)
 			m_bAimPullOut = true;
