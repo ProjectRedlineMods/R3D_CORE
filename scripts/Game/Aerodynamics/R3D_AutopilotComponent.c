@@ -215,6 +215,12 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("0", UIWidgets.EditBox, "Taxi after a landing: when the way off lies behind, roll on and turn round at the runway's end across its width on a circle of this radius, m (the nose wheel's tightest turn), instead of turning on the spot where it stopped. 0: off", category: "Taxi")]
 	protected float m_fGroundTurnRadius;
 
+	[Attribute("2.5", UIWidgets.EditBox, "Half the distance across the outer main wheels, m: the runway-end turn needs 2 x (radius + this) + clearance of runway width, and tightens its radius to fit a narrower runway", category: "Taxi")]
+	protected float m_fGroundHalfTrack;
+
+	[Attribute("0.7", UIWidgets.EditBox, "Runway-end turn on a runway too narrow for the full radius: the tightest radius tried, as a fraction of m_fGroundTurnRadius. Below that the turn is not attempted (straight on to the node)", category: "Taxi")]
+	protected float m_fGroundMinRadiusFrac;
+
 	[Attribute("0.6", UIWidgets.EditBox, "Most throttle used to taxi", category: "Taxi")]
 	protected float m_fTaxiMaxThrottle;
 
@@ -1230,7 +1236,16 @@ class R3D_AutopilotComponent : ScriptComponent
 		float along = vector.Dot(p0 - thr, dir);
 		float r = turnR;
 		float centreAlong = m_fRwyLength - 30 - r;
-		if (r > m_fRwyWidth * 0.5 - 6 || centreAlong < along + 80)
+		// the circle's path swings r either side of the centreline and the outer wheels another half track: a runway
+		// narrower than that gets a tighter circle (Everon: 40 m wide, nominal 22 m C-130 radius went off the edge)
+		float fitR = m_fRwyWidth * 0.5 - m_fGroundHalfTrack - 1;
+		if (r > fitR && fitR >= turnR * m_fGroundMinRadiusFrac)
+		{
+			Print(string.Format("R3D_AutopilotComponent: taxi after the landing: runway %1 m wide, turn radius %2 m tightened to %3 m", m_fRwyWidth, r, fitR), LogLevel.NORMAL);
+			r = fitR;
+			centreAlong = m_fRwyLength - 30 - r;
+		}
+		if (r > fitR || centreAlong < along + 80)
 		{
 			Print(string.Format("R3D_AutopilotComponent: taxi after the landing: no turn at the runway's end (radius %1 m, %2 m along of %3)", r, Math.Round(along), m_fRwyLength), LogLevel.NORMAL);
 			return false;	// the turning circle does not fit the runway, or too near the end already: straight to the node
