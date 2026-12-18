@@ -1,5 +1,5 @@
 //! Supply drops and paradrops called in at a VF-17 marker panel (R3D_VF17PanelComponent), Arma Reforger.
-//! A Lieutenant or above lays out the panel and, with a backpack (long-range) radio, asks for a supply drop or a
+//! A player of the required rank lays out the panel and, with a backpack (long-range) radio, asks for a supply drop or a
 //! paradrop. An AI-flown aircraft from R3D_AirResupplyCatalog that has an R3D_ParatroopDropComponent starts off the
 //! map, flies a drop run over the panel into the wind, drops a supply pallet (it lands as a supply container) or a rifle
 //! squad of the faction (it holds the drop zone), and leaves. One of each kind per faction per cooldown.
@@ -118,6 +118,7 @@ class R3D_AirDropSystem : GameSystem
 	void SetSettings(notnull R3D_AirDropSettings settings)
 	{
 		m_Settings = settings;
+		m_fNextRefresh = 0;
 	}
 
 	void RegisterPanel(R3D_VF17PanelComponent p)
@@ -153,6 +154,9 @@ class R3D_AirDropSystem : GameSystem
 		if (now >= m_fNextRefresh)
 		{
 			m_fNextRefresh = now + 2;
+			SCR_BaseGameMode mode = SCR_BaseGameMode.Cast(GetGame().GetGameMode());
+			if (mode)
+				mode.R3D_SetAirDropMinRank(m_Settings.m_iMinRank);
 			for (int i = m_aPanels.Count() - 1; i >= 0; i--)
 			{
 				if (!m_aPanels[i])
@@ -287,22 +291,30 @@ class R3D_AirDropSystem : GameSystem
 			if (p)
 				p.ServerRefresh(this);
 		}
-		NotifyFaction(faction, string.Format("%1 inbound: %2 to %3's VF-17 panel at %4", KindName(kind), def.m_sDisplayName, GetGame().GetPlayerManager().GetPlayerName(playerId), Grid(panel.GetOwner().GetOrigin())));
+		string message = string.Format("%1 inbound: %2 to %3's VF-17 panel at %4", KindName(kind), def.m_sDisplayName, GetGame().GetPlayerManager().GetPlayerName(playerId), Grid(panel.GetOwner().GetOrigin()));
+		if (!NotifyFaction(faction, message, playerId))
+			R3D_AirResupplySystem.NotifyPlayer(playerId, string.Format("%1 requested", KindName(kind)));
 		return "";
 	}
 
-	void NotifyFaction(Faction faction, string text)
+	//! Returns whether the requester was among the recipients.
+	bool NotifyFaction(Faction faction, string text, int requesterId = 0)
 	{
 		Print("R3D_AirDrop: " + text, LogLevel.NORMAL);
 		if (!faction)
-			return;
+			return false;
+		bool notified;
 		array<int> players = {};
 		GetGame().GetPlayerManager().GetPlayers(players);
 		foreach (int id : players)
 		{
-			if (SCR_FactionManager.SGetPlayerFaction(id) == faction)
-				R3D_AirResupplySystem.NotifyPlayer(id, text);
+			if (SCR_FactionManager.SGetPlayerFaction(id) != faction)
+				continue;
+			R3D_AirResupplySystem.NotifyPlayer(id, text);
+			if (id == requesterId)
+				notified = true;
 		}
+		return notified;
 	}
 
 	static string Grid(vector p)
@@ -350,8 +362,6 @@ class R3D_AirDropFlight
 	protected ResourceName m_sSquad;
 	protected IEntity m_Wreck;
 	protected bool m_bFailed;
-	protected float m_fFormedAt = -1;
-	protected float m_fNextJoin;
 	protected ADM_AirplaneInput m_Input;
 	protected IEntity m_Pallet;
 	protected vector m_vTarget;		// the panel (ground)
@@ -570,17 +580,8 @@ class R3D_AirDropFlight
 			WatchPallet(sys, now);
 		if (m_bReleased && m_eKind == R3D_EAirDropKind.PARA && !m_bLanded)
 			WatchTroops(sys, now);
-		// stragglers join the group for a minute after it formed up
-		if (m_Group && now - m_fFormedAt < 60 && now >= m_fNextJoin)
-		{
-			m_fNextJoin = now + 2;
-			JoinGroup();
-		}
-		bool joining = m_Group && now - m_fFormedAt < 60;
 		if (!m_Aircraft || !m_AP)
 		{
-			if (joining)
-				return true;
 			if (!m_bReleased && !m_Wreck)
 				sys.NotifyFaction(GetFaction(), string.Format("The %1 was lost", R3D_AirDropSystem.KindName(m_eKind)));
 			return m_bReleased && !m_bLanded && now - m_fReleaseAt < 180;
@@ -652,7 +653,7 @@ class R3D_AirDropFlight
 				if (along > st.m_fStartDistance)
 				{
 					DeleteAircraft();
-					return joining || (!m_bLanded && now - m_fReleaseAt < 180);
+					return !m_bLanded && now - m_fReleaseAt < 180;
 				}
 				return now - m_fPhaseAt < 600;
 			}
@@ -696,6 +697,27 @@ class R3D_AirDropFlight
 		}
 	}
 
+	//! Include roofs and bridge decks, even when the terrain is far below the load.
+	protected bool NearGround(IEntity load)
+	{
+		vector pos = load.GetOrigin();
+		TraceParam trace = new TraceParam();
+		trace.Start = pos + Vector(0, 1, 0);
+		trace.End = pos - Vector(0, 3, 0);
+		trace.Flags = TraceFlags.WORLD | TraceFlags.ENTS | TraceFlags.OCEAN;
+		trace.Exclude = load;
+		return load.GetWorld().TraceMove(trace, LandingSurface) < 1;
+	}
+
+	protected bool LandingSurface(notnull IEntity ent)
+	{
+		IEntity root = ent.GetRootParent();
+		if (TreeEntity.Cast(root) || ChimeraCharacter.Cast(root))
+			return false;
+		Physics ph = root.GetPhysics();
+		return !ph || !ph.IsDynamic();
+	}
+
 	//! The pallet has come to rest on the ground: it becomes a supply container holding the supplies
 	protected void WatchPallet(R3D_AirDropSystem sys, float now)
 	{
@@ -704,12 +726,10 @@ class R3D_AirDropFlight
 			m_bLanded = true;
 			return;
 		}
-		vector p = m_Pallet.GetOrigin();
-		float agl = p[1] - GetGame().GetWorld().GetSurfaceY(p[0], p[2]);
 		float v = 0;
 		if (m_Pallet.GetPhysics())
 			v = m_Pallet.GetPhysics().GetVelocity().Length();
-		if (v < 0.5 && (agl < 3 || now - m_fReleaseAt > 120))
+		if (v < 0.5 && (now - m_fReleaseAt > 120 || NearGround(m_Pallet)))
 		{
 			if (m_fRestSince < 0)
 				m_fRestSince = now;
@@ -763,19 +783,15 @@ class R3D_AirDropFlight
 	//! All paratroopers down (or gone): the squad holds the drop zone
 	protected void WatchTroops(R3D_AirDropSystem sys, float now)
 	{
-		int airborne;
-		foreach (IEntity t : m_aTroops)
+		if (now - m_fReleaseAt < 120)
 		{
-			if (!t)
-				continue;
-			vector p = t.GetOrigin();
-			if (p[1] - GetGame().GetWorld().GetSurfaceY(p[0], p[2]) > 3 || (m_Drop && m_Drop.IsPassenger(t)))
-				airborne++;
+			foreach (IEntity t : m_aTroops)
+			{
+				if (t && ((m_Drop && m_Drop.IsPassenger(t)) || !NearGround(t)))
+					return;
+			}
 		}
-		if (airborne > 0 && now - m_fReleaseAt < 120)
-			return;
 		m_bLanded = true;
-		m_fFormedAt = now;
 		GiveDefendWaypoint();
 		if (m_Group)
 			sys.NotifyFaction(GetFaction(), string.Format("Paratroopers down at %1", R3D_AirDropSystem.Grid(m_vTarget)));
@@ -785,40 +801,49 @@ class R3D_AirDropFlight
 			m_Panel.DropDone();
 	}
 
-	//! Paratroopers not yet in the group join it (one just off its canopy may not take an AI group yet: tried again
-	//! later). Returns how many are in it.
-	protected int JoinGroup()
+	//! The call queue keeps the stragglers and their group after the flight is removed.
+	protected static void JoinGroup(SCR_AIGroup group, array<IEntity> troops, int retriesLeft)
 	{
-		int n;
-		foreach (IEntity t : m_aTroops)
+		array<IEntity> pending = {};
+		bool joined;
+		foreach (IEntity t : troops)
 		{
-			if (!t)
+			if (!t || GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(t) > 0)
 				continue;
 			AIControlComponent ai = AIControlComponent.Cast(t.FindComponent(AIControlComponent));
-			AIAgent agent;
+			AIAgent agent = null;
 			if (ai)
 				agent = ai.GetControlAIAgent();
-			if ((agent && agent.GetParentGroup() == m_Group) || m_Group.AddAIEntityToGroup(t))
-				n++;
+			if (group && ((agent && agent.GetParentGroup() == group) || group.AddAIEntityToGroup(t)))
+			{
+				joined = true;
+				continue;
+			}
+			if (group && retriesLeft > 0)
+				pending.Insert(t);
+			else if (!agent || !agent.GetParentGroup())
+				SCR_EntityHelper.DeleteEntityAndChildren(t);
 		}
-		return n;
-	}
-
-	protected bool AnyTroopAlive()
-	{
-		foreach (IEntity t : m_aTroops)
-		{
-			CharacterControllerComponent ctl;
-			if (t && !(m_Drop && m_Drop.IsPassenger(t)))	// still aboard does not count: they never got out
-				ctl = CharacterControllerComponent.Cast(t.FindComponent(CharacterControllerComponent));
-			if (ctl && !ctl.IsDead())
-				return true;
-		}
-		return false;
+		if (!pending.IsEmpty())
+			GetGame().GetCallqueue().CallLater(JoinGroup, 2000, false, group, pending, retriesLeft - 1);
+		else if (group && !joined && group.GetAgentsCount() == 0)
+			SCR_EntityHelper.DeleteEntityAndChildren(group);
 	}
 
 	protected void GiveDefendWaypoint()
 	{
+		array<IEntity> troops = {};
+		foreach (IEntity t : m_aTroops)
+		{
+			if (!t || (m_Drop && m_Drop.IsPassenger(t)))
+				continue;
+			CharacterControllerComponent ctl = CharacterControllerComponent.Cast(t.FindComponent(CharacterControllerComponent));
+			if (ctl && !ctl.IsDead())
+				troops.Insert(t);
+		}
+		if (troops.IsEmpty())
+			return;
+
 		Resource gres = Resource.Load(m_sSquad);
 		if (!gres || !gres.IsValid())
 			return;
@@ -828,16 +853,10 @@ class R3D_AirDropFlight
 		SCR_AIGroup.IgnoreSpawning(true);	// an empty group: the paratroopers who came down join it
 		m_Group = SCR_AIGroup.Cast(GetGame().SpawnEntityPrefab(gres, GetGame().GetWorld(), gp));
 		SCR_AIGroup.IgnoreSpawning(false);
+		JoinGroup(m_Group, troops, 30);	// retry every two seconds for one minute
 		if (!m_Group)
 			return;
-		int joined = JoinGroup();
-		Print(string.Format("R3D_AirDrop: %1 of %2 paratroopers formed up in %3", joined, m_aTroops.Count(), m_Group), LogLevel.NORMAL);
-		if (joined == 0 && !AnyTroopAlive())
-		{
-			SCR_EntityHelper.DeleteEntityAndChildren(m_Group);
-			m_Group = null;
-			return;
-		}
+		Print(string.Format("R3D_AirDrop: %1 of %2 paratroopers formed up in %3", m_Group.GetAgentsCount(), m_aTroops.Count(), m_Group), LogLevel.NORMAL);
 		Resource res = Resource.Load(R3D_AirDropSystem.DEFEND_WAYPOINT);
 		if (!res || !res.IsValid())
 			return;
@@ -1006,9 +1025,6 @@ class R3D_AirDropFlight
 		if (m_Pallet && !m_bLanded)
 			SCR_EntityHelper.DeleteEntityAndChildren(m_Pallet);
 		m_Pallet = null;
-		// an empty group (its squad lost)
-		if (m_Group && m_Group.GetAgentsCount() == 0)
-			SCR_EntityHelper.DeleteEntityAndChildren(m_Group);
 		if (m_Wreck)
 			GetGame().GetCallqueue().CallLater(SCR_EntityHelper.DeleteEntityAndChildren, 300000, false, m_Wreck);
 		if (m_Panel)
