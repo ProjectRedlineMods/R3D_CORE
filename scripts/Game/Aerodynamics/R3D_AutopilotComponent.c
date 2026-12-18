@@ -215,6 +215,15 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("0", UIWidgets.EditBox, "Taxi after a landing: when the way off lies behind, roll on and turn round at the runway's end across its width on a circle of this radius, m (the nose wheel's tightest turn), instead of turning on the spot where it stopped. 0: off", category: "Taxi")]
 	protected float m_fGroundTurnRadius;
 
+	[Attribute("2.5", UIWidgets.EditBox, "Runway-end turn: half the distance across the outer main wheels, m, used only when no wheel is on the ground to measure (the turn measures each wheel's swept circle and tightens its radius to fit a narrow runway)", category: "Taxi")]
+	protected float m_fGroundHalfTrack;
+
+	[Attribute("0.6", UIWidgets.EditBox, "Runway-end turn on a runway too narrow for the full radius: the tightest radius tried, as a fraction of m_fGroundTurnRadius. Below that the turn is not attempted (straight on to the node)", category: "Taxi")]
+	protected float m_fGroundMinRadiusFrac;
+
+	[Attribute("1.5", UIWidgets.EditBox, "Runway-end turn: room kept between the outermost wheel's swept circle and the runway edge, m (the path is not followed exactly)", category: "Taxi")]
+	protected float m_fGroundTurnClearance;
+
 	[Attribute("0.6", UIWidgets.EditBox, "Most throttle used to taxi", category: "Taxi")]
 	protected float m_fTaxiMaxThrottle;
 
@@ -1230,7 +1239,18 @@ class R3D_AutopilotComponent : ScriptComponent
 		float along = vector.Dot(p0 - thr, dir);
 		float r = turnR;
 		float centreAlong = m_fRwyLength - 30 - r;
-		if (r > m_fRwyWidth * 0.5 - 6 || centreAlong < along + 80)
+		// the circle's path swings r either side of the centreline, and each wheel sweeps a circle of its own around the
+		// same centre: sqrt((r + its offset across)^2 + its offset fore/aft^2). A runway narrower than the widest of
+		// those plus the clearance gets a tighter circle (Everon: 40 m wide; the nominal 22 m C-130 radius, and then a
+		// 16.5 m one sized on the half track alone, put a main wheel off the edge)
+		float fitR = EndTurnFitRadius(m_fRwyWidth * 0.5 - m_fGroundTurnClearance);
+		if (r > fitR && fitR >= turnR * m_fGroundMinRadiusFrac)
+		{
+			Print(string.Format("R3D_AutopilotComponent: taxi after the landing: runway %1 m wide, turn radius %2 m tightened to %3 m", m_fRwyWidth, r, Math.Round(fitR * 10) / 10), LogLevel.NORMAL);
+			r = fitR;
+			centreAlong = m_fRwyLength - 30 - r;
+		}
+		if (r > fitR || centreAlong < along + 80)
 		{
 			Print(string.Format("R3D_AutopilotComponent: taxi after the landing: no turn at the runway's end (radius %1 m, %2 m along of %3)", r, Math.Round(along), m_fRwyLength), LogLevel.NORMAL);
 			return false;	// the turning circle does not fit the runway, or too near the end already: straight to the node
@@ -1260,6 +1280,39 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_EndTurnTakeoff = thenTakeoff;
 		Print(string.Format("R3D_AutopilotComponent: rolled past the last turnoff (%1 m along the runway): turning at its end, radius %2 m, then to %3", Math.Round(along), r, node), LogLevel.NORMAL);
 		return true;
+	}
+
+	//! The largest runway-end turn radius whose wheel circles all stay within halfRoom of the centreline: each wheel on
+	//! the ground (offset x across, z fore/aft of the origin, which follows the path) sweeps sqrt((r + |x|)^2 + z^2).
+	//! No wheels: m_fGroundHalfTrack across, none fore/aft. Below 0: no circle fits.
+	protected float EndTurnFitRadius(float halfRoom)
+	{
+		IEntity owner = GetOwner();
+		VehicleWheeledSimulation ws = VehicleWheeledSimulation.Cast(owner.FindComponent(VehicleWheeledSimulation));
+		float best = halfRoom - m_fGroundHalfTrack;
+		bool any;
+		if (ws)
+		{
+			for (int w = 0; w < ws.WheelCount(); w++)
+			{
+				// on the ground: where it touches; in the air (a wheel still up just after touchdown): the wheel's own
+				// position, which is good across and fore/aft (only its height is off, see ADM_FixedWingSimulation)
+				vector l;
+				if (ws.WheelHasContact(w))
+					l = owner.CoordToLocal(ws.WheelGetContactPosition(w));
+				else
+					l = ws.WheelGetPosition(w);
+				float x = Math.AbsFloat(l[0]);	// either side: the path crosses the runway both ways
+				float z = l[2];
+				if (z * z >= halfRoom * halfRoom)
+					return -1;	// this wheel alone is wider than the room: no circle fits
+				float rw = Math.Sqrt(halfRoom * halfRoom - z * z) - x;
+				if (!any || rw < best)
+					best = rw;
+				any = true;
+			}
+		}
+		return best;
 	}
 
 	//! Authority, the turn at the runway's end done: the taxi to the node, with the points behind the nose dropped (no
