@@ -468,6 +468,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	// queued next commands (authority only)
 	protected ref R3D_AirfieldData m_NextTaxiAirfield;
 	protected string m_sNextTaxiNode;
+	protected int m_iTaxiTurnSide;		// simulating machine: turning round at the start of the taxi to this side (1 right, -1 left, 0 the nearer)
 	protected bool m_bTaxiByTurnoff;	// authority: this taxi leaves the runway by a turnoff set on it
 	protected ref R3D_AirfieldRunway m_NextTakeoffRunway;
 	protected bool m_bUpset;			// rolling wings level before any pull (see the bank loop)
@@ -1495,11 +1496,56 @@ class R3D_AutopilotComponent : ScriptComponent
 				m_vTaxiFrom = la;
 			}
 		}
+		m_iTaxiTurnSide = 0;
+		if (m_iTaxiSeg == 0)
+			m_iTaxiTurnSide = TurnRoundSide(here);
 		m_bTaxiDone = false;
 		m_bTaxiDoneSent = false;
 		m_fTaxiThrottleTrim = m_fTaxiThrottleStart;
 		m_fTaxiRemaining = 0;
 		ArmEngineStartWait();
+	}
+
+	//! Starting a taxi with its first point behind the nose and a corner there: turn round the same way as that corner,
+	//! so the half circle ends before the corner. Round the other way it ends beyond it, and the aircraft has to loop
+	//! back (Everon dump, arrived from the north: onto the grass). 0: the nearer side, as usual (no such corner, or
+	//! that half circle is not known to be all paved).
+	protected int TurnRoundSide(vector here)
+	{
+		if (m_fGroundTurnRadius <= 0 || m_aTaxiPath.Count() < 2)
+			return 0;
+		vector nose = GetOwner().GetTransformAxis(2);
+		nose[1] = 0;
+		nose.Normalize();
+		vector d1 = TaxiPoint(0) - here;
+		vector d2 = TaxiPoint(1) - TaxiPoint(0);
+		d1[1] = 0;
+		d2[1] = 0;
+		if (d1.Length() < 5 || d2.Length() < 5)
+			return 0;
+		d1.Normalize();
+		d2.Normalize();
+		float corner = vector.Dot(d2, Vector(d1[2], 0, -d1[0]));	// right: positive
+		if (vector.Dot(nose, d1) > -0.5 || Math.AbsFloat(corner) < 0.5)
+			return 0;
+		int side = 1;
+		if (corner < 0)
+			side = -1;
+		R3D_AirfieldData af = R3D_AirfieldData.FindNearest(here);
+		if (!af || !af.HasPavedAreas())
+			return 0;
+		vector toCentre = Vector(nose[2], 0, -nose[0]) * side;
+		vector centre = here + toCentre * m_fGroundTurnRadius;
+		float outer = m_fGroundTurnRadius + m_fGroundHalfTrack + m_fGroundTurnClearance;
+		float inner = Math.Max(m_fGroundTurnRadius - m_fGroundHalfTrack, 0);
+		for (int deg = 0; deg <= 180; deg += 15)
+		{
+			float ang = deg * Math.DEG2RAD;
+			vector spoke = nose * Math.Sin(ang) - toCentre * Math.Cos(ang);
+			if (!af.IsPaved(centre + spoke * outer) || !af.IsPaved(centre + spoke * inner))
+				return 0;
+		}
+		return side;
 	}
 
 	//! A taxi or takeoff begins on this machine: after a cold start the wait runs from now (in full again on a machine
@@ -2759,6 +2805,14 @@ class R3D_AutopilotComponent : ScriptComponent
 			wheelAngle = 90;
 			if (aimLocal[0] < 0)
 				wheelAngle = -90;
+		}
+		if (m_iTaxiTurnSide != 0)
+		{
+			// turning round to a chosen side, until the aim point has come round to the front on that side
+			if (aimLocal[2] > 0 && aimLocal[0] * m_iTaxiTurnSide >= 0)
+				m_iTaxiTurnSide = 0;
+			else
+				wheelAngle = 90 * m_iTaxiTurnSide;
 		}
 		float maxAngle = 45;
 		if (m_Controller && m_Controller.m_fMaxSteerAngle > 1)
