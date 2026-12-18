@@ -1083,9 +1083,56 @@ class R3D_AutopilotComponent : ScriptComponent
 			return false;
 		IEntity owner = GetOwner();
 		array<vector> path = {};
-		if (!airfield.FindTaxiPath(owner.GetOrigin(), owner.GetTransformAxis(2), node, path))
+		vector fwd = owner.GetTransformAxis(2);
+		if (!airfield.FindTaxiPath(owner.GetOrigin(), fwd, node, path))
 			return false;
+		// the way leads back past the tail and there is no paved room to turn round: the way round ahead, if there is
+		// one (Arland dump, arrived by the runway's far turnoff)
+		array<vector> ahead = {};
+		if (m_fGroundTurnRadius > 0 && LeadsBack(path, owner.GetOrigin(), fwd) && !IsTurnPaved(airfield, 1) && !IsTurnPaved(airfield, -1) && airfield.FindTaxiPathAhead(owner.GetOrigin(), fwd, node, ahead))
+			path = ahead;
 		EngageTaxi(path, speedKmh);
+		return true;
+	}
+
+	//! The path's first leg (of more than 5 m) runs back past the tail
+	protected bool LeadsBack(notnull array<vector> path, vector pos, vector fwd)
+	{
+		fwd[1] = 0;
+		fwd.Normalize();
+		foreach (vector p : path)
+		{
+			vector d = p - pos;
+			d[1] = 0;
+			if (d.Length() > 5)
+				return vector.Dot(d.Normalized(), fwd) < -0.5;
+		}
+		return false;
+	}
+
+	//! A half circle to this side (1 right, -1 left) from where the aircraft stands is paved under every wheel
+	protected bool IsTurnPaved(R3D_AirfieldData af, float side)
+	{
+		if (!af || !af.HasPavedAreas())
+			return false;
+		vector here = GetOwner().GetOrigin();
+		here[1] = 0;
+		vector nose = GetOwner().GetTransformAxis(2);
+		nose[1] = 0;
+		nose.Normalize();
+		vector toCentre = Vector(nose[2], 0, -nose[0]) * side;
+		vector centre = here + toCentre * m_fGroundTurnRadius;
+		// the widest wheel circle: the half track across, the wheelbase fore/aft (the nose wheel)
+		float across = m_fGroundTurnRadius + m_fGroundHalfTrack;
+		float outer = Math.Sqrt(across * across + m_fWheelbase * m_fWheelbase) + m_fGroundTurnClearance;
+		float inner = Math.Max(m_fGroundTurnRadius - m_fGroundHalfTrack, 0);
+		for (int deg = 0; deg <= 180; deg += 15)
+		{
+			float ang = deg * Math.DEG2RAD;
+			vector spoke = nose * Math.Sin(ang) - toCentre * Math.Cos(ang);
+			if (!af.IsPaved(centre + spoke * outer) || !af.IsPaved(centre + spoke * inner))
+				return false;
+		}
 		return true;
 	}
 
@@ -1312,7 +1359,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			r = fitR;
 			centreAlong = m_fRwyLength - 30 - r;
 		}
-		if (r > fitR || centreAlong < along + 80)
+		if (r > fitR || centreAlong < along + 65)	// 60 m before the circle's centre the path moves to the runway's side
 		{
 			Print(string.Format("R3D_AutopilotComponent: taxi after the landing: no turn at the runway's end (radius %1 m, %2 m along of %3)", r, Math.Round(along), m_fRwyLength), LogLevel.NORMAL);
 			return false;	// the turning circle does not fit the runway, or too near the end already: straight to the node
@@ -1532,23 +1579,8 @@ class R3D_AutopilotComponent : ScriptComponent
 		int side = 1;
 		if (corner < 0)
 			side = -1;
-		R3D_AirfieldData af = R3D_Airfields.FindNearest(here);
-		if (!af || !af.HasPavedAreas())
+		if (!IsTurnPaved(R3D_Airfields.FindNearest(here), side))
 			return 0;
-		float sideSign = side;
-		vector toCentre = Vector(nose[2], 0, -nose[0]) * sideSign;
-		vector centre = here + toCentre * m_fGroundTurnRadius;
-		// the widest wheel circle: the half track across, the wheelbase fore/aft (the nose wheel)
-		float across = m_fGroundTurnRadius + m_fGroundHalfTrack;
-		float outer = Math.Sqrt(across * across + m_fWheelbase * m_fWheelbase) + m_fGroundTurnClearance;
-		float inner = Math.Max(m_fGroundTurnRadius - m_fGroundHalfTrack, 0);
-		for (int deg = 0; deg <= 180; deg += 15)
-		{
-			float ang = deg * Math.DEG2RAD;
-			vector spoke = nose * Math.Sin(ang) - toCentre * Math.Cos(ang);
-			if (!af.IsPaved(centre + spoke * outer) || !af.IsPaved(centre + spoke * inner))
-				return 0;
-		}
 		return side;
 	}
 
@@ -2807,7 +2839,8 @@ class R3D_AutopilotComponent : ScriptComponent
 
 		// look-ahead point: further ahead the faster it goes, along the path (around the corners), never past its end
 		float speed = kmh / 3.6;
-		float look = Math.Clamp(speed * 2.5, 8, 20);
+		// at least a good part of the turning circle: a large aircraft that starts turning at the corner swings wide of it
+		float look = Math.Clamp(speed * 2.5, Math.Clamp(m_fGroundTurnRadius * 0.6, 8, 14), 20);
 		vector aim = PathAhead(onPath, look);
 		vector aimLocal = owner.CoordToLocal(aim);
 		float alpha = Math.Atan2(aimLocal[0], aimLocal[2]);	// right of the nose: positive
