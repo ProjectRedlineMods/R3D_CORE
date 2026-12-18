@@ -469,6 +469,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected ref R3D_AirfieldData m_NextTaxiAirfield;
 	protected string m_sNextTaxiNode;
 	protected int m_iTaxiTurnSide;		// simulating machine: turning round at the start of the taxi to this side (1 right, -1 left, 0 the nearer)
+	protected float m_fRolloutSteerTrim;	// LAND, on the wheels: steering learned against a steady pull to one side
 	protected bool m_bTaxiByTurnoff;	// authority: this taxi leaves the runway by a turnoff set on it
 	protected ref R3D_AirfieldRunway m_NextTakeoffRunway;
 	protected bool m_bUpset;			// rolling wings level before any pull (see the bank loop)
@@ -2683,11 +2684,15 @@ class R3D_AutopilotComponent : ScriptComponent
 		vector aim = m_vRwyThreshold + dir * (s + Math.Max(60, kmh / 3.6 * 3));
 		vector aimLocal = owner.CoordToLocal(aim);
 		float e = Math.Atan2(aimLocal[0], aimLocal[2]) * Math.RAD2DEG;
-		float steerLim = 1;
-		if (kmh > 60)
-			steerLim = 0.25;
-		float steer = Math.Clamp(e * 0.05, -steerLim, steerLim) * m_iYawRightSign;
-		float rudder = Math.Clamp(e * 0.08 - m_fTurnRate * m_fYawDamping, -1, 1) * m_iYawRightSign;
+		// a steady pull to one side (it settles leaning on one main leg, so that side brakes harder: 14 to 42 m off the
+		// centreline at 59 t): the steering learns it, instead of waiting for the error to grow
+		if (t < 0.1)
+			m_fRolloutSteerTrim = 0;
+		m_fRolloutSteerTrim = Math.Clamp(m_fRolloutSteerTrim + e * 0.03 * timeSlice, -0.4, 0.4);
+		// full nose wheel up to 60 km/h, less and less to a quarter at 200
+		float steerLim = Math.Clamp(1 - (kmh - 60) / 140 * 0.75, 0.25, 1);
+		float steer = Math.Clamp(e * 0.05 + m_fRolloutSteerTrim, -steerLim, steerLim) * m_iYawRightSign;
+		float rudder = Math.Clamp(e * 0.12 + m_fRolloutSteerTrim * 2 - m_fTurnRate * m_fYawDamping, -1, 1) * m_iYawRightSign;
 
 		// idle on touchdown, reverse once the nose is down, idle again when slow; brakes after the nose is down
 		float throttleTarget = 0;
