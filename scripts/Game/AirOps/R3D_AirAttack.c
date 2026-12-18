@@ -181,8 +181,9 @@ class R3D_AirAction_Attack : R3D_AirAction
 					vector rel = run.GetAircraft().GetOrigin() - m_vAim;
 					run.Log(string.Format("Attack around: %1 m along / %2 m beside the attack line from the aim point, %3 km/h, mode %4", Math.Round(vector.Dot(rel, m_vDir)), Math.Round(rel[0] * m_vDir[2] - rel[2] * m_vDir[0]), Math.Round(run.GetAircraft().GetPhysics().GetVelocity().Length() * 3.6), typename.EnumToString(R3D_EAutopilotMode, ap.GetMode())));
 				}
-				if (Near(run, m_vRollIn, 600) || (ap.GetMode() != R3D_EAutopilotMode.ROUTE && ap.GetMode() != R3D_EAutopilotMode.AIM))
-					StartDive(run, ap);
+				// Only test the roll-in plane on the final leg. We start the circuit beyond it.
+				if (ap.GetRouteIndex() >= 3 || ap.GetMode() != R3D_EAutopilotMode.ROUTE)
+					UpdateInbound(run, ap);
 				return false;
 		}
 		return true;
@@ -307,7 +308,12 @@ class R3D_AirAction_Attack : R3D_AirAction
 				// the next pass aims off by most of the miss this one saw (a pilot walking the rounds onto the target)
 				if (m_Impacts.m_iLastCount >= 8 && !System.IsCLIParam("r3dCasNoWalk"))
 				{
-					m_vPassCorr = m_vPassCorr - m_Impacts.m_vLastMedian * 0.8;
+					vector missMedian = m_Impacts.m_vLastMedian;
+					// The initial approach has a different turn-in. Learn its range error, but
+					// learn lateral trim only between passes flown around the same racetrack.
+					if (m_iPass == 0)
+						missMedian = m_vDir * vector.Dot(missMedian, m_vDir);
+					m_vPassCorr = m_vPassCorr - missMedian * 0.8;
 					if (m_vPassCorr.Length() > 40)
 						m_vPassCorr = m_vPassCorr.Normalized() * 40;
 					run.Log(string.Format("Attack: next pass aims %1 m off the target to walk the rounds on", Math.Round(m_vPassCorr.Length())));
@@ -326,14 +332,18 @@ class R3D_AirAction_Attack : R3D_AirAction
 			PickTarget(run, true);
 			vector side = Vector(m_vDir[2], 0, -m_vDir[0]);
 			vector outPt = m_vAim + m_vDir * 2000 + side * 1500;
-			// (the route's turns are wide: the line-up point far enough back that it is on the attack heading at the roll-in)
 			vector back = m_vRollIn - m_vDir * 6500 + side * 2500;
-			vector lineUp = m_vRollIn - m_vDir * 5000;
+			// Lead the turn by the route's turn-radius allowance. Aiming at the line itself
+			// carries us across it, still banking back right as the dive starts.
+			float lead = Math.Min(ap.TurnRadius(Speed(run)) * 0.4, 1250);
+			vector lineUp = m_vRollIn - m_vDir * 5000 + side * lead;
 			// out at the pull-out height (a point far above would make the autopilot ease its bank), the climb after
 			outPt[1] = Math.Max(run.GetAircraft().GetOrigin()[1], m_vAim[1] + 150);
 			back[1] = m_vAim[1] + m_fRollInHeight;
 			lineUp[1] = back[1];
-			ap.EngageRoute({outPt, back, lineUp, m_vRollIn}, Speed(run));
+			// Track the bearing to the target through roll-in. Chasing a nearby waypoint
+			// magnifies any remaining cross-track error into a last-second heading change.
+			ap.EngageRoute({outPt, back, lineUp, m_vAim + Vector(0, m_fRollInHeight, 0)}, Speed(run));
 			m_ePhase = R3D_EAirAttackPhase.OUTBOUND;
 			return false;
 		}
@@ -628,11 +638,6 @@ class R3D_AirAction_Attack : R3D_AirAction
 		if (m_fSpeedKmh > 0)
 			return m_fSpeedKmh;
 		return run.m_fSpeedKmh;
-	}
-
-	protected bool Near(R3D_AirMissionRun run, vector p, float r)
-	{
-		return vector.DistanceXZ(run.GetAircraft().GetOrigin(), p) < r;
 	}
 
 	protected static vector GroundAim(BaseWorld world, vector p)
