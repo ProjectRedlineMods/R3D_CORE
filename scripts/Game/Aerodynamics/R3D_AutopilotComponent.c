@@ -1531,12 +1531,14 @@ class R3D_AutopilotComponent : ScriptComponent
 		int side = 1;
 		if (corner < 0)
 			side = -1;
-		R3D_AirfieldData af = R3D_AirfieldData.FindNearest(here);
+		R3D_AirfieldData af = R3D_Airfields.FindNearest(here);
 		if (!af || !af.HasPavedAreas())
 			return 0;
 		vector toCentre = Vector(nose[2], 0, -nose[0]) * side;
 		vector centre = here + toCentre * m_fGroundTurnRadius;
-		float outer = m_fGroundTurnRadius + m_fGroundHalfTrack + m_fGroundTurnClearance;
+		// the widest wheel circle: the half track across, the wheelbase fore/aft (the nose wheel)
+		float across = m_fGroundTurnRadius + m_fGroundHalfTrack;
+		float outer = Math.Sqrt(across * across + m_fWheelbase * m_fWheelbase) + m_fGroundTurnClearance;
 		float inner = Math.Max(m_fGroundTurnRadius - m_fGroundHalfTrack, 0);
 		for (int deg = 0; deg <= 180; deg += 15)
 		{
