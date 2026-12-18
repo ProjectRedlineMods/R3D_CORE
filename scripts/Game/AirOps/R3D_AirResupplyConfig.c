@@ -43,6 +43,9 @@ class R3D_AirResupplyAircraft
 	[Attribute("8", UIWidgets.EditBox, "Seconds the ramp takes to move fully (its animation; the signal itself changes at once)")]
 	float m_fRampSeconds;
 
+	[Attribute("22", UIWidgets.EditBox, "Radius of its turn on the ground, metres: arriving at the supply dump from the far side, it turns 90 degrees off the taxilane so the ramp faces the dump, and back onto it after the offload")]
+	float m_fGroundTurnRadius;
+
 	bool UsableBy(string factionKey)
 	{
 		if (!m_aFactions || m_aFactions.IsEmpty())
