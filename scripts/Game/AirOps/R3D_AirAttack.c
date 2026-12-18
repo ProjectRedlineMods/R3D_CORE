@@ -111,6 +111,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 	protected vector m_vMissDbg;	// (log) the predicted impact's offset from the aim point, world x/z
 
 	protected R3D_EAirAttackPhase m_ePhase;
+	protected int m_iReturnRouteLastIndex;
 	protected int m_iMissilesFired;
 	protected int m_iMissileGroup = -2;	// -2 not looked up yet, -1 none
 	protected bool m_bMissilePass;
@@ -182,7 +183,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 					run.Log(string.Format("Attack around: %1 m along / %2 m beside the attack line from the aim point, %3 km/h, mode %4", Math.Round(vector.Dot(rel, m_vDir)), Math.Round(rel[0] * m_vDir[2] - rel[2] * m_vDir[0]), Math.Round(run.GetAircraft().GetPhysics().GetVelocity().Length() * 3.6), typename.EnumToString(R3D_EAutopilotMode, ap.GetMode())));
 				}
 				// Only test the roll-in plane on the final leg. We start the circuit beyond it.
-				if (ap.GetRouteIndex() >= 3 || ap.GetMode() != R3D_EAutopilotMode.ROUTE)
+				if (ap.GetRouteIndex() >= m_iReturnRouteLastIndex || ap.GetMode() != R3D_EAutopilotMode.ROUTE)
 					UpdateInbound(run, ap);
 				return false;
 		}
@@ -343,7 +344,9 @@ class R3D_AirAction_Attack : R3D_AirAction
 			lineUp[1] = back[1];
 			// Track the bearing to the target through roll-in. Chasing a nearby waypoint
 			// magnifies any remaining cross-track error into a last-second heading change.
-			ap.EngageRoute({outPt, back, lineUp, m_vAim + Vector(0, m_fRollInHeight, 0)}, Speed(run));
+			array<vector> returnRoute = {outPt, back, lineUp, m_vAim + Vector(0, m_fRollInHeight, 0)};
+			m_iReturnRouteLastIndex = returnRoute.Count() - 1;
+			ap.EngageRoute(returnRoute, Speed(run));
 			m_ePhase = R3D_EAirAttackPhase.OUTBOUND;
 			return false;
 		}
