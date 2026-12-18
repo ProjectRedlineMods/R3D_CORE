@@ -2176,7 +2176,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		bool atPull = elevCmd >= pullLimit || m_fElevatorHand >= pullLimit;
 		bool atPush = elevCmd <= -pushLimit || m_fElevatorHand <= -pushLimit;
 		if (!flare && !tawsHasStick && !stalled && !((atPull && pitchErr > 0) || (atPush && pitchErr < 0)))
-			m_fElevatorTrim = Math.Clamp(m_fElevatorTrim + pitchErr * m_fElevatorTrimRate * gainScale * timeSlice, -0.4, 1);
+			m_fElevatorTrim = Math.Clamp(m_fElevatorTrim + pitchErr * m_fElevatorTrimRate * gainScale * timeSlice, -Math.Max(0.4, m_fMaxPush - 0.2), 1);
 		m_fElevator = Math.Clamp(elevCmd, -pushLimit, pullLimit);
 		// stalled: never a pull, whatever trim the stick holds (the trim learnt in the climb could outweigh the
 		// recovery push); ailerons neutral (rolling a stalled wing drops it further and starts a spin), wings level after

@@ -34,6 +34,12 @@ class R3D_AircraftMassComponent : ScriptComponent
 	[Attribute("0", UIWidgets.CheckBox, "Count the stores loaded on the hardpoints (ejectable bombs and rockets, at their physics mass) as payload", category: "Weight")]
 	protected bool m_bCountStores;
 
+	[Attribute("0", UIWidgets.EditBox, "Air drag of the loaded stores: drag area x drag coefficient (m^2) of a 1 kg one, growing with mass^(2/3) as a body's size does. 0.0006 gives 0.024 m^2 for 250 kg. 0: none. Needs the stores counted", category: "Weight")]
+	protected float m_fStoreDrag;
+
+	[Attribute("0", UIWidgets.CheckBox, "An uneven load on the hardpoints pulls the heavier wing down. Needs the stores counted", category: "Weight")]
+	protected bool m_bStoreImbalance;
+
 	[Attribute("1", UIWidgets.EditBox, "How often the weight is worked out, seconds", category: "Weight")]
 	protected float m_fInterval;
 
@@ -52,6 +58,9 @@ class R3D_AircraftMassComponent : ScriptComponent
 	protected float m_fCargoKg;
 	protected float m_fPeopleKg;
 	protected float m_fStoresKg;
+	protected float m_fStoresSide;		// kg x metres right of the centreline
+	protected float m_fStoresDragArea;	// m^2
+	protected float m_fStoresDragSide;	// m^2 x metres right of the centreline
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
@@ -99,6 +108,9 @@ class R3D_AircraftMassComponent : ScriptComponent
 		m_fCargoKg = AttachedVehicleMass(GetOwner());
 		m_fPeopleKg = PeopleOnBoard() * m_fKgPerPerson;
 		m_fStoresKg = 0;
+		m_fStoresSide = 0;
+		m_fStoresDragArea = 0;
+		m_fStoresDragSide = 0;
 		if (m_bCountStores)
 			m_fStoresKg = StoresMass(GetOwner());
 
@@ -148,7 +160,15 @@ class R3D_AircraftMassComponent : ScriptComponent
 			if (EjectableProjectile.Cast(child))
 			{
 				if (child.GetPhysics())
-					total += child.GetPhysics().GetMass();
+				{
+					float kg = child.GetPhysics().GetMass();
+					float side = GetOwner().CoordToLocal(child.GetOrigin())[0];
+					float area = m_fStoreDrag * Math.Pow(kg, 0.667);
+					total += kg;
+					m_fStoresSide += kg * side;
+					m_fStoresDragArea += area;
+					m_fStoresDragSide += area * side;
+				}
 			}
 			// vehicles and loadable cargo are weighed whole by AttachedVehicleMass: do not count what they carry again
 			else if (!Vehicle.Cast(child) && !child.FindComponent(R3D_LoadableCargoComponent))
@@ -214,6 +234,23 @@ class R3D_AircraftMassComponent : ScriptComponent
 	float GetStoresMass()
 	{
 		return m_fStoresKg;
+	}
+
+	//! Drag area x coefficient of the stores, m^2, and how far right of the centreline it acts, metres
+	float GetStoresDrag(out float side)
+	{
+		side = 0;
+		if (m_fStoresDragArea > 0)
+			side = m_fStoresDragSide / m_fStoresDragArea;
+		return m_fStoresDragArea;
+	}
+
+	//! Uneven load, kg x metres right of the centreline (0 unless m_bStoreImbalance)
+	float GetStoresImbalance()
+	{
+		if (!m_bStoreImbalance)
+			return 0;
+		return m_fStoresSide;
 	}
 
 	float GetFuelMass()
