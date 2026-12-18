@@ -2700,6 +2700,10 @@ class R3D_AutopilotComponent : ScriptComponent
 		float brake = 0;
 		if (t > ReverseDelay() || pitch < 1.5)
 		{
+			// short runway: flaps up, so the weight goes onto the tyres for braking and steering (with full flap they
+			// carried most of a C-130 for the first 350 m)
+			if (IsAssaultLanding())
+				m_Input.SetPilotFlaps(0);
 			if (kmh > 50)
 				throttleTarget = -1;
 			brake = 0.5;
