@@ -1,0 +1,58 @@
+FrameWidgetClass {
+ Name "R3D_WeightCounter"
+ {
+  OverlayWidgetClass "{88AD44B1AD4E904A}" {
+   Name "Panel"
+   Slot FrameWidgetSlot "{75D5A5E55A033997}" {
+    Anchor 1 0.3 1 0.3
+    PositionX -384
+    OffsetLeft -384
+    PositionY 0
+    OffsetTop 0
+    SizeX 360
+    OffsetRight 24
+    SizeY 104
+    OffsetBottom -104
+    Alignment 0 0
+   }
+   {
+    ImageWidgetClass "{3114BB4638D99BD3}" {
+     Name "Background"
+     Slot OverlayWidgetSlot "{F2EE3308B5237D21}" {
+      HorizontalAlign 3
+      VerticalAlign 3
+     }
+     Color 0 0 0 0.45
+    }
+    RichTextWidgetClass "{D457B6E46CC91590}" {
+     Name "Labels"
+     Slot OverlayWidgetSlot "{57541BB96860251E}" {
+      HorizontalAlign 0
+      VerticalAlign 0
+      Padding 14 10 0 0
+     }
+     Text "WEIGHT"\
+     "MAX TAKEOFF"\
+     ""
+     FontProperties FontProperties "{3C08FDFE4A452AE1}" {
+      OutlineSize 2
+     }
+    }
+    RichTextWidgetClass "{26AC9974598A46FF}" {
+     Name "Values"
+     Slot OverlayWidgetSlot "{698CC9120FAC9884}" {
+      HorizontalAlign 0
+      VerticalAlign 0
+      Padding 180 10 0 0
+     }
+     Text "0.0 t"\
+     "-"\
+     ""
+     FontProperties FontProperties "{7BB1847F4E64CBEC}" {
+      OutlineSize 2
+     }
+    }
+   }
+  }
+ }
+}
