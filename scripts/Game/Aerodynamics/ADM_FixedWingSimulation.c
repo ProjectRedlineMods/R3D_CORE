@@ -38,6 +38,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 
 	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Place the aerodynamic forces on the physics body instead of the entity. At speed the body is a step ahead of the entity (measured 1.5 m at 100 m/s), so forces placed from the entity act that far aft of the centre of mass: a nose-down moment growing with speed that holds the nose on the runway. Off: as before (aircraft tuned around it)")]
 	protected bool m_bForcesAtBody;
+	
+	[Attribute("0.6", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Propeller slipstream over the wing: the share of the fully grown slipstream's extra dynamic pressure (thrust / disc area) that the sections behind a propeller feel (ADM_WingSection m_iSlipstreamEngine). It fades in from 10 to 30 m/s (no lift standing still)")]
+	protected float m_fSlipstreamFactor;
 
 	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Measure each wing section's angle of attack against its own surface (the flow across the section's normal), not against the aircraft's up axis. An upright section (a fin) then answers to sideslip, as a fin does; off, it takes the aircraft's pitch for its angle of attack, so a single fin pushes sideways whenever the nose is raised (two mirrored fins cancel). Level sections are unchanged apart from dihedral, which now adds its roll response to sideslip. Off: as before (aircraft tuned around it). Fins need a symmetric lift curve with this on")]
 	protected bool m_bSectionAoA;
@@ -590,6 +593,22 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 
 		float speedOfSound = ADM_InternationalStandardAtmosphere.GetValue(GetAltitude(), ADM_ISAProperties.SpeedOfSound);
 		float machSqr = flowVelocity.LengthSq() / speedOfSound / speedOfSound;
+		// propeller slipstream: each engine's extra pressure, by engine index, faded in with the airspeed
+		float slipFade = Math.Clamp((flowVelocity.Length() - 10) / 20, 0, 1) * m_fSlipstreamFactor;
+		map<int, float> slipPressure;
+		if (slipFade > 0 && m_AirplaneController)
+		{
+			foreach (ADM_EngineComponent slipEngine : m_AirplaneController.GetEngines())
+			{
+				float sp = slipEngine.GetSlipstreamPressure();
+				if (sp > 0)
+				{
+					if (!slipPressure)
+						slipPressure = new map<int, float>();
+					slipPressure.Set(slipEngine.GetIndex(), sp * slipFade);
+				}
+			}
+		}
 		for (int i = 0; i < m_Wings.Count(); i++)
 		{
 			float aspectRatio = m_Wings[i].GetAspectRatio();	
@@ -607,6 +626,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				vector sectionFlowVelocity = owner.GetPhysics().GetVelocityAt(flowAt) + wind;
 				vector sectionFlowVelocityLocal = owner.VectorToLocal(sectionFlowVelocity);
 				float sectionDynamicPressure = 1/2 * density * sectionFlowVelocity.LengthSq(); // [Pa]
+				// the blown share of the span feels the slipstream's pressure too (its change of flow angle is left out)
+				if (slipPressure && curSection.m_iSlipstreamEngine != 0 && curSection.m_fSlipstreamShare > 0)
+					sectionDynamicPressure += curSection.m_fSlipstreamShare * slipPressure.Get(curSection.m_iSlipstreamEngine);
 				
 				vector dragDir = sectionFlowVelocity.Normalized();
 				vector liftDir = dragDir * vSpan;
