@@ -437,6 +437,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected float m_fAimBrakeInAt = -1;	// when the speed brakes were last commanded in (the lever goes to 0 later)
 	protected bool m_bAimBrakeOut;			// this autopilot has the speed brakes out
 	protected float m_fAimAskedAt = -10;
+	protected float m_fAimDbgAt;
 	protected float m_fAimBankBias;		// AIM: learnt bank that holds the ground track on the point (a steady sideways pull, e.g. uneven stores)
 	protected float m_fAimBias;			// learnt pitch offset that holds the flight path on the line (the pitch loop's own error)
 	protected R3D_AircraftOverstressComponent m_Overstress;
@@ -1977,7 +1978,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		else if (aim && AimPullingLocal())
 			bankLimit = Math.Min(bankLimit, 3);		// the pull-out: wings level, all the lift on the climb
 		else if (aim)
-			bankLimit = Math.Min(bankLimit, 30);	// the dive: small corrections onto the point
+			bankLimit = Math.Min(bankLimit, 30 + Math.Clamp((Math.AbsFloat(hdgErr) - 5) * 3, 0, 15));	// the dive: small corrections onto the point (up to 45 deg while well off it)
 		// a heavy aircraft turns gently while it is low and slow for the landing: the wing has little to spare for the
 		// load factor of a steep bank (45 deg empty, about 26 at 59 t)
 		if (landing)
@@ -2003,8 +2004,18 @@ class R3D_AutopilotComponent : ScriptComponent
 			m_fAimBankBias = Math.Clamp(m_fAimBankBias + hdgErr * m_fHeadingGain * 0.6 * timeSlice, -5, 5);
 		else if (!aim || AimPullingLocal())
 			m_fAimBankBias = 0;
-		float bankTarget = Math.Clamp(bankFF + hdgErr * m_fHeadingGain + m_fAimBankBias, -bankLimit, bankLimit);
+		// AIM well off the point (a turn-in from a racetrack left it 20 deg off at 5 km): twice the heading gain, or the
+		// pursuit only came onto the point a kilometre short and passes 2-4 never fired
+		float hdgGain = m_fHeadingGain;
+		if (aim && !AimPullingLocal())
+			hdgGain *= 1 + Math.Clamp((Math.AbsFloat(hdgErr) - 3) / 5, 0, 1);
+		float bankTarget = Math.Clamp(bankFF + hdgErr * hdgGain + m_fAimBankBias, -bankLimit, bankLimit);
 		m_fWantBank = Slew(m_fWantBank, bankTarget, m_fBankSlew * timeSlice);
+		if (aim && System.IsCLIParam("r3dApAimDebug") && GetGame().GetWorld().GetWorldTime() > m_fAimDbgAt)
+		{
+			m_fAimDbgAt = GetGame().GetWorld().GetWorldTime() + 1000;
+			Print(string.Format("R3D_AutopilotComponent AIMDBG: hdgErr %1 bankFF %2 bias %3 target %4 limit %5 want %6 roll %7 stallEase %8 pull %9", hdgErr, bankFF, m_fAimBankBias, bankTarget, bankLimit, m_fWantBank, roll, stallEase, AimPullingLocal()), LogLevel.NORMAL);
+		}
 		// upset (taken over far past the bank limit, or banked in a steep dive): wings level first, with the elevator
 		// unloaded; only then the attitude and climb loops pull. Pulling (or pushing) at 60-80 deg of bank turned the
 		// aircraft and dug the nose in: the A-10 spun in from an 80 deg bank at 355 km/h
@@ -2014,8 +2025,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			m_bUpset = true;
 		else if (Math.AbsFloat(roll) < 20)
 			m_bUpset = false;	// held until the wings are nearly level
-		bool upset = m_bUpset;
-		if (upset)
+		if (m_bUpset)
 			m_fWantBank = 0;
 		if (aim && AimPullingLocal())
 			m_fWantBank = Math.Clamp(m_fWantBank, -bankLimit, bankLimit);	// wings level at once, not eased over seconds
@@ -2052,7 +2062,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		float bankComp = (1 / Math.Cos(bankRad) - 1) * m_fBankPitch;
 		// the terrain awareness fly-up has the stick: the trims are not learnt from a pull they did not make
 		bool tawsHasStick = m_Taws && m_Taws.OverridesInput(ADM_InputType.Elevator);
-		if (!tawsHasStick && !aim && !upset)
+		if (!tawsHasStick && !aim && !m_bUpset)
 			m_fPitchTrim = Math.Clamp(m_fPitchTrim + (m_fClimbWant - vs) * m_fPitchTrimRate * timeSlice, -8, 10);
 		float maxPitch = m_fMaxPitch;
 		// near the stall the nose may not come up any more, and well into the warning it is eased down; not a fixed
@@ -2138,7 +2148,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		// its limit, the aircraft sinks in the turn and the stick swings from pull to push when it overshoots. Not
 		// wound further into a stop the elevator is already at. Held through the flare (its own integrator pulls there)
 		// and while the terrain awareness fly-up has the stick.
-		if (upset && !stalled)
+		if (m_bUpset && !stalled)
 		{
 			m_fPitchWant = pitch;	// no attitude demand while it rolls level
 			m_fClimbWant = vs;
