@@ -198,6 +198,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected float m_fInitialClimbPitch;
 
 	protected static const float ROTATE_RATE = 3;	// how fast the nose comes up in the rotation, degrees a second
+	protected static const float TURNOFF_DECEL = 1.5;	// braking a rollout can still do for a turnoff, m/s each second
 	protected static const float TAXI_DECEL = 0.8;	// braking a taxi plans for into a corner, m/s each second
 
 	[Attribute("0.7", UIWidgets.EditBox, "Reject the takeoff below 80 % of the rotation speed past this share of the runway", category: "Takeoff")]
@@ -1176,7 +1177,13 @@ class R3D_AutopilotComponent : ScriptComponent
 		string node = m_sNextTaxiNode;
 		R3D_AirfieldRunway thenTakeoff = m_NextTakeoffRunway;	// a takeoff queued behind this taxi stays queued
 		m_NextTaxiAirfield = null;
-		if (RunwayEndTurnIfMissed(af, node, thenTakeoff))
+		bool missed;
+		if (TaxiByTurnoff(af, node, missed))
+		{
+			m_NextTakeoffRunway = thenTakeoff;
+			return true;
+		}
+		if (RunwayEndTurnIfMissed(af, node, thenTakeoff, missed))
 			return true;
 		if (EngageTaxiTo(af, node))
 		{
@@ -1187,11 +1194,50 @@ class R3D_AutopilotComponent : ScriptComponent
 		return false;
 	}
 
+	//! Authority, just landed with a taxi queued: leave the runway by its primary turnoff, or by the secondary one when
+	//! the primary is behind or too close to slow down for. False if the runway has none set or none can be made
+	//! (missed: one is still ahead, but too close: do not try it, carry on to the runway's end).
+	protected bool TaxiByTurnoff(R3D_AirfieldData af, string node, out bool missed)
+	{
+		missed = false;
+		R3D_AirfieldRunway rwy = af.FindRunwayAt(m_vRwyThreshold, m_fRwyHeading);
+		if (!rwy)
+			return false;
+		IEntity owner = GetOwner();
+		vector pos = owner.GetOrigin();
+		float ms = owner.GetPhysics().GetVelocity().Length();
+		float turnMs = TurnSpeed(90) / 3.6;
+		float minAhead = 10 + Math.Max(ms * ms - turnMs * turnMs, 0) / (2 * TURNOFF_DECEL);
+		array<string> turnoffs = {};
+		turnoffs.Insert(rwy.m_sPrimaryTurnoff);
+		turnoffs.Insert(rwy.m_sSecondaryTurnoff);
+		array<vector> path = {};
+		foreach (int i, string turnoff : turnoffs)
+		{
+			if (i == 0 && System.IsCLIParam("r3dMissTurnoff"))
+				continue;	// test hook: as if it had rolled past the primary one
+			bool tooClose;
+			if (!af.FindTurnoffPath(rwy, turnoff, pos, minAhead, node, path, tooClose))
+			{
+				missed = missed || tooClose;
+				continue;
+			}
+			EngageTaxi(path);
+			string which = "primary";
+			if (i > 0)
+				which = "secondary";
+			Print(string.Format("R3D_AutopilotComponent: leaving runway %1 by its %2 turnoff (%3), then to %4", rwy.m_sName, which, turnoff, node), LogLevel.NORMAL);
+			return true;
+		}
+		return false;
+	}
+
 	//! Authority, just landed with a taxi queued: if the way to the node lies behind (it rolled past the last turnoff),
 	//! roll on along the centreline and turn round at the runway's end across its width, not on the spot where it
 	//! stopped (a wheel on the grass on a narrow runway). The taxi to the node is a second path once that turn is done:
 	//! one path doubling back along the runway would be picked up part-way. True if the roll-on was engaged.
-	protected bool RunwayEndTurnIfMissed(R3D_AirfieldData af, string node, R3D_AirfieldRunway thenTakeoff)
+	//! missed: a turnoff just ahead cannot be made any more, so turn at the end although the way seems to lie ahead.
+	protected bool RunwayEndTurnIfMissed(R3D_AirfieldData af, string node, R3D_AirfieldRunway thenTakeoff, bool missed = false)
 	{
 		float turnR = m_fGroundTurnRadius;
 		string cli;
@@ -1231,7 +1277,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			if (qa < 0 || qa > m_fRwyLength || Math.AbsFloat(vector.Dot(qq - thr, rightR)) > m_fRwyWidth * 0.5)
 				break;	// off the runway: the rest is taxiways
 		}
-		if (worst > -0.3)
+		if (worst > -0.3 && !missed)
 		{
 			Print(string.Format("R3D_AutopilotComponent: taxi after the landing: the way to %1 does not double back on the runway (%2)", node, worst), LogLevel.NORMAL);
 			return false;	// the way off is ahead (a turnoff, or the far end's taxiway)
