@@ -95,6 +95,21 @@ class R3D_AirAction_Attack : R3D_AirAction
 	[Attribute("1500", UIWidgets.EditBox, "Missiles: not closer than this, metres")]
 	float m_fMissileMin;
 
+	[Attribute("1013", UIWidgets.EditBox, "Trigger held: the gun's muzzle speed, m/s (its shell's InitSpeed), for where the rounds come down")]
+	float m_fGunSpeed;
+
+	[Attribute("0.000033", UIWidgets.EditBox, "Trigger held: the gun shell's AirDrag (deceleration per speed squared)")]
+	float m_fGunDrag;
+
+	[Attribute("40", UIWidgets.EditBox, "Trigger held: fire while the rounds' predicted impact is within this many metres of the aim point (at most the fire radius)")]
+	float m_fGunFireRadius;
+
+	protected ref R3D_GunImpactTracker m_Impacts;
+	protected bool m_bGunAimed;		// the miss is the predicted impact's (else the nose line's)
+	protected vector m_vPassCorr;	// aim point shift from the earlier passes' misses (horizontal)
+	protected vector m_vGunOffset;	// where the rounds come down less where the flight path meets the ground (horizontal)
+	protected vector m_vMissDbg;	// (log) the predicted impact's offset from the aim point, world x/z
+
 	protected R3D_EAirAttackPhase m_ePhase;
 	protected int m_iMissilesFired;
 	protected int m_iMissileGroup = -2;	// -2 not looked up yet, -1 none
@@ -111,7 +126,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 	protected IEntity m_Target;
 	protected vector m_vAim;
 	protected vector m_vSpread;
-	protected vector m_vBias;
+	protected vector m_vBias;		// correction of the steered point, metres per metre of range (an angle: it holds as the range closes)
 	protected float m_fBurstUntil;
 	protected vector m_vDir;
 	protected vector m_vRollIn;
@@ -127,6 +142,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 	{
 		m_ePhase = R3D_EAirAttackPhase.SETUP;
 		m_iPass = 0;
+		m_vPassCorr = vector.Zero;
 		m_iShots = 0;
 		m_iMissilesFired = 0;
 		m_iMissileGroup = -2;
@@ -143,6 +159,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 		if (run.Now() > m_fGiveUp)
 		{
 			Trigger(run, false);
+			if (m_Impacts)
+				m_Impacts.Stop();
 			run.Fail("Attack: timed out");
 			return true;
 		}
@@ -252,8 +270,17 @@ class R3D_AirAction_Attack : R3D_AirAction
 		m_bGuardHold = false;
 		m_fNextGuard = 0;
 		m_vBias = vector.Zero;
+		m_vGunOffset = vector.Zero;
 		m_fBurstUntil = 0;
 		m_fNextDebug = 0;
+		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
+		{
+			if (!m_Impacts)
+				m_Impacts = new R3D_GunImpactTracker();
+			m_Impacts.Start(run.GetAircraft());	// (again on a replayed mission: its aircraft)
+		}
+		if (m_Impacts)
+			m_Impacts.NewPass();
 		ap.EngageAim(m_vAim, m_fFloor, Speed(run));
 		m_ePhase = R3D_EAirAttackPhase.AIM;
 	}
@@ -264,16 +291,33 @@ class R3D_AirAction_Attack : R3D_AirAction
 		if (m_Target)
 			m_vAim = GroundAim(run.GetAircraft().GetWorld(), m_Target.GetOrigin() + m_vSpread);
 		float miss = NoseMiss(run.GetAircraft());
-		ap.SetAimPoint(NoseOnAim(run.GetAircraft()) + m_vBias);
+		vector steer = NoseOnAim(run.GetAircraft());
+		if (!m_bGunAimed)
+			steer = steer + m_vBias * vector.Distance(run.GetAircraft().GetOrigin(), m_vAim);	// the nose line's slow correction
+		ap.SetAimPoint(steer);
 		bool aiming = ap.GetMode() == R3D_EAutopilotMode.AIM && !ap.IsAimPullingOut();
 		if (!aiming)
 		{
 			Trigger(run, false);
 			if (ap.GetMode() == R3D_EAutopilotMode.AIM)
 				return false;	// pulling out
+			if (m_Impacts)
+			{
+				run.Log(string.Format("Attack impacts pass %1: %2", m_iPass + 1, m_Impacts.Report(m_vAim, m_vDir)));
+				// the next pass aims off by most of the miss this one saw (a pilot walking the rounds onto the target)
+				if (m_Impacts.m_iLastCount >= 8 && !System.IsCLIParam("r3dCasNoWalk"))
+				{
+					m_vPassCorr = m_vPassCorr - m_Impacts.m_vLastMedian * 0.8;
+					if (m_vPassCorr.Length() > 40)
+						m_vPassCorr = m_vPassCorr.Normalized() * 40;
+					run.Log(string.Format("Attack: next pass aims %1 m off the target to walk the rounds on", Math.Round(m_vPassCorr.Length())));
+				}
+			}
 			m_iPass++;
 			if (m_iPass >= m_iPasses)
 			{
+				if (m_Impacts)
+					m_Impacts.Stop();
 				run.Log(string.Format("Attack: %1 pass(es) flown, weapons used on %2", m_iPass, m_iShots));
 				return true;
 			}
@@ -302,7 +346,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 				run.Log("Attack: friendlies near the target, holding fire");
 			m_bGuardHold = hold;
 		}
-		float slant = ap.AimSlantRange();
+		float slant = vector.Distance(run.GetAircraft().GetOrigin(), m_vAim);	// to the target, not the corrected point steered to
 		if (run.Now() >= m_fNextDebug)
 		{
 			m_fNextDebug = run.Now() + 0.5;
@@ -313,13 +357,18 @@ class R3D_AirAction_Attack : R3D_AirAction
 			vector vn = v.Normalized();
 			float dPitch = (Math.Asin(nose[1]) - Math.Asin(vn[1])) * Math.RAD2DEG;
 			float dYaw = SCR_Math.DeltaAngle(vn.ToYaw(), nose.ToYaw());
-			run.Log(string.Format("Attack aim: slant %1 m, path off %2 deg, nose %3 deg up / %4 deg right of the path, nose line meets the ground %5 m from the aim point, aimed %6", Math.Round(slant), off, dPitch, dYaw, Math.Round(miss), ap.IsAimed(m_fAimTolerance)));
+			run.Log(string.Format("Attack aim: slant %1 m, path off %2 deg, nose %3 deg up / %4 deg right of the path, nose line meets the ground %5 m from the aim point, aimed %6, rounds predicted %7, steering correction %8 m, %9", Math.Round(slant), off, dPitch, dYaw, Math.Round(miss), ap.IsAimed(m_fAimTolerance), m_bGunAimed, Math.Round(m_vBias.Length() * to.Length()), m_vMissDbg));
 		}
 		if (UpdateMissile(run, slant))
 			return false;	// the missile has the trigger this moment
 		bool onTarget = ap.IsAimed(m_fAimTolerance);
 		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
-			onTarget = miss >= 0 && miss <= m_fFireRadius;
+		{
+			float radius = m_fFireRadius;
+			if (m_bGunAimed)
+				radius = Math.Min(radius, m_fGunFireRadius);	// the predicted impact is much closer to where the rounds go
+			onTarget = miss >= 0 && miss <= radius;
+		}
 		bool inWindow = !m_bGuardHold && onTarget && slant > 0 && slant <= m_fFireMax;
 		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
 		{
@@ -358,6 +407,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 		vector v = ph.GetVelocity();
 		if (v.Length() < 10)
 			return m_vAim;
+		if (m_bGunAimed)
+			return m_vAim + m_vPassCorr - m_vGunOffset;	// the gun solution's (NoseMiss): the rounds come down on the aim point
 		// the nose's offset from the flight path (up and sideways), carried out to the target's range
 		vector nose = aircraft.GetTransformAxis(2);
 		vector to = m_vAim - aircraft.GetOrigin();
@@ -473,16 +524,51 @@ class R3D_AirAction_Attack : R3D_AirAction
 	{
 		vector o = aircraft.GetOrigin();
 		vector nose = aircraft.GetTransformAxis(2);
+		m_bGunAimed = false;
 		if (nose[1] > -0.05)
 			return -1;
 		vector hit = o + nose * ((m_vAim[1] - o[1]) / nose[1]);
-		vector err = m_vAim - hit;
-		err[1] = 0;
-		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD && vector.Distance(o, m_vAim) < m_fFireMax + 1500)
+		// the gun: where a round fired now comes down (muzzle, its speed plus the aircraft's, gravity, drag), not the
+		// straight nose line (the rounds fell short of it and carried the aircraft's own sideways drift)
+		vector mp, md;
+		bool missileSelected = m_bMissilePass && (m_iMissileStep == 1 || m_iMissileStep == 2);	// the rack has the missile group, not the gun
+		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD && !missileSelected && aircraft.GetPhysics() && R3D_GunSolution.Muzzle(aircraft, mp, md))	// (-r3dCasNoGunsight: the nose line, for comparison)
 		{
-			m_vBias = m_vBias + err * 0.15;
-			if (m_vBias.Length() > 250)
-				m_vBias = m_vBias.Normalized() * 250;
+			float tof;
+			vector impact = R3D_GunSolution.PredictImpact(mp, aircraft.GetPhysics().GetVelocity() + md * m_fGunSpeed, m_fGunDrag, m_vAim[1], tof);
+			if (tof > 0 && !System.IsCLIParam("r3dCasNoGunsight"))
+			{
+				hit = impact;
+				m_bGunAimed = true;
+			}
+			if (m_Impacts)
+				m_Impacts.m_vPredictNow = impact;
+			m_vMissDbg = impact - m_vAim;
+			// the flight path's own ground point: the autopilot steers that, so it is sent the aim point less the
+			// rounds' offset from it (gravity drop, the gun's angle to the path), worked out afresh every update
+			vector vel = aircraft.GetPhysics().GetVelocity();
+			if (m_bGunAimed && vel[1] < -1)
+			{
+				vector pathHit = o + vel * ((m_vAim[1] - o[1]) / vel[1]);
+				m_vGunOffset = impact - pathHit;
+				m_vGunOffset[1] = 0;
+				float most = vector.Distance(o, m_vAim) * 0.27;	// at most 15 deg off the line (never a point behind)
+				if (m_vGunOffset.Length() > most)
+					m_vGunOffset = m_vGunOffset.Normalized() * most;
+			}
+			else
+				m_bGunAimed = false;	// not diving: no fresh offset, the nose line instead
+		}
+		vector err = m_vAim - hit;
+		if (m_bGunAimed)
+			err = err + m_vPassCorr;	// the walked-on aim point
+		err[1] = 0;
+		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD && !m_bGunAimed && vector.Distance(o, m_vAim) < m_fFireMax + 1500)
+		{
+			float range = Math.Max(vector.Distance(o, m_vAim), 300);
+			m_vBias = m_vBias + err * (0.15 / range);
+			if (m_vBias.Length() > 0.1)
+				m_vBias = m_vBias.Normalized() * 0.1;
 		}
 		return err.Length();
 	}
@@ -493,6 +579,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 		if (!input || input.IsAutopilotFiring() == held)
 			return;
 		input.SetAutopilotFire(held);
+		if (m_Impacts)
+			m_Impacts.m_bFiring = held;
 		if (held)
 		{
 			m_iShots++;
