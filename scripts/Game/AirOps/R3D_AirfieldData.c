@@ -420,7 +420,7 @@ class R3D_AirfieldData
 			bool back;
 			foreach (vector p : way)
 			{
-				if (vector.DistanceXZ(p, here) < 5)
+				if (DistanceToSegmentXZ(here, last, p) < 5)	// (smoothing may have dropped the node itself)
 					back = true;
 				length += vector.DistanceXZ(last, p);
 				last = p;
