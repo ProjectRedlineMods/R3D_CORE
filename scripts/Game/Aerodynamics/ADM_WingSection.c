@@ -19,6 +19,12 @@ class ADM_WingSection
 	[Attribute("0", UIWidgets.EditBox, "Angle of wing relative to horizontal in degrees. (Make negative for anhedral)")]
 	float m_DihedralAngle;
 	
+	[Attribute("0", UIWidgets.EditBox, "Engine (ADM_EngineComponent m_EngIndex) whose propeller slipstream flows over this section, 0: none. The lift and drag of the blown part go with the slipstream's dynamic pressure")]
+	int m_iSlipstreamEngine;
+	
+	[Attribute("0", UIWidgets.EditBox, "Share of this section's span inside that slipstream, 0..1 (the propeller diameter over the section's span, where the disc is wholly in front of it)")]
+	float m_fSlipstreamShare;
+	
 	[Attribute(uiwidget: UIWidgets.CurveDialog, params: "180 10 -90 -5")]
 	ref Curve m_vLiftCurve;
 	

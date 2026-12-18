@@ -17,6 +17,16 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	[Attribute()]
 	protected float m_fMaxThrust;
 	
+	[Attribute("0", UIWidgets.EditBox, "Propeller shaft power, kW: the pull falls off with airspeed as efficiency x power / speed once that is below m_fMaxThrust (the static pull). 0: the same pull at any speed")]
+	protected float m_fShaftPower;
+	
+	[Attribute("0.8", UIWidgets.EditBox, "Propeller efficiency at speed, 0..1 (with m_fShaftPower)")]
+	protected float m_fPropEfficiency;
+	
+	[Attribute("0", UIWidgets.EditBox, "Propeller diameter, m: its slipstream raises the airflow over the wing sections behind it (ADM_WingSection m_iSlipstreamEngine). 0: no slipstream")]
+	protected float m_fPropDiameter;
+	protected ADM_FixedWingSimulation m_FixedWingSim;
+	
 	// Minimum throttle before engine cannot sustain operation (e.g combustion engines)
 	[Attribute(defvalue: "0", params: "0 1", uiwidget: UIWidgets.Slider)]
 	protected float m_fMinThrottle;
@@ -168,6 +178,18 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		return m_EngIndex;
 	}
 	
+	//! The pressure the propeller's thrust adds over its disc, Pa (thrust / disc area): the fully grown slipstream's
+	//! dynamic pressure is the free stream's plus this (actuator disc). 0 with no propeller diameter, or in reverse
+	float GetSlipstreamPressure()
+	{
+		if (m_fPropDiameter <= 0)
+			return 0;
+		float t = GetThrustNewtons();
+		if (t <= 0)
+			return 0;
+		return t / (Math.PI * 0.25 * m_fPropDiameter * m_fPropDiameter);
+	}
+	
 	//! Looks up m_sHitzone (not ready yet at OnPostInit, and EOnInit is not in this component's event mask)
 	protected void ResolveHitZone()
 	{
@@ -193,7 +215,7 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		if (power == 0)
 			return;
 
-		vector thrust = -owner.VectorToParent(m_vExhaustDirection) * m_fMaxThrust * power;
+		vector thrust = -owner.VectorToParent(m_vExhaustDirection) * PullAtSpeed(m_fMaxThrust * power);
 		if (thrust.LengthSq() > 100)
 			physics.ApplyImpulseAt(owner.CoordToParent(m_vNozzleExit), thrust * timeSlice);
 	}
@@ -292,6 +314,34 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 			m_fPower = Math.Max(m_fPower - step, target);
 	}
 
+	//! The pull now, newtons (negative in reverse), with the propeller's fall-off with airspeed
+	float GetThrustNewtons()
+	{
+		return PullAtSpeed(m_fMaxThrust * GetThrustFraction());
+	}
+	
+	//! A forward pull limited by the shaft power at the current airspeed along the thrust line: efficiency x power x
+	//! the power share / speed (the static pull below the speed where that crosses it). Reverse and no power: as given
+	protected float PullAtSpeed(float pull)
+	{
+		if (m_fShaftPower <= 0 || pull <= 0 || m_fMaxThrust <= 0)
+			return pull;
+		IEntity owner = GetOwner();
+		if (!owner || !owner.GetPhysics())
+			return pull;
+		// airspeed along the thrust line (the wind the wing sees too)
+		vector air = owner.GetPhysics().GetVelocity();
+		if (!m_FixedWingSim)
+			m_FixedWingSim = ADM_FixedWingSimulation.Cast(owner.FindComponent(ADM_FixedWingSimulation));
+		if (m_FixedWingSim)
+			air = air + m_FixedWingSim.GetWindVector();
+		float v = vector.Dot(air, -owner.VectorToParent(m_vExhaustDirection));
+		if (v <= 1)
+			return pull;
+		float share = pull / m_fMaxThrust;
+		return Math.Min(pull, m_fPropEfficiency * m_fShaftPower * 1000 * share / v);
+	}
+	
 	//! Thrust as a fraction of m_fMaxThrust, negative in reverse. A propeller with pitch set up pulls by its actual
 	//! blade angle and speed, the same state GetPropLoad (and so the sound) reads; other engines by the spooled power.
 	float GetThrustFraction()
