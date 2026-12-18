@@ -510,6 +510,9 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected float m_fThrottleTrim = 0.5;
 	protected float m_fLastPitch;
 	protected float m_fLastRoll;
+	protected vector m_vLastNoseAxis;	// body axes last update (body rates in an upset)
+	protected vector m_vLastUpAxis;
+	protected float m_fRollBodySign;	// body roll rate to the Euler roll rate's sign (learnt in level flight)
 	protected float m_fPitchRate;
 	protected float m_fRollRate;
 	protected bool m_bFlying;			// flew last frame (state above is current)
@@ -1718,6 +1721,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			m_fLastPitch = pitch;
 			m_fLastRoll = roll;
 			m_fLastYaw = yaw;
+			m_vLastNoseAxis = vector.Zero;
 			m_fPitchRate = 0;
 			m_fRollRate = 0;
 			m_fTurnRate = 0;
@@ -1751,8 +1755,42 @@ class R3D_AutopilotComponent : ScriptComponent
 			dRoll -= 360;
 		else if (dRoll < -180)
 			dRoll += 360;
-		m_fPitchRate += ((pitch - m_fLastPitch) / timeSlice - m_fPitchRate) * rateK;
-		m_fRollRate += (dRoll / timeSlice - m_fRollRate) * rateK;
+		// steep or far over (an upset, a dive) the Euler angles' rates are not the body's: the nose's elevation changes
+		// as the turn swings it, and the roll angle is meaningless near the vertical. Damping on them drove the stick
+		// from full pull to push about once a second in an A-10 upset (+-100 deg/s) until it hit the ground. There
+		// the rates come from the body axes themselves (the roll's sign learnt from the Euler one in level flight)
+		float pitchRateNow = (pitch - m_fLastPitch) / timeSlice;
+		float rollRateNow = dRoll / timeSlice;
+		vector noseNow = owner.GetTransformAxis(2);
+		vector upNow = owner.GetTransformAxis(1);
+		if (m_vLastNoseAxis != vector.Zero)
+		{
+			float qBody = vector.Dot(noseNow - m_vLastNoseAxis, upNow) / timeSlice * Math.RAD2DEG;	// nose toward the canopy: up
+			float pBody = vector.Dot(upNow - m_vLastUpAxis, owner.GetTransformAxis(0)) / timeSlice * Math.RAD2DEG;
+			// which way the Euler roll counts: from the attitude itself (the right wing low against the roll angle's
+			// sign), not from rates (a turn's heading change could outweigh the roll and teach the wrong sign)
+			if (m_fRollBodySign == 0 && Math.AbsFloat(pitch) < 60 && Math.AbsFloat(roll) > 5 && Math.AbsFloat(roll) < 85)
+			{
+				if (-owner.GetTransformAxis(0)[1] * roll > 0)
+					m_fRollBodySign = 1;
+				else
+					m_fRollBodySign = -1;
+			}
+			// blended in from 35 to 45 deg of pitch or 40 to 50 deg of bank (no step in the damping at the switch)
+			float wBody = Math.Clamp(Math.Max((Math.AbsFloat(pitch) - 35) / 10, (Math.AbsFloat(roll) - 40) / 10), 0, 1);
+			if (wBody > 0)
+			{
+				pitchRateNow += (qBody - pitchRateNow) * wBody;
+				if (m_fRollBodySign != 0)
+					rollRateNow += (pBody * m_fRollBodySign - rollRateNow) * wBody;
+				else if (Math.AbsFloat(pitch) > 60)
+					rollRateNow = 0;	// no sign yet, near the vertical: no Euler spike either
+			}
+		}
+		m_vLastNoseAxis = noseNow;
+		m_vLastUpAxis = upNow;
+		m_fPitchRate += (pitchRateNow - m_fPitchRate) * rateK;
+		m_fRollRate += (rollRateNow - m_fRollRate) * rateK;
 		float dYaw = yaw - m_fLastYaw;
 		if (dYaw > 180)
 			dYaw -= 360;
