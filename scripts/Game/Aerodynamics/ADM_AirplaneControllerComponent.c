@@ -41,6 +41,12 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	[Attribute(category: "Fixed Wing Simulation", desc: "Max angle defined in vehicle wheeled simulation steering component. THIS MUST MATCH FOR STEERING STRENGTH TO BE MAPPED CORRECTLY!")]
 	float m_fMaxSteerAngle;
 	
+	[Attribute(category: "Fixed Wing Simulation", defvalue: "8", desc: "Smallest nose wheel angle limit at speed, degrees: above m_fSteerSlowSpeedKmh the limit falls as 1 / speed squared (the same sideways grip at any speed) down to this. 0 or less turns the speed limit off.")]
+	float m_fSteerFastAngle;
+	
+	[Attribute(category: "Fixed Wing Simulation", defvalue: "30", desc: "Ground speed up to which the full m_fMaxSteerAngle is allowed [km/h]")]
+	float m_fSteerSlowSpeedKmh;
+	
 	[Attribute(category: "Fixed Wing Simulation", uiwidget: UIWidgets.Auto, params: "100 100 0 0", desc: "Steering speed when actively steering away from center [km/h deg/s]")]
 	ref Curve m_fSteeringForwardStrength;
 	
