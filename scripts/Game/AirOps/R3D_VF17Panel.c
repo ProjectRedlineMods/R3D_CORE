@@ -1,7 +1,7 @@
 //! The VF-17 marker panel for supply drops and paradrops (R3D_AirDropSystem), Arma Reforger.
-//! A folded panel is an inventory item (R3D_VF17Panel_Item.et). Dropped on the ground, a Lieutenant or above lays it
+//! A folded panel is an inventory item (R3D_VF17Panel_Item.et). Dropped on the ground, a player of the required rank lays it
 //! out (R3D_LayOutVF17PanelAction): it becomes the laid-out panel (R3D_VF17Panel.et, this component), which belongs to
-//! their faction and removes itself after its lifetime. At the laid-out panel, a Lieutenant or above of that faction
+//! their faction and removes itself after its lifetime. At the laid-out panel, a player of that rank and faction
 //! with a long-range (backpack) radio calls in a drop (R3D_RequestAirDropAction).
 
 [ComponentEditorProps(category: "R3D/AirOps", description: "Laid-out VF-17 marker panel: supply drops and paradrops are called in here (R3D_AirDropSystem)")]
@@ -286,16 +286,33 @@ class R3D_RequestAirDropAction : ScriptedUserAction
 		if (!sys || playerId <= 0)
 			return;
 		string why = sys.Request(playerId, m_Panel, m_eKind);
-		string name = R3D_AirDropSystem.KindName(m_eKind);
-		if (why.IsEmpty())
-			R3D_AirResupplySystem.NotifyPlayer(playerId, string.Format("%1 requested", name));
-		else
-			R3D_AirResupplySystem.NotifyPlayer(playerId, string.Format("No %1: %2", name, why));
+		if (!why.IsEmpty())
+			R3D_AirResupplySystem.NotifyPlayer(playerId, string.Format("No %1: %2", R3D_AirDropSystem.KindName(m_eKind), why));
 	}
 }
 
 //------------------------------------------------------------------------------------------------
-//! On the folded panel item: "Lay out VF-17 panel" where it lies on the ground (Lieutenant and above). The server
+//! The folded item needs the server's rank before any laid-out panel exists.
+modded class SCR_BaseGameMode
+{
+	[RplProp()]
+	protected int m_iR3DAirDropMinRank = int.MAX;
+
+	void R3D_SetAirDropMinRank(int rank)
+	{
+		if (m_iR3DAirDropMinRank == rank)
+			return;
+		m_iR3DAirDropMinRank = rank;
+		Replication.BumpMe();
+	}
+
+	int R3D_GetAirDropMinRank()
+	{
+		return m_iR3DAirDropMinRank;
+	}
+}
+
+//! On the folded panel item: "Lay out VF-17 panel" where it lies on the ground. The server
 //! replaces it with the laid-out panel of the user's faction, facing the way the user faces.
 class R3D_LayOutVF17PanelAction : ScriptedUserAction
 {
@@ -309,12 +326,25 @@ class R3D_LayOutVF17PanelAction : ScriptedUserAction
 		return !item || !item.GetParentSlot();
 	}
 
+	protected int MinRank()
+	{
+		if (Replication.IsServer())
+		{
+			R3D_AirDropSystem sys = R3D_AirDropSystem.Get();
+			if (sys)
+				return sys.GetSettings().m_iMinRank;
+		}
+		SCR_BaseGameMode mode = SCR_BaseGameMode.Cast(GetGame().GetGameMode());
+		if (mode)
+			return mode.R3D_GetAirDropMinRank();
+		return int.MAX;
+	}
+
 	override bool CanBePerformedScript(IEntity user)
 	{
-		R3D_AirDropSystem sys = R3D_AirDropSystem.Get();
-		int minRank = SCR_ECharacterRank.LIEUTENANT;
-		if (sys && Replication.IsServer())
-			minRank = sys.GetSettings().m_iMinRank;
+		int minRank = MinRank();
+		if (minRank == int.MAX)
+			return false;
 		if (!R3D_VF17PanelComponent.RankAllows(user, minRank))
 		{
 			SetCannotPerformReason(string.Format("Only %1 and above", R3D_AirResupplySystem.RankName(minRank)));
@@ -337,12 +367,8 @@ class R3D_LayOutVF17PanelAction : ScriptedUserAction
 	{
 		if (!Replication.IsServer())
 			return;
-		R3D_AirDropSystem sys = R3D_AirDropSystem.Get();
-		int minRank = SCR_ECharacterRank.LIEUTENANT;
-		if (sys)
-			minRank = sys.GetSettings().m_iMinRank;
 		Faction faction = SCR_FactionManager.SGetFaction(pUserEntity);
-		if (!faction || !R3D_VF17PanelComponent.RankAllows(pUserEntity, minRank))
+		if (!faction || !R3D_VF17PanelComponent.RankAllows(pUserEntity, MinRank()))
 			return;
 		// still on the ground (not picked up in the meantime)
 		InventoryItemComponent item = InventoryItemComponent.Cast(pOwnerEntity.FindComponent(InventoryItemComponent));
