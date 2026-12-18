@@ -132,6 +132,17 @@ class R3D_AirAction_Attack : R3D_AirAction
 	protected vector m_vDir;
 	protected vector m_vRollIn;
 	protected int m_iShots;	//!< passes the trigger was used on (test / log)
+	protected bool m_bFiredThisPass;
+	protected bool m_bWeaponReady;
+
+	//! A missile, a gun burst and any subsequent bursts on one pass count only once.
+	protected void RecordFiredPass()
+	{
+		if (m_bFiredThisPass)
+			return;
+		m_bFiredThisPass = true;
+		m_iShots++;
+	}
 
 	int GetFiredPasses()
 	{
@@ -148,18 +159,29 @@ class R3D_AirAction_Attack : R3D_AirAction
 		m_iMissilesFired = 0;
 		m_iMissileGroup = -2;
 		m_fGiveUp = run.Now() + m_fTimeout * Math.Max(1, m_iPasses);
-		if (!run.GetInput() || !run.GetInput().SetAutopilotWeaponGroup(m_iWeaponGroup))
+		m_iMissileStep = 0;
+		SelectPrimary(run);
+	}
+
+	protected void SelectPrimary(R3D_AirMissionRun run)
+	{
+		m_bWeaponReady = run.GetInput() && run.GetInput().SetAutopilotWeaponGroup(m_iWeaponGroup);
+		if (!m_bWeaponReady)
 			run.Fail(string.Format("Attack: the aircraft has no weapon group %1", m_iWeaponGroup));
 	}
 
 	override bool Update(R3D_AirMissionRun run)
 	{
 		R3D_AutopilotComponent ap = run.GetAutopilot();
-		if (!ap || !run.GetAircraft())
+		if (!ap || !run.GetAircraft() || !m_bWeaponReady)
+		{
+			if (m_Impacts)
+				m_Impacts.Stop();
 			return true;
+		}
 		if (run.Now() > m_fGiveUp)
 		{
-			Trigger(run, false);
+			ReleaseWeapons(run);
 			if (m_Impacts)
 				m_Impacts.Stop();
 			run.Fail("Attack: timed out");
@@ -267,6 +289,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 		m_bMissilePass = Vehicle.Cast(m_Target) && MissileGroup(run) >= 0 && m_iMissilesFired < m_iMissiles && Seeker(run);
 		m_iMissileStep = 0;
 		m_fMissileAt = 0;
+		m_bFiredThisPass = false;
 		m_bReleased = false;
 		m_bPressed = false;
 		m_bGuardHold = false;
@@ -279,7 +302,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 		{
 			if (!m_Impacts)
 				m_Impacts = new R3D_GunImpactTracker();
-			m_Impacts.Start(run.GetAircraft());	// (again on a replayed mission: its aircraft)
+			m_Impacts.Start(run.GetAircraft(), run);	// (again on a replayed mission: its aircraft)
 		}
 		if (m_Impacts)
 			m_Impacts.NewPass();
@@ -300,14 +323,14 @@ class R3D_AirAction_Attack : R3D_AirAction
 		bool aiming = ap.GetMode() == R3D_EAutopilotMode.AIM && !ap.IsAimPullingOut();
 		if (!aiming)
 		{
-			Trigger(run, false);
+			ReleaseWeapons(run);
 			if (ap.GetMode() == R3D_EAutopilotMode.AIM)
 				return false;	// pulling out
 			if (m_Impacts)
 			{
 				run.Log(string.Format("Attack impacts pass %1: %2", m_iPass + 1, m_Impacts.Report(m_vAim, m_vDir)));
 				// the next pass aims off by most of the miss this one saw (a pilot walking the rounds onto the target)
-				if (m_Impacts.m_iLastCount >= 8 && !System.IsCLIParam("r3dCasNoWalk"))
+				if (m_iPass + 1 < m_iPasses && m_Impacts.m_iLastCount >= 8 && !System.IsCLIParam("r3dCasNoWalk"))
 				{
 					vector missMedian = m_Impacts.m_vLastMedian;
 					// The initial approach has a different turn-in. Learn its range error, but
@@ -350,8 +373,9 @@ class R3D_AirAction_Attack : R3D_AirAction
 			m_ePhase = R3D_EAirAttackPhase.OUTBOUND;
 			return false;
 		}
-		// friendly guard, checked once a second
-		if (m_fFriendlyGuard > 0 && run.Now() >= m_fNextGuard)
+		// Refresh the guard just before the missile press, even if the last scan was less than a second ago.
+		bool aboutToPress = m_iMissileStep == 1 && run.Now() >= m_fMissileAt;
+		if (m_fFriendlyGuard > 0 && (aboutToPress || run.Now() >= m_fNextGuard))
 		{
 			m_fNextGuard = run.Now() + 1;
 			bool hold = FriendlyNear(run, m_vAim, m_fFriendlyGuard);
@@ -470,18 +494,44 @@ class R3D_AirAction_Attack : R3D_AirAction
 		return m_iMissileGroup;
 	}
 
+	protected bool MissileSelected()
+	{
+		return m_iMissileStep == 1 || m_iMissileStep == 2;
+	}
+
+	//! Pull-out, a broken lock and a normal release all give the rack back to the primary group.
+	protected void ReleaseWeapons(R3D_AirMissionRun run)
+	{
+		if (!MissileSelected())
+		{
+			Trigger(run, false);
+			return;
+		}
+		if (run.GetInput())
+			run.GetInput().SetAutopilotFire(false);
+		m_iMissileStep = 3;
+		SelectPrimary(run);
+	}
+
 	//! True while the missile sequence has the trigger (the gun waits)
 	protected bool UpdateMissile(R3D_AirMissionRun run, float slant)
 	{
-		if (!m_bMissilePass || m_iMissileStep >= 3 || m_bGuardHold)
+		if (!m_bMissilePass || m_iMissileStep >= 3)
 			return false;
 		ADM_AirplaneInput input = run.GetInput();
 		R3D_TVSeekerComponent seeker = Seeker(run);
-		if (!input || !seeker || !m_Target || IsDestroyed(m_Target))
+		if (MissileSelected())
 		{
-			m_iMissileStep = 3;
-			return false;
+			// A lock can disappear during the delay between group selection and the press.
+			if (!input || m_bGuardHold || !seeker || !m_Target || IsDestroyed(m_Target) ||
+				(m_iMissileStep == 1 && (seeker.GetTargetEntity() != m_Target || slant < m_fMissileMin || slant > m_fMissileMax)))
+			{
+				ReleaseWeapons(run);
+				return true;	// wait a tick before the primary trigger can press again
+			}
 		}
+		else if (m_bGuardHold || !input || !seeker || !m_Target || IsDestroyed(m_Target))
+			return false;
 		float now = run.Now();
 		switch (m_iMissileStep)
 		{
@@ -498,7 +548,14 @@ class R3D_AirAction_Attack : R3D_AirAction
 				vector spot = m_Target.GetOrigin() + "0 1 0";
 				if (!seeker.ServerLockAt(spot) || seeker.GetTargetEntity() != m_Target)
 					return false;
-				input.SetAutopilotWeaponGroup(MissileGroup(run));
+				// Stores fire on a rising edge. End any gun burst before the group changes.
+				Trigger(run, false);
+				m_fBurstUntil = 0;
+				if (!input.SetAutopilotWeaponGroup(MissileGroup(run)))
+				{
+					m_iMissileStep = 3;
+					return true;
+				}
 				m_iMissileStep = 1;
 				m_fMissileAt = now + 0.4;
 				return true;
@@ -507,8 +564,16 @@ class R3D_AirAction_Attack : R3D_AirAction
 			{
 				if (now < m_fMissileAt)
 					return true;
-				Trigger(run, false);
+				// A group request can be accepted while the rack is still on the gun.
+				if (!R3D_StoresFire.HasGroupStores(run.GetAircraft()))
+				{
+					ReleaseWeapons(run);
+					return true;
+				}
 				input.SetAutopilotFire(true);
+				m_iMissilesFired++;
+				RecordFiredPass();
+				run.Log(string.Format("Attack: missile %1 of %2 fired at %3 m, locked on %4", m_iMissilesFired, m_iMissiles, Math.Round(slant), m_Target));
 				m_iMissileStep = 2;
 				m_fMissileAt = now + 0.3;
 				return true;
@@ -517,13 +582,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 			{
 				if (now < m_fMissileAt)
 					return true;
-				input.SetAutopilotFire(false);
-				m_iMissilesFired++;
-				m_iShots++;
-				run.Log(string.Format("Attack: missile %1 of %2 fired at %3 m, locked on %4", m_iMissilesFired, m_iMissiles, Math.Round(slant), m_Target));
-				input.SetAutopilotWeaponGroup(m_iWeaponGroup);
-				m_iMissileStep = 3;
-				m_fBurstUntil = 0;
+				ReleaseWeapons(run);
 				return true;
 			}
 		}
@@ -544,16 +603,11 @@ class R3D_AirAction_Attack : R3D_AirAction
 		// the gun: where a round fired now comes down (muzzle, its speed plus the aircraft's, gravity, drag), not the
 		// straight nose line (the rounds fell short of it and carried the aircraft's own sideways drift)
 		vector mp, md;
-		bool missileSelected = m_bMissilePass && (m_iMissileStep == 1 || m_iMissileStep == 2);	// the rack has the missile group, not the gun
-		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD && !missileSelected && aircraft.GetPhysics() && R3D_GunSolution.Muzzle(aircraft, mp, md))	// (-r3dCasNoGunsight: the nose line, for comparison)
+		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD && !MissileSelected() && aircraft.GetPhysics() && R3D_GunSolution.Muzzle(aircraft, mp, md))	// (-r3dCasNoGunsight: the nose line, for comparison)
 		{
 			float tof;
 			vector impact = R3D_GunSolution.PredictImpact(mp, aircraft.GetPhysics().GetVelocity() + md * m_fGunSpeed, m_fGunDrag, m_vAim[1], tof);
-			if (tof > 0 && !System.IsCLIParam("r3dCasNoGunsight"))
-			{
-				hit = impact;
-				m_bGunAimed = true;
-			}
+			m_bGunAimed = tof > 0 && !System.IsCLIParam("r3dCasNoGunsight");
 			if (m_Impacts)
 				m_Impacts.m_vPredictNow = impact;
 			m_vMissDbg = impact - m_vAim;
@@ -575,6 +629,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 			}
 			if (m_bGunAimed && vel.Length() > 10)
 			{
+				hit = impact;	// keep the nose intersection for both steering and firing until the solution is valid
 				vector bend = (impact - o).Normalized() - vel.Normalized();
 				if (bend.Length() > 0.26)
 					bend = bend.Normalized() * 0.26;	// at most 15 deg
@@ -609,7 +664,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 			m_Impacts.m_bFiring = held;
 		if (held)
 		{
-			m_iShots++;
+			RecordFiredPass();
 			run.Log(string.Format("Attack: firing at %1 m, rounds %2", Math.Round(run.GetAutopilot().AimSlantRange()), RoundsLeft(run)));
 		}
 		else

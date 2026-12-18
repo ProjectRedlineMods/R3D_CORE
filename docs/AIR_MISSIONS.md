@@ -63,12 +63,25 @@ WantsStraightRun). P6 adds the attack action here.
 (returns "" or why not). `GetRun()` gives the flight: aircraft, autopilot, waypoint index, `IsOver()`.
 A mission removes its aircraft after the last waypoint (`m_bDespawnAtEnd`), on Despawn, or at `m_fMaxSeconds`.
 
+### Calling in CAS as a player
+
+For a placed radio or interaction point, add `R3D_RequestAirMissionAction` to its user actions and
+set the action's mission name to the name of a placed `MANUAL` mission. The server checks the
+requesting character's player ID and faction. Scripts with the caller's character can use
+`mission.RequestMission(user)`. A server request handler that already validated the player
+can pass its own server-resolved ID to `mission.StartMission(playerId)`.
+
+The flight credits its gun and store damage to that player by ID, including after a respawn.
+A plain `StartMission()` or automatic flight has no requesting player. For a Scenario Framework
+action, enable **Player request** only when the activating object is the requesting character.
+An event that passes a radio or trigger as its object should use the user action above instead.
+
 ## Templates
 
 - `R3D_AirMission_DropRun.et`: entity on the drop zone, heading = run direction. Entry 9 km out, run-in with
   flaps, ramp and red light, drop cargo and paradrop at the zone, close up, leave, despawn. Loads an airdrop pallet.
 - `R3D_AirMission_CAS.et`: entity on the target, heading = attack direction. Entry, orbit at the IP, pass over
-  the target (placeholder Wait where P6 puts the attack), egress, despawn. Set the aircraft (A-10 / Su-25).
+  the target with the Attack action, egress, despawn. Set the aircraft (A-10 / Su-25).
 
 Both start MANUAL. Network: everything runs on the server; the aircraft replicates as usual, the mission
 entity itself sends nothing.

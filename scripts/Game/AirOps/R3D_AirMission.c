@@ -650,7 +650,8 @@ class R3D_AirMissionEntity : GenericEntity
 	}
 
 	//! Server: start the mission (once at a time). "" when started, else why not.
-	string StartMission()
+	//! Pass the requesting player's server-resolved ID for CAS credit. Automatic flights have no caller.
+	string StartMission(int callerPlayerId = 0)
 	{
 		if (!Replication.IsServer())
 			return "Only the server starts air missions";
@@ -659,13 +660,27 @@ class R3D_AirMissionEntity : GenericEntity
 		if (!m_aWaypoints || m_aWaypoints.IsEmpty())
 			return "No waypoints";
 		m_Run = new R3D_AirMissionRun();
-		string why = m_Run.Start(this);
+		string why = m_Run.Start(this, callerPlayerId);
 		if (!why.IsEmpty())
 		{
 			m_Run.Finish(why, true);
 			m_Run = null;
 		}
 		return why;
+	}
+
+	//! For a radio or user action, resolve the actual requester on the server before the flight starts.
+	string RequestMission(IEntity user)
+	{
+		if (!Replication.IsServer() || !user)
+			return "No requesting player";
+		int id = GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(user);
+		if (id <= 0)
+			return "No requesting player";
+		Faction faction = SCR_FactionManager.SGetFaction(user);
+		if (!m_sFaction.IsEmpty() && (!faction || faction.GetFactionKey() != m_sFaction))
+			return "This mission belongs to another faction";
+		return StartMission(id);
 	}
 
 	R3D_AirMissionRun GetRun()
@@ -1141,7 +1156,7 @@ class R3D_AirMissionRun
 	}
 
 	//------------------------------------------------------------------------------------------------
-	string Start(R3D_AirMissionEntity mission)
+	string Start(R3D_AirMissionEntity mission, int callerPlayerId = 0)
 	{
 		m_Mission = mission;
 		m_fSpeedKmh = mission.m_fSpeedKmh;
@@ -1175,6 +1190,11 @@ class R3D_AirMissionRun
 		m_Ramp = FindRamp(m_Def.m_sRampSignal);
 		SeatCrew();
 		m_AP.SetNoBoarding(true);
+		if (callerPlayerId > 0 && GetGame().GetPlayerManager().IsPlayerConnected(callerPlayerId))
+		{
+			m_iCallerPlayerId = callerPlayerId;
+			R3D_StoresFire.s_OnStoreLaunched.Insert(OnMissionStore);
+		}
 		if (!mission.m_sCargoPrefab.IsEmpty())
 			LoadCargo(mission.m_sCargoPrefab);
 		if (!mission.m_sTroopGroup.IsEmpty())
@@ -1188,6 +1208,42 @@ class R3D_AirMissionRun
 		Log(string.Format("started: %1 at %2, heading %3, %4 waypoints", m_Def.m_sDisplayName, p, Math.Round(yaw), mission.CountWaypoints()));
 		GetGame().GetCallqueue().CallLater(Tick, 250, true);
 		return "";
+	}
+
+	protected int m_iCallerPlayerId;
+
+	protected void OnMissionStore(IEntity aircraft, IEntity projectile, IEntity store)
+	{
+		// A ripple can still be releasing rounds after the autopilot lets go of the trigger.
+		if (aircraft && aircraft == m_Aircraft)
+			CreditCaller(projectile);
+	}
+
+	//! Server gun rounds carry the actual pilot as instigator. Proximity alone cannot establish ownership.
+	void CreditGunRound(IEntity projectile, ShellMoveComponent shell)
+	{
+		if (m_iCallerPlayerId <= 0 || !shell.GetInstigator())
+			return;
+		Vehicle aircraft = Vehicle.Cast(m_Aircraft);
+		IEntity shooter = shell.GetInstigator().GetInstigatorEntity();
+		if (aircraft && shooter && shooter == aircraft.GetPilot())
+			CreditCaller(projectile);
+	}
+
+	protected void CreditCaller(IEntity projectile)
+	{
+		if (!projectile || m_bOver || !GetGame().GetPlayerManager().IsPlayerConnected(m_iCallerPlayerId))
+			return;
+		// Movement and collision triggers can carry separate damage credit. Update both by ID so a
+		// respawn does not transfer credit to the pilot or leave it on the caller's previous character.
+		array<Managed> components = {};
+		projectile.FindComponents(BaseProjectileComponent, components);
+		foreach (Managed entry : components)
+		{
+			BaseProjectileComponent part = BaseProjectileComponent.Cast(entry);
+			if (part && part.GetInstigator())
+				part.GetInstigator().SetInstigatorByPlayerID(m_iCallerPlayerId);
+		}
 	}
 
 	//! The air resupply catalog entry for the prefab (crew, ramp), else a default one
@@ -1313,6 +1369,8 @@ class R3D_AirMissionRun
 		if (m_bOver)
 			return;
 		m_bOver = true;
+		if (m_iCallerPlayerId > 0)
+			R3D_StoresFire.s_OnStoreLaunched.Remove(OnMissionStore);
 		GetGame().GetCallqueue().Remove(Tick);
 		if (m_Mission)
 			Log("over: " + why);

@@ -62,6 +62,8 @@ class R3D_GunImpactTracker
 	bool m_bFiring;			//!< set by the attack: the trigger is held
 	vector m_vPredictNow;	//!< set by the attack each update: the impact predicted for a round fired now
 	protected IEntity m_Aircraft;
+	protected R3D_AirMissionRun m_Run;
+	protected float m_fScanUntil;
 	protected ref array<IEntity> m_aSeen = {};		// rounds already counted (pruned as they go)
 	protected ref array<IEntity> m_aRounds = {};
 	protected ref array<vector> m_aLast = {};
@@ -73,9 +75,11 @@ class R3D_GunImpactTracker
 	protected int m_iFired;
 	protected bool m_bRunning;
 
-	void Start(IEntity aircraft)
+	void Start(IEntity aircraft, R3D_AirMissionRun run = null)
 	{
 		m_Aircraft = aircraft;
+		m_Run = run;
+		m_fScanUntil = 0;
 		if (!m_bRunning)
 		{
 			m_bRunning = true;
@@ -109,8 +113,14 @@ class R3D_GunImpactTracker
 
 	protected bool OnRound(IEntity e)
 	{
-		if (!e || !e.FindComponent(ShellMoveComponent) || m_aSeen.Find(e) >= 0)
+		if (!e || m_aSeen.Find(e) >= 0)
 			return true;
+		ShellMoveComponent shell = ShellMoveComponent.Cast(e.FindComponent(ShellMoveComponent));
+		if (!shell)
+			return true;
+		// Dedicated servers can skip muzzle effects. Credit the pilot's own rounds before impact sampling.
+		if (m_Run)
+			m_Run.CreditGunRound(e, shell);
 		// this gun's: just out of the muzzle, ahead of the aircraft (not incoming fire or another aircraft's rounds)
 		vector mp, md;
 		if (!R3D_GunSolution.Muzzle(m_Aircraft, mp, md) || vector.Distance(e.GetOrigin(), mp) > 90 || vector.Dot(e.GetOrigin() - mp, md) < 0)
@@ -133,7 +143,11 @@ class R3D_GunImpactTracker
 			Stop();	// the aircraft is gone (mission over, deleted): nothing left to follow
 			return;
 		}
+		// The rack can emit its last round a few frames after trigger release. Allow one mission tick.
+		float now = m_Aircraft.GetWorld().GetWorldTime();
 		if (m_bFiring)
+			m_fScanUntil = now + 250;
+		if (now < m_fScanUntil)
 			m_Aircraft.GetWorld().QueryEntitiesBySphere(m_Aircraft.GetOrigin(), 120, OnRound, null, EQueryEntitiesFlags.DYNAMIC);
 		for (int s = m_aSeen.Count() - 1; s >= 0; s--)
 		{
