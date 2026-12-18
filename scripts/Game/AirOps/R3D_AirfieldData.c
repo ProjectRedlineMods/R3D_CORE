@@ -379,6 +379,69 @@ class R3D_AirfieldData
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! Taxi path to a node that starts ahead of the nose and does not come back past where the aircraft stands: the long
+	//! way round, for an aircraft on the network (within 15 m of a node) that has no room to turn. False: no such way.
+	bool FindTaxiPathAhead(vector from, vector forward, string targetNode, notnull array<vector> path)
+	{
+		path.Clear();
+		if (!m_aTaxiNodes)
+			return false;
+		vector fwd = forward;
+		fwd[1] = 0;
+		fwd.Normalize();
+		int at = -1;
+		float atDist = 15;
+		foreach (int i, R3D_AirfieldTaxiNode n : m_aTaxiNodes)
+		{
+			float d = vector.DistanceXZ(n.m_vPosition, from);
+			if (d < atDist)
+			{
+				atDist = d;
+				at = i;
+			}
+		}
+		if (at < 0)
+			return false;
+		vector here = m_aTaxiNodes[at].m_vPosition;
+		float best = 1e12;
+		foreach (int o, R3D_AirfieldTaxiNode next : m_aTaxiNodes)
+		{
+			if (o == at || !Linked(at, o))
+				continue;
+			vector leg = next.m_vPosition - here;
+			leg[1] = 0;
+			if (leg.Length() < 1 || vector.Dot(leg.Normalized(), fwd) < 0.3)
+				continue;
+			array<vector> way = {};
+			if (next.m_sName != targetNode && !FindTaxiPath(next.m_vPosition, leg, targetNode, way))
+				continue;
+			float length = leg.Length();
+			vector last = next.m_vPosition;
+			bool back;
+			foreach (vector p : way)
+			{
+				if (vector.DistanceXZ(p, here) < 5)
+					back = true;
+				length += vector.DistanceXZ(last, p);
+				last = p;
+			}
+			if (back || length >= best)
+				continue;
+			best = length;
+			path.Clear();
+			vector first = next.m_vPosition;
+			first[1] = 0;
+			path.Insert(first);
+			foreach (vector q : way)
+			{
+				if (vector.DistanceXZ(q, path[path.Count() - 1]) > 1)
+					path.Insert(q);
+			}
+		}
+		return !path.IsEmpty();
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! Taxi path from a position to a node: the nearby node to join at (one ahead of the nose costs less than one
 	//! behind it, which would need a turn on the spot), then the shortest way through the network. The path is a list
 	//! of points (height 0) ending on the target node; the aircraft's own position is not in it.
