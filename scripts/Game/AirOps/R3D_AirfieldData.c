@@ -26,6 +26,12 @@ class R3D_AirfieldRunway
 	[Attribute("0", UIWidgets.EditBox, "Touchdown aim point, metres past the threshold (0: the aircraft's own)")]
 	float m_fTouchdownAlong;
 
+	[Attribute("", UIWidgets.EditBox, "Primary turnoff after landing in this direction: the taxi node on the centreline where it leaves the runway. Empty: the taxi network decides")]
+	string m_sPrimaryTurnoff;
+
+	[Attribute("", UIWidgets.EditBox, "Secondary turnoff: taken when the aircraft rolls past the primary one, or is too fast to make it. Past both it turns round at the runway's end")]
+	string m_sSecondaryTurnoff;
+
 	//! Unit vector along the runway (direction of travel), horizontal
 	vector GetDir()
 	{
@@ -264,6 +270,66 @@ class R3D_AirfieldData
 				return r;
 		}
 		return null;
+	}
+
+	//! The runway an aircraft is landing on, by its threshold and heading
+	R3D_AirfieldRunway FindRunwayAt(vector threshold, float heading)
+	{
+		if (!m_aRunways)
+			return null;
+		foreach (R3D_AirfieldRunway r : m_aRunways)
+		{
+			vector dir = r.GetDir();
+			vector h = Vector(Math.Sin(heading * Math.DEG2RAD), 0, Math.Cos(heading * Math.DEG2RAD));
+			if (vector.DistanceXZ(r.m_vThreshold, threshold) < 20 && vector.Dot(dir, h) > 0.99)
+				return r;
+		}
+		return null;
+	}
+
+	//! Taxi path off the runway after a landing, by one of its turnoffs: along the centreline to the turnoff, then
+	//! through the network to the target node. False when the turnoff is not set, lies behind or closer than minAhead
+	//! metres, or the way on from it leads back along the runway. tooClose: it is ahead, but closer than minAhead.
+	bool FindTurnoffPath(notnull R3D_AirfieldRunway runway, string turnoff, vector pos, float minAhead, string targetNode, notnull array<vector> path, out bool tooClose)
+	{
+		path.Clear();
+		tooClose = false;
+		if (turnoff.IsEmpty())
+			return false;
+		int n = FindNode(turnoff);
+		if (n < 0)
+		{
+			Print(string.Format("R3D_AirfieldData: %1 runway %2: no taxi node %3 for its turnoff", m_sName, runway.m_sName, turnoff), LogLevel.WARNING);
+			return false;
+		}
+		vector exitPos = m_aTaxiNodes[n].m_vPosition;
+		exitPos[1] = 0;
+		float exitAlong, posAlong, right;
+		runway.ToRunway(exitPos, exitAlong, right);
+		runway.ToRunway(pos, posAlong, right);
+		float ahead = exitAlong - posAlong;
+		if (ahead <= 0)
+			return false;
+		if (ahead < minAhead)
+		{
+			tooClose = true;
+			return false;
+		}
+		vector dir = runway.GetDir();
+		if (!FindTaxiPath(exitPos, dir, targetNode, path))
+			return false;
+		vector leg = path[0] - exitPos;
+		leg[1] = 0;
+		if (leg.Length() > 5)
+		{
+			if (vector.Dot(leg.Normalized(), dir) < -0.3)
+			{
+				path.Clear();
+				return false;
+			}
+			path.InsertAt(exitPos, 0);
+		}
+		return true;
 	}
 
 	R3D_AirfieldSpot FindSpot(string name)
@@ -675,6 +741,10 @@ class R3D_AirfieldExport
 			s += "   m_bLanding " + r.m_bLanding.ToString(true) + "\n";
 			s += "   m_bTakeoff " + r.m_bTakeoff.ToString(true) + "\n";
 			s += "   m_fTouchdownAlong " + N(r.m_fTouchdownAlong) + "\n";
+			if (!r.m_sPrimaryTurnoff.IsEmpty())
+				s += "   m_sPrimaryTurnoff \"" + r.m_sPrimaryTurnoff + "\"\n";
+			if (!r.m_sSecondaryTurnoff.IsEmpty())
+				s += "   m_sSecondaryTurnoff \"" + r.m_sSecondaryTurnoff + "\"\n";
 			s += "  }\n";
 		}
 		s += " }\n";
