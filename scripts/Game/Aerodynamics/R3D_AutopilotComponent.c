@@ -1535,7 +1535,8 @@ class R3D_AutopilotComponent : ScriptComponent
 		R3D_AirfieldData af = R3D_Airfields.FindNearest(here);
 		if (!af || !af.HasPavedAreas())
 			return 0;
-		vector toCentre = Vector(nose[2], 0, -nose[0]) * side;
+		float sideSign = side;
+		vector toCentre = Vector(nose[2], 0, -nose[0]) * sideSign;
 		vector centre = here + toCentre * m_fGroundTurnRadius;
 		// the widest wheel circle: the half track across, the wheelbase fore/aft (the nose wheel)
 		float across = m_fGroundTurnRadius + m_fGroundHalfTrack;
@@ -2704,7 +2705,11 @@ class R3D_AutopilotComponent : ScriptComponent
 			brake = 0.5;
 			// full brakes when slow, or when the stop would not fit in the runway left
 			// (assault landing: full brakes at once)
-			if (IsAssaultLanding() || kmh < m_fBrakeSpeed || PredictStop(s, kmh / 3.6) > m_fRwyLength - m_fStopMargin * 0.5)
+			// with a taxi to follow: early enough to leave room for the turn at the runway's end (RunwayEndTurnIfMissed)
+			float keep = m_fStopMargin * 0.5;
+			if (m_NextTaxiAirfield && m_fGroundTurnRadius > 0)
+				keep = Math.Max(keep, m_fGroundTurnRadius + 120);
+			if (IsAssaultLanding() || kmh < m_fBrakeSpeed || PredictStop(s, kmh / 3.6) > m_fRwyLength - keep)
 				brake = 1;
 		}
 		float spool = 0.6;
