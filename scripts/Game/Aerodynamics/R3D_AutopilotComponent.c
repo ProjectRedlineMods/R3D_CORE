@@ -1100,7 +1100,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	//! width, so the aircraft stands in the takeoff direction
 	protected void AddLineupTurn(R3D_AirfieldData af, string node, notnull array<vector> path)
 	{
-		if (path.Count() < 2 || !af.m_aSpots)
+		if (path.IsEmpty() || !af.m_aSpots || m_fGroundTurnRadius <= 0)
 			return;
 		R3D_AirfieldRunway rwy;
 		foreach (R3D_AirfieldSpot spot : af.m_aSpots)
@@ -1112,7 +1112,9 @@ class R3D_AutopilotComponent : ScriptComponent
 			return;
 		vector c = path[path.Count() - 1];
 		c[1] = 0;
-		vector from = path[path.Count() - 2];
+		vector from = GetOwner().GetOrigin();	// (one point only: straight from where it stands)
+		if (path.Count() > 1)
+			from = path[path.Count() - 2];
 		from[1] = 0;
 		vector dir = -rwy.GetDir();	// the way it comes in
 		if (vector.Dot((c - from).Normalized(), dir) < 0.8 || vector.Distance(from, c) < 70 || !rwy.Contains(from))
