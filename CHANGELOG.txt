@@ -1,4 +1,6 @@
 Unreleased (Arma Reforger 1.9.0.42 compatibility)
+Added: Ejection seats (R3D_EjectionSeatComponent, R3D_EjectAction, eject key), see docs/EJECTION_SEATS.md
+Changed: Parachutes come down by the jumper's current carried weight and each canopy's own values, see docs/PARACHUTES.md
 Fixed: ADM_FixedWingSimulationSystem now declares InitInfo (was treated as abstract and never created, so fixed-wing flight model did not run)
 Fixed: Aircraft would not roll at full thrust - vanilla wheeled simulation held full wheel brake; brakes now follow pilot brake/parking brake input
 Fixed: Nosewheel pointed at the camera direction (vanilla mouse steering); it now follows only the pilot's steering input

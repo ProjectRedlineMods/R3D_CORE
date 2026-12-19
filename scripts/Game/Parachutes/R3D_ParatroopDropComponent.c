@@ -110,7 +110,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	[Attribute("1.5", desc: "Seconds after leaving the ramp before the cargo canopy opens (clear of the tail)")]
 	protected float m_fCargoChuteDelay;
 
-	[Attribute("1000", desc: "Cargo mass (kg) per canopy: a heavier load gets a cluster")]
+	[Attribute("1000", desc: "Cargo mass (kg) per canopy: a heavier load gets a cluster (a canopy with its own m_fMaxLoad uses that)")]
 	protected float m_fMassPerCanopy;
 
 	[Attribute("4", desc: "Speed (m/s) the cargo leaves the ramp at, rearward of the aircraft (the extraction)")]
@@ -593,14 +593,21 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		string cargoFaction = R3D_ParachuteCatalog.FactionOf(cargo);
 		if (cargoFaction.IsEmpty())
 			cargoFaction = R3D_ParachuteCatalog.FactionOf(owner);
+		float canopies = Math.Max(1, mass / m_fMassPerCanopy);
 		IEntity canopy = ZEL_ParachuteComponent.DeployAt(cargo, R3D_ParachuteCatalog.Cargo(cargoFaction, m_CargoCanopy), m_fCargoChuteDelay, mat, velocity);
 		if (canopy)
 		{
 			ZEL_ParachuteComponent chute = ZEL_ParachuteComponent.Cast(canopy.FindComponent(ZEL_ParachuteComponent));
 			if (chute)
-				chute.SetAreaScale(mass / m_fMassPerCanopy);
+			{
+				// a canopy with a load limit of its own has made its cluster already
+				if (chute.GetMaxLoad() > 0)
+					canopies = chute.GetAreaScale();
+				else
+					chute.SetAreaScale(canopies);
+			}
 		}
-		Print(string.Format("R3D_ParatroopDropComponent: airdropped %1 (%2 kg) over %3, %4 canopies' area", cargo, Math.Round(mass), exit.m_sName, Math.Max(1, mass / m_fMassPerCanopy)), LogLevel.NORMAL);
+		Print(string.Format("R3D_ParatroopDropComponent: airdropped %1 (%2 kg) over %3, %4 canopies' area", cargo, Math.Round(mass), exit.m_sName, canopies), LogLevel.NORMAL);
 		return cargo;
 	}
 

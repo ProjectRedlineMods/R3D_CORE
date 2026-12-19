@@ -10,8 +10,9 @@ GenericEntity {
    "Rpl State Override" Runtime
   }
   ZEL_ParachuteComponent "{892F17A53BF0AC3C}" {
-   m_fDragCoefficient 1
-   m_fArea 280
+   m_fDragCoefficient 0.8
+   m_fArea 44.5
+   m_fMaxLoad 500
    m_vCanopyCentre 0 14 0
    m_fOpenTime 4.5
    m_fCollapseTime 3
