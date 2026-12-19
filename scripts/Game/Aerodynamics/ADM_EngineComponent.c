@@ -25,6 +25,15 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	
 	[Attribute("0", UIWidgets.EditBox, "Propeller diameter, m: its slipstream raises the airflow over the wing sections behind it (ADM_WingSection m_iSlipstreamEngine). 0: no slipstream")]
 	protected float m_fPropDiameter;
+	
+	[Attribute("0", UIWidgets.EditBox, "Jet thrust lost per Mach of airspeed along the thrust line: thrust x max(0.05, 1 - lapse x Mach). About 0.6 for a high-bypass turbofan, 0.2 for a low-bypass one, 0: the same thrust at any speed")]
+	protected float m_fThrustMachLapse;
+	
+	[Attribute("0", UIWidgets.EditBox, "Thrust (or shaft power) scales with (air density / sea-level density) ^ this. About 0.7 for jets, 1 for piston and turboprop power, 0: no change with altitude")]
+	protected float m_fThrustDensityExp;
+	
+	[Attribute("0", UIWidgets.EditBox, "Drag coefficient of the propeller disc at flight idle (with m_fPropDiameter): a running propeller at idle pitch holds the aircraft back by this x dynamic pressure x disc area, fading out as the power comes up. About 0.1 for a turboprop, 0: none")]
+	protected float m_fPropIdleDrag;
 	protected ADM_FixedWingSimulation m_FixedWingSim;
 	
 	// Minimum throttle before engine cannot sustain operation (e.g combustion engines)
@@ -212,7 +221,7 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 			return;
 
 		float power = GetThrustFraction();
-		if (power == 0)
+		if (power == 0 && m_fPropIdleDrag <= 0)
 			return;
 
 		vector thrust = -owner.VectorToParent(m_vExhaustDirection) * PullAtSpeed(m_fMaxThrust * power);
@@ -324,7 +333,14 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	//! the power share / speed (the static pull below the speed where that crosses it). Reverse and no power: as given
 	protected float PullAtSpeed(float pull)
 	{
-		if (m_fShaftPower <= 0 || pull <= 0 || m_fMaxThrust <= 0)
+		if (m_fMaxThrust <= 0)
+			return pull;
+		bool idleDrag = m_fPropIdleDrag > 0 && m_fPropDiameter > 0 && m_bIsEngineOn;
+		if (pull < 0)
+			return pull - IdleDiscDrag(1);	// reverse: on top of the idle disc drag, so more reverse never brakes less
+		if (pull == 0 && !idleDrag)
+			return pull;
+		if (m_fShaftPower <= 0 && m_fThrustMachLapse <= 0 && m_fThrustDensityExp <= 0 && !idleDrag)
 			return pull;
 		IEntity owner = GetOwner();
 		if (!owner || !owner.GetPhysics())
@@ -333,13 +349,59 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		vector air = owner.GetPhysics().GetVelocity();
 		if (!m_FixedWingSim)
 			m_FixedWingSim = ADM_FixedWingSimulation.Cast(owner.FindComponent(ADM_FixedWingSimulation));
+		float altitude = 0;
 		if (m_FixedWingSim)
+		{
 			air = air + m_FixedWingSim.GetWindVector();
+			altitude = m_FixedWingSim.GetAltitude();
+		}
+		float v = vector.Dot(air, -owner.VectorToParent(m_vExhaustDirection));
+		float lapse = 1;
+		if (m_fThrustDensityExp > 0)
+		{
+			float sigma = ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.Density) / 1.225;
+			lapse = Math.Pow(Math.Max(sigma, 0.01), m_fThrustDensityExp);
+		}
+		if (m_fThrustMachLapse > 0 && v > 0)
+		{
+			float mach = v / ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.SpeedOfSound);
+			lapse *= Math.Max(0.05, 1 - m_fThrustMachLapse * mach);
+		}
+		float share = pull / m_fMaxThrust;
+		float result = pull * lapse;
+		if (m_fShaftPower > 0 && v > 1)
+			result = Math.Min(result, m_fPropEfficiency * m_fShaftPower * 1000 * lapse * share / v);
+		// a running propeller near idle pitch: disc drag, fading out by a quarter of the power
+		if (idleDrag)
+			result -= IdleDiscDrag(Math.Clamp(1 - share * 4, 0, 1));
+		return result;
+	}
+	
+	//! Drag of the propeller disc at idle pitch, newtons, times the given share: dynamic pressure along the thrust line x
+	//! disc area x m_fPropIdleDrag, scaled by how far the propeller is spun up (none while stopped, starting or off)
+	protected float IdleDiscDrag(float share)
+	{
+		if (share <= 0 || m_fPropIdleDrag <= 0 || m_fPropDiameter <= 0 || !m_bIsEngineOn || m_fMaxRPM <= 0)
+			return 0;
+		IEntity owner = GetOwner();
+		if (!owner || !owner.GetPhysics())
+			return 0;
+		vector air = owner.GetPhysics().GetVelocity();
+		float altitude = 0;
+		if (!m_FixedWingSim)
+			m_FixedWingSim = ADM_FixedWingSimulation.Cast(owner.FindComponent(ADM_FixedWingSimulation));
+		if (m_FixedWingSim)
+		{
+			air = air + m_FixedWingSim.GetWindVector();
+			altitude = m_FixedWingSim.GetAltitude();
+		}
 		float v = vector.Dot(air, -owner.VectorToParent(m_vExhaustDirection));
 		if (v <= 1)
-			return pull;
-		float share = pull / m_fMaxThrust;
-		return Math.Min(pull, m_fPropEfficiency * m_fShaftPower * 1000 * share / v);
+			return 0;
+		float rho = ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.Density);
+		float disc = Math.PI * 0.25 * m_fPropDiameter * m_fPropDiameter;
+		float spun = Math.Clamp(m_fRPM / m_fMaxRPM, 0, 1);
+		return 0.5 * rho * v * v * disc * m_fPropIdleDrag * share * spun;
 	}
 	
 	//! Thrust as a fraction of m_fMaxThrust, negative in reverse. A propeller with pitch set up pulls by its actual
