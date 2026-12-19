@@ -202,8 +202,10 @@ class R3D_AutopilotComponent : ScriptComponent
 
 	protected static const float ROTATE_RATE = 3;	// how fast the nose comes up in the rotation, degrees a second
 	protected static const float TURNOFF_DECEL = 1.5;	// braking a rollout can still do for a turnoff, m/s each second
-	protected static const float END_TURN_AHEAD = 120;	// m from where it slowed down to the centre of the turn back
-	protected static const float END_TURN_SHIFT = 0.6;	// share of m_fGroundTurnClearance that turn is moved to the right
+	protected static const float FLARE_HANG = 1;	// m/s: sinking this much slower than wanted in the flare's lower half
+	protected static const float FLARE_LONG = 250;	// m past the aim point, still in the flare
+	protected static const float END_TURN_AHEAD = 150;	// m from where it slowed down to the centre of the turn back
+	protected static const float END_TURN_SHIFT = 1.3;	// a tightened turn back is moved to the right: clearance x this x the share cut off its radius
 	protected static const float TAXI_DECEL = 0.8;	// braking a taxi plans for into a corner, m/s each second
 
 	[Attribute("0.7", UIWidgets.EditBox, "Reject the takeoff below 80 % of the rotation speed past this share of the runway", category: "Takeoff")]
@@ -521,6 +523,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected string m_sGoAroundReason;
 	protected float m_fPredictedStop;
 	protected bool m_bInFlare;
+	protected bool m_bFlareIdle;	// the power came off early in this flare and stays off
 	protected float m_fFlareFrac;		// 1 at the flare height, 0 on the runway
 	protected float m_fFlareEntryPitch;	// pitch when the flare began
 	protected float m_fFlareElevator;	// up elevator the flare has found it needs
@@ -817,6 +820,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	//! Landing state is kept where the aircraft is simulated: reset it there for every new landing command
 	protected void StartLandingLocal()
 	{
+		m_bFlareIdle = false;
 		m_iLandingSeqSeen = m_iLandingSeq;
 		m_iGoArounds = 0;
 		m_bLandingAborted = false;
@@ -904,6 +908,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	//! the landing is called off and the aircraft circles the airfield at the gate altitude
 	protected void GoAround(string reason)
 	{
+		m_bFlareIdle = false;
 		m_iGoArounds++;
 		m_sGoAroundReason = reason;
 		Print(string.Format("R3D_AutopilotComponent: go-around after landing attempt %1 of %2: %3", m_iGoArounds, m_iLandingAttempts, reason), LogLevel.NORMAL);
@@ -1445,9 +1450,28 @@ class R3D_AutopilotComponent : ScriptComponent
 			return false;	// the turning circle does not fit the runway, or too near the end already: straight to the node
 		}
 		// no need to roll on to the very end: turn as soon as there is room to slow down and move to the runway's side
-		centreAlong = Math.Min(centreAlong, along + END_TURN_AHEAD);
-		// the turn starts on the right and runs wide on its far (left) side: use some of the clearance on the right
-		vector c = thr + dir * centreAlong + rightR * (m_fGroundTurnClearance * END_TURN_SHIFT);
+		// (never short of a turnoff still ahead that it cannot take from here: the turn must come out before it, else it
+		// overshoots that one too and turns round again)
+		float turnAt = along + END_TURN_AHEAD;
+		R3D_AirfieldRunway landRwy = af.FindRunwayAt(m_vRwyThreshold, m_fRwyHeading);
+		if (landRwy)
+		{
+			array<string> exits = {landRwy.m_sPrimaryTurnoff, landRwy.m_sSecondaryTurnoff};
+			foreach (string exit : exits)
+			{
+				if (af.FindNode(exit) < 0)
+					continue;
+				vector ep = af.GetNodePosition(exit);
+				ep[1] = 0;
+				float exitAlong = vector.Dot(ep - thr, dir);
+				if (exitAlong > along)
+					turnAt = Math.Max(turnAt, exitAlong + END_TURN_AHEAD);
+			}
+		}
+		centreAlong = Math.Min(centreAlong, turnAt);
+		// a circle tightened for a narrow runway is run wide on its far (left) side: move it to the right, into the
+		// clearance there (none on a runway wide enough for the normal radius)
+		vector c = thr + dir * centreAlong + rightR * (m_fGroundTurnClearance * END_TURN_SHIFT * Math.Max(turnR - r, 0) / turnR);
 		array<vector> path = {};
 		for (float a = along + 40; a < centreAlong - 60; a += 40)
 			path.Insert(thr + dir * a);
@@ -1510,6 +1534,14 @@ class R3D_AutopilotComponent : ScriptComponent
 		fwd[1] = 0;
 		fwd.Normalize();
 		array<vector> path = {};
+		// a node ahead that it can reach on the paving; only without one the usual way, less the points behind the nose
+		// (nor when it is all but standing on the node it wants: no tour of the airfield to come back to it)
+		if (vector.DistanceXZ(af.GetNodePosition(node), pos) > 40 && af.FindTaxiPathFacing(pos, fwd, node, path))
+		{
+			EngageTaxi(path);
+			m_NextTakeoffRunway = thenTakeoff;
+			return true;
+		}
 		if (!af.FindTaxiPath(pos, fwd, node, path))
 		{
 			Print(string.Format("R3D_AutopilotComponent: no taxi path to %1 after the turn at the runway's end", node), LogLevel.WARNING);
@@ -2518,7 +2550,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		if (spdErr > 25 || (landing && m_eLandPhase == R3D_ELandPhase.GOAROUND) || takeoff)
 			throttleTarget = 1;
 		throttleTarget = Math.Min(throttleTarget, 1);
-		if (flare && m_fFlareFrac <= m_fFlareIdleFrac)
+		if (flare && (m_bFlareIdle || m_fFlareFrac <= m_fFlareIdleFrac))
 			throttleTarget = 0;	// power to idle in the flare
 		m_fThrottle = Slew(m_fThrottle, throttleTarget, m_fThrottleSlew * timeSlice);
 
@@ -2779,6 +2811,13 @@ class R3D_AutopilotComponent : ScriptComponent
 			float tight = Math.Clamp((m_fPredictedStop - (m_fRwyLength - m_fStopMargin - 200)) / 200, 0, 1);
 			float tdSink = TouchdownSink() + tight;
 			glideClimb = -(tdSink + (-pathClimb - tdSink) * frac);
+			// with the speed kept, a gust that stops the sink above the height where the power comes off would leave it
+			// flying on down the runway under power: idle for the rest of the flare once it hangs there, or is long
+			if (m_bFlareKeepSpeed && !m_bFlareIdle && ((frac < 0.5 && vel[1] > glideClimb + FLARE_HANG) || s > LandingAimPoint() + FLARE_LONG))
+			{
+				m_bFlareIdle = true;
+				Print(string.Format("R3D_AutopilotComponent: flare: power off early, wheels %1 m up, climb %2 m/s (wanted %3), %4 m past the threshold", Math.Round(m_fWheelAGL * 10) / 10, Math.Round(vel[1] * 10) / 10, Math.Round(glideClimb * 10) / 10, Math.Round(s)), LogLevel.NORMAL);
+			}
 		}
 		return false;
 	}
