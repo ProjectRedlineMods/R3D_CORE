@@ -622,8 +622,13 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		if (m_fGroundEffect > 0 && !light)
 		{
 			vector at = owner.GetOrigin();
-			groundY = Math.Max(owner.GetWorld().GetSurfaceY(at[0], at[2]), 0);
+			groundY = owner.GetWorld().GetSurfaceY(at[0], at[2]);
+			if (owner.GetWorld().IsOcean())
+				groundY = Math.Max(groundY, owner.GetWorld().GetOceanBaseHeight());
 		}
+		// lift lost to damage: also on the server for a player-flown aircraft, which works out the load factor there
+		if (!light)
+			UpdateWingLift();
 		if (simulates && absoluteVelocity.LengthSq() > 1)
 			ApplyLoadAndDamage(owner, flowVelocity, dynamicPressure, com, timeSlice);
 		for (int i = 0; i < m_Wings.Count(); i++)
@@ -910,7 +915,31 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	}
 	
 	//------------------------------------------------------------------------------------------------
-	//! Simulating machine: the drag and imbalance of the stores carried, and what damage adds (drag, lift lost per wing)
+	//! Share of each wing's lift left after damage
+	protected void UpdateWingLift()
+	{
+		m_aWingLift = null;
+		if (!m_aDamageEffects)
+			return;
+		foreach (ADM_DamageEffect effect : m_aDamageEffects)
+		{
+			if (effect.m_iWing < 0 || effect.m_iWing >= m_Wings.Count() || effect.m_fLiftLoss <= 0)
+				continue;
+			float amount = effect.GetAmount(m_DamageManager);
+			if (amount <= 0)
+				continue;
+			if (!m_aWingLift)
+			{
+				m_aWingLift = {};
+				for (int w = 0; w < m_Wings.Count(); w++)
+					m_aWingLift.Insert(1);
+			}
+			m_aWingLift[effect.m_iWing] = m_aWingLift[effect.m_iWing] * (1 - effect.m_fLiftLoss * amount);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Simulating machine: the drag and imbalance of the stores carried, and the drag damage adds
 	protected void ApplyLoadAndDamage(IEntity owner, vector flow, float dynamicPressure, vector com, float timeSlice)
 	{
 		Physics ph = owner.GetPhysics();
@@ -928,14 +957,14 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			float uneven = m_Mass.GetStoresImbalance();
 			if (Math.AbsFloat(uneven) > 1)
 			{
-				vector pull = Vector(0, -uneven * 9.81 * timeSlice, 0);
+				// it weighs as much as the aircraft's load factor says (last step's)
+				vector pull = owner.GetTransformAxis(1) * (-uneven * 9.81 * Math.Clamp(m_fLoadFactor, -4, 9) * timeSlice);
 				ph.ApplyImpulseAt(com + right, pull);
 				ph.ApplyImpulseAt(com, -pull);
 			}
 		}
-		if (!m_aDamageEffects || m_aDamageEffects.IsEmpty())
+		if (!m_aDamageEffects)
 			return;
-		m_aWingLift = null;
 		foreach (ADM_DamageEffect effect : m_aDamageEffects)
 		{
 			float amount = effect.GetAmount(m_DamageManager);
@@ -943,15 +972,6 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				continue;
 			if (effect.m_fDragArea > 0)
 				ph.ApplyImpulseAt(owner.CoordToParent(effect.m_vPosition), dragDir * (dynamicPressure * effect.m_fDragArea * amount * timeSlice));
-			if (effect.m_iWing < 0 || effect.m_iWing >= m_Wings.Count() || effect.m_fLiftLoss <= 0)
-				continue;
-			if (!m_aWingLift)
-			{
-				m_aWingLift = {};
-				for (int w = 0; w < m_Wings.Count(); w++)
-					m_aWingLift.Insert(1);
-			}
-			m_aWingLift[effect.m_iWing] = m_aWingLift[effect.m_iWing] * (1 - effect.m_fLiftLoss * amount);
 		}
 	}
 
