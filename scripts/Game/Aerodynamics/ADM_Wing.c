@@ -109,9 +109,10 @@ class ADM_Wing {
 		bool left, right;
 		foreach (ADM_WingSection s : m_Sections)
 		{
-			if (s.m_vAerodynamicCenter[0] < 0)
-				left = true;
-			else
+			float sx = s.m_vAerodynamicCenter[0];
+			if (sx < totalSpan * 0.05)
+				left = true;	// (a section centred on the middle counts for both sides)
+			if (sx > -totalSpan * 0.05)
 				right = true;
 		}
 		if (left != right)
