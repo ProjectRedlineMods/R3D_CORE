@@ -71,10 +71,28 @@ GenericEntity {
   }
   ActionsManagerComponent "{11E240567B690997}" {
    ActionContexts {
+    UserActionContext "{5E3C7A10C07A0301}" {
+     ContextName "cut_away"
+     Position PointInfo "{5E3C7A10C07A0302}" {
+      Offset 0 1.2 0.3
+     }
+     Radius 3
+     Omnidirectional 1
+    }
     UserActionContext "{11E240567B690998}" {
      ContextName "Default"
      Position PointInfo "{11E240567B690999}" {
      }
+    }
+   }
+   additionalActions {
+    R3D_CutAwayAction "{5E3C7A10C07A0303}" {
+     ParentContextList {
+      "cut_away"
+     }
+     UIInfo UIInfo "{5E3C7A10C07A0304}" {
+     }
+     Duration 1
     }
    }
    AllowCrossHierarchy 1
