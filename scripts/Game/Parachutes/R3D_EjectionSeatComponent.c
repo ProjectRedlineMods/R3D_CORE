@@ -38,6 +38,9 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 	[Attribute("{0F364F4CD1D72350}Particles/Weapon/Trail_PG7VL.ptc", UIWidgets.ResourceNamePicker, "Particles trailing from the seat during the launch", "ptc", category: "Launch")]
 	protected ResourceName m_sLaunchEffect;
 
+	[Attribute("{3D36027A37FD85EC}Particles/Weapon/Muzzle_Rocket_Pod_UB1657_Back.ptc", UIWidgets.ResourceNamePicker, "Particles once at the seat as it leaves", "ptc", category: "Launch")]
+	protected ResourceName m_sBlastEffect;
+
 	[Attribute("", UIWidgets.ResourceNamePicker, "Audio project with the launch sound", "acp", category: "Launch")]
 	protected ResourceName m_sLaunchSound;
 
@@ -387,6 +390,14 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 			Math3D.MatrixIdentity4(mat);
 			mat[3] = at;
 			AudioSystem.PlayEvent(m_sLaunchSound, m_sLaunchSoundEvent, mat);
+		}
+		if (!m_sBlastEffect.IsEmpty())
+		{
+			ParticleEffectEntitySpawnParams blast = new ParticleEffectEntitySpawnParams();
+			blast.TransformMode = ETransformMode.WORLD;
+			Math3D.AnglesToMatrix("0 90 0", blast.Transform);
+			blast.Transform[3] = at;
+			ParticleEffectEntity.SpawnParticleEffect(m_sBlastEffect, blast);
 		}
 		if (!m_sLaunchEffect.IsEmpty())
 			StartTrail(parachute, 0);

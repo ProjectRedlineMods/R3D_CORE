@@ -563,15 +563,19 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 
 	protected bool m_bClothAway;				// the cloth is shrunk away (a launched jumper's packed canopy)
 
+	static const string CLOTH_BONE = "canopy_root";	// root of an animated canopy's rig (others name theirs in m_sCollapseBone)
+
 	//! The rig's root bone at its full size, or shrunk to nothing
 	protected bool ScaleCloth(bool full)
 	{
 		Animation anim = GetOwner().GetAnimation();
 		if (!anim)
 			return false;
-		array<string> bones = {};
-		anim.GetBoneNames(bones);
-		if (bones.IsEmpty())
+		string name = m_sCollapseBone;
+		if (name.IsEmpty())
+			name = CLOTH_BONE;
+		TNodeId bone = anim.GetBoneIndex(name);
+		if (bone < 0)
 			return false;
 		vector mat[4];
 		Math3D.MatrixIdentity4(mat);
@@ -580,7 +584,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			for (int i = 0; i < 3; i++)
 				mat[i] = mat[i] * 0.001;
 		}
-		return anim.SetBoneMatrix(GetOwner(), anim.GetBoneIndex(bones[0]), mat);
+		return anim.SetBoneMatrix(GetOwner(), bone, mat);
 	}
 
 	protected void SetPackedCollision(bool packed)
