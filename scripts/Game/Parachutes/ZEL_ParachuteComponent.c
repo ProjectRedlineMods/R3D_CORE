@@ -18,6 +18,18 @@
 //! - on landing the simulating machine lets its jumper out and tells the server, which collapses and removes the canopy
 class ZEL_ParachuteComponentClass : ScriptGameComponentClass {}
 
+//! How a jumper is launched out of an aircraft instead of stepping out of it (an ejection seat, see
+//! R3D_EjectionSeatComponent). Given to ZEL_ParachuteComponent.DeployAt; it starts once the jumper is aboard.
+class R3D_CanopyLaunch
+{
+	vector m_vAcceleration;			// world, m/s2, on top of gravity
+	float m_fTime;					// s the acceleration lasts
+	float m_fPackedArea;			// drag area until the canopy opens, m2 (0: the canopy's own setting)
+	float m_fOpenMaxSpeed;			// the canopy waits for this airspeed, m/s (0: it only waits for openAfter)
+	float m_fOpenAnywayBelow;		// ... but opens at any speed when coming down below this height above ground, m
+	float m_fOpenTime = -1;			// s to fill the canopy (-1: the canopy's own setting)
+}
+
 class ZEL_ParachuteComponent : ScriptGameComponent
 {
 	[Attribute("1.0", UIWidgets.EditBox, "Drag coefficient of the open canopy", category: "Canopy")]
@@ -92,6 +104,20 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	protected float m_fAreaScale = 1;
 	[RplProp()]
 	protected vector m_vStartVelocity;		// the aircraft's velocity at the exit, for the machine the canopy is given to
+	[RplProp()]
+	protected vector m_vLaunchAccel;			// launched (R3D_CanopyLaunch): world, m/s2
+	[RplProp()]
+	protected float m_fLaunchTime;				// s; 0: not launched
+	[RplProp()]
+	protected float m_fLaunchPackedArea;
+	[RplProp()]
+	protected float m_fOpenMaxSpeed;
+	[RplProp()]
+	protected float m_fOpenAnywayBelow;
+	[RplProp()]
+	protected float m_fLaunchOpenTime = -1;
+	protected bool m_bLaunchStarted;			// where it is simulated: boarded, and the push has begun
+	protected bool m_bBoardFromSeat;			// the last boarding request was made from a seat in the aircraft
 	protected bool m_bStartVelocitySet;			// clustered canopies: a heavy load gets several (cargo)
 	[RplProp(onRplName: "OnLandedChanged")]
 	protected bool m_bLanded;
@@ -165,7 +191,8 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	//! Server: as Deploy, with the canopy placed at an exit (a door, the ramp) and moving at the aircraft's velocity.
 	//! A jumper still seated in the aircraft is moved straight from their seat into the canopy; until they are aboard
 	//! the canopy holds its path (no gravity), and if they are not aboard within a few seconds it is removed.
-	static IEntity DeployAt(notnull IEntity load, ResourceName canopyPrefab, float openAfter, vector transform[4], vector velocity)
+	//! With a launch (an ejection seat) the jumper is pushed away from the aircraft first; openAfter counts from there.
+	static IEntity DeployAt(notnull IEntity load, ResourceName canopyPrefab, float openAfter, vector transform[4], vector velocity, R3D_CanopyLaunch launch = null)
 	{
 		if (!Replication.IsServer())
 			return null;
@@ -188,8 +215,45 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			SCR_EntityHelper.DeleteEntityAndChildren(canopy);
 			return null;
 		}
+		if (launch)
+			chute.SetLaunch(launch);
 		chute.HangLoad(load, openAfter, velocity);
 		return canopy;
+	}
+
+	//! Server, before the load is taken on (HangLoad replicates it all together)
+	protected void SetLaunch(notnull R3D_CanopyLaunch launch)
+	{
+		m_vLaunchAccel = launch.m_vAcceleration;
+		m_fLaunchTime = launch.m_fTime;
+		m_fLaunchPackedArea = launch.m_fPackedArea;
+		m_fOpenMaxSpeed = launch.m_fOpenMaxSpeed;
+		m_fOpenAnywayBelow = launch.m_fOpenAnywayBelow;
+		m_fLaunchOpenTime = launch.m_fOpenTime;
+	}
+
+	//! Seconds the canopy takes to fill
+	protected float OpenTime()
+	{
+		if (m_fLaunchOpenTime >= 0)
+			return m_fLaunchOpenTime;
+		return m_fOpenTime;
+	}
+
+	//! Where the jumper is simulated: still being pushed out of the aircraft
+	protected bool IsLaunching()
+	{
+		return m_bLaunchStarted && Now() - m_fDeployedAt < m_fLaunchTime;
+	}
+
+	//! Launched at speed: the canopy waits until the airflow has slowed the jumper down, unless the ground is near
+	protected bool MayOpen(Physics ph)
+	{
+		if (m_fOpenMaxSpeed <= 0)
+			return true;
+		if ((ph.GetVelocity() + WindVector()).Length() <= m_fOpenMaxSpeed)
+			return true;
+		return ph.GetVelocity()[1] < 0 && HeightAboveGround() < m_fOpenAnywayBelow;
 	}
 
 	//! Server: a cluster of canopies, as for a heavy load (the area times this; at least 1)
@@ -376,9 +440,19 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			return;
 		// a request is in progress (getting in takes a moment): ask again only after a second
 		float now = Now();
-		if (access.IsGettingIn() || now - m_fBoardAskedAt < 1)
+		float again = 1;
+		// launched out of an aircraft: the first request is lost while they are still getting out of that seat, so it is
+		// repeated as soon as they are out (a whole second behind at speed leaves them far from the aircraft)
+		if (m_fLaunchTime > 0 && !inOther && !access.IsGettingOut())
+		{
+			again = 0.1;
+			if (m_bBoardFromSeat)
+				again = 0;
+		}
+		if (access.IsGettingIn() || now - m_fBoardAskedAt < again)
 			return;
 		m_fBoardAskedAt = now;
+		m_bBoardFromSeat = inOther;
 		array<BaseCompartmentSlot> slots = {};
 		seats.GetCompartments(slots);
 		bool asked;
@@ -469,11 +543,44 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	//! the aircraft's hull and tail at the door
 	protected void ShowCanopy(bool show)
 	{
-		if (show)
+		// launched from an ejection seat: the jumper and the launch trail hang on this entity and are in plain view, and a
+		// hidden entity hides them too, so only the cloth is put away
+		if (m_fLaunchTime > 0)
+		{
+			m_bClothAway = !show;
+			// a canopy without a rig cannot put its cloth away: hidden whole, like a jumper's
+			if (ScaleCloth(show) || show)
+				GetOwner().SetFlags(EntityFlags.VISIBLE, false);
+			else
+				GetOwner().ClearFlags(EntityFlags.VISIBLE, false);
+		}
+		else if (show)
 			GetOwner().SetFlags(EntityFlags.VISIBLE, false);
 		else
 			GetOwner().ClearFlags(EntityFlags.VISIBLE, false);
 		SetPackedCollision(!show);
+	}
+
+	protected bool m_bClothAway;				// the cloth is shrunk away (a launched jumper's packed canopy)
+
+	//! The rig's root bone at its full size, or shrunk to nothing
+	protected bool ScaleCloth(bool full)
+	{
+		Animation anim = GetOwner().GetAnimation();
+		if (!anim)
+			return false;
+		array<string> bones = {};
+		anim.GetBoneNames(bones);
+		if (bones.IsEmpty())
+			return false;
+		vector mat[4];
+		Math3D.MatrixIdentity4(mat);
+		if (!full)
+		{
+			for (int i = 0; i < 3; i++)
+				mat[i] = mat[i] * 0.001;
+		}
+		return anim.SetBoneMatrix(GetOwner(), anim.GetBoneIndex(bones[0]), mat);
 	}
 
 	protected void SetPackedCollision(bool packed)
@@ -621,19 +728,22 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		// the machine that simulates it times the opening (the server's spawn time is not shared)
 		if (m_fDeployedAt < 0)
 			m_fDeployedAt = Now();
-		if (!m_bOpen && m_fOpenAfter > 0 && Now() - m_fDeployedAt >= m_fOpenAfter)
+		if (!m_bOpen && m_fOpenedAt < 0 && m_fOpenAfter > 0 && Now() - m_fDeployedAt >= m_fOpenAfter && MayOpen(ph))
 			OpenHere();
 		if (m_bOpen && m_fOpenedAt < 0)
 			m_fOpenedAt = Now();
 		// packed: the falling body's own drag, low on the load; opening: the canopy's area grows, high above it
-		float area = m_fPackedArea;
+		float packed = m_fPackedArea;
+		if (m_fLaunchPackedArea > 0)
+			packed = m_fLaunchPackedArea;
+		float area = packed;
 		vector centre = GetOwner().GetOrigin();
 		if (m_fOpenedAt >= 0)
 		{
 			float open = 1;
-			if (m_fOpenTime > 0)
-				open = Math.Clamp((Now() - m_fOpenedAt) / m_fOpenTime, 0, 1);
-			area = Math.Max(m_fPackedArea, m_fArea * m_fAreaScale * (m_fStartArea + (1 - m_fStartArea) * open * open));
+			if (OpenTime() > 0)
+				open = Math.Clamp((Now() - m_fOpenedAt) / OpenTime(), 0, 1);
+			area = Math.Max(packed, m_fArea * m_fAreaScale * (m_fStartArea + (1 - m_fStartArea) * open * open));
 			centre = GetOwner().CoordToParent(m_vCanopyCentre);
 		}
 		if (!m_bJumper && m_fOpenedAt >= 0)
@@ -706,6 +816,13 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			m_bHolding = false;
 			m_fDeployedAt = Now();
 		}
+		if (m_fLaunchTime > 0 && !m_bLaunchStarted)
+		{
+			m_bLaunchStarted = true;
+			m_fDeployedAt = Now();
+		}
+		if (IsLaunching())
+			ph.ApplyForce(m_vLaunchAccel * ph.GetMass());
 		ApplyDrag(ph, timeSlice, false);
 		AlignCanopy(ph, GetOwner());
 	}
@@ -769,6 +886,9 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			ShowStreamedState();
 		}
 		UpdateAnimation(timeSlice);
+		// the canopy's animation writes the bones too
+		if (m_bClothAway)
+			ScaleCloth(false);
 		// jumper on their own machine: get into the seat once the canopy is theirs
 		if (m_bJumper && !m_bBoarded && !m_bLanded && !m_bLandSent)
 			Board();
@@ -824,7 +944,13 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		float now = Now();
 		vector v = ph.GetVelocity();
 		bool low = HeightAboveGround() < m_fLandHeight;
-		bool still = m_fDeployedAt >= 0 && now - m_fDeployedAt > m_fOpenTime + 1 && Math.AbsFloat(v[1]) < 0.3;
+		// launched: not down before the push has begun, nor while going up (a parked aircraft's seat is near the ground);
+		// launched downwards out of an inverted aircraft, the ground counts at once
+		if (m_fLaunchTime > 0 && !m_bLaunchStarted)
+			return;
+		if (low && m_fLaunchTime > 0 && v[1] > -1)
+			low = now - m_fDeployedAt > m_fLaunchTime + 1;
+		bool still = m_fDeployedAt >= 0 && now - m_fDeployedAt > OpenTime() + 1 && Math.AbsFloat(v[1]) < 0.3;
 		if (still)
 		{
 			if (m_fStillSince < 0)
@@ -1169,8 +1295,8 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		else if (m_fAnimOpenedAt >= 0)
 		{
 			open = 1;
-			if (m_fOpenTime > 0)
-				open = Math.Clamp((now - m_fAnimOpenedAt) / m_fOpenTime, 0, 1);
+			if (OpenTime() > 0)
+				open = Math.Clamp((now - m_fAnimOpenedAt) / OpenTime(), 0, 1);
 		}
 		float collapse = 0;
 		if (m_bCollapsed)
