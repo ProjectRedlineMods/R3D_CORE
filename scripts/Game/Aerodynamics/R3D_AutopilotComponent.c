@@ -119,6 +119,9 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("1", desc: "Part of the flare height below which the power goes to idle (1: from the start of the flare). Lower for an aircraft that loses speed quickly with the power off: it keeps its approach power until this close to the runway")]
 	protected float m_fFlareIdleFrac;
 
+	[Attribute("0", UIWidgets.CheckBox, "Flare: keep the speed added for the stall margin until the power comes off (m_fFlareIdleFrac). Off: it is taken away from the start of the flare, which cuts the power there; a heavy aircraft with a lot of drag then drops onto the runway", category: "Landing")]
+	protected bool m_bFlareKeepSpeed;
+
 	[Attribute("0", desc: "Crosswind landing: wheel height (m) below which the flare turns the nose onto the runway heading with the rudder, so the wheels touch pointing down the runway and not across it. 0: no rudder in the flare (the aircraft lands with whatever crab the wind gives it). Set per aircraft: a second or so before touchdown at its flare sink rate")]
 	protected float m_fDecrabHeight;
 
@@ -475,6 +478,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected ref R3D_AirfieldData m_NextTaxiAirfield;
 	protected string m_sNextTaxiNode;
 	protected int m_iTaxiTurnSide;		// simulating machine: turning round at the start of the taxi to this side (1 right, -1 left, 0 the nearer)
+	protected bool m_bTaxiTurnedRound;	// turned round at the start of the taxi and not yet back on the path
 	protected float m_fRolloutSteerTrim;	// LAND, on the wheels: steering learned against a steady pull to one side
 	protected bool m_bTaxiByTurnoff;	// authority: this taxi leaves the runway by a turnoff set on it
 	protected ref R3D_AirfieldRunway m_NextTakeoffRunway;
@@ -1604,11 +1608,75 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_iTaxiTurnSide = 0;
 		if (m_iTaxiSeg == 0)
 			m_iTaxiTurnSide = TurnRoundSide(here);
+		m_bTaxiTurnedRound = m_iTaxiTurnSide != 0;
 		m_bTaxiDone = false;
 		m_bTaxiDoneSent = false;
 		m_fTaxiThrottleTrim = m_fTaxiThrottleStart;
 		m_fTaxiRemaining = 0;
 		ArmEngineStartWait();
+	}
+
+	//! After turning round at the start of a taxi: the half circle ended a turning circle to the side of the first leg, so
+	//! the corner onto the second leg is met from the side. Waiting for that corner swung a C-130 28 m past the lane. The
+	//! turn onto the second leg's line starts where an arc of m_fGroundTurnRadius from here would just end on it.
+	//! True while on that arc, with its curvature (1/m, right positive)
+	protected bool JoinSecondLeg(IEntity owner, vector here, out float curvature)
+	{
+		curvature = 0;
+		if (m_aTaxiPath.Count() < 2 || m_iTaxiSeg > 1 || m_fGroundTurnRadius <= 0)
+		{
+			m_bTaxiTurnedRound = false;
+			return false;
+		}
+		vector corner = TaxiPoint(0);
+		vector d1 = corner - TaxiPoint(-1);
+		vector d2 = TaxiPoint(1) - corner;
+		d1[1] = 0;
+		d2[1] = 0;
+		float leg = d2.Length();
+		if (d1.Length() < 5 || leg < 5)
+		{
+			m_bTaxiTurnedRound = false;
+			return false;
+		}
+		d1.Normalize();
+		d2.Normalize();
+		vector rightOf2 = Vector(d2[2], 0, -d2[0]);
+		int side = 1;	// the corner's: right 1
+		if (vector.Dot(d2, Vector(d1[2], 0, -d1[0])) < 0)
+			side = -1;
+		vector nose = owner.GetTransformAxis(2);
+		nose[1] = 0;
+		nose.Normalize();
+		float off = vector.Dot(here - corner, rightOf2) * side;	// metres still on the near side of the second leg's line
+		float turn = Math.Acos(Math.Clamp(vector.Dot(nose, d2), -1, 1));	// still to turn
+		float ahead = vector.Dot(here - corner, d2);
+		// the arc would end too far down the second leg: the ordinary way, round the corner
+		if (ahead + off > leg - 10)
+		{
+			m_bTaxiTurnedRound = false;
+			return false;
+		}
+		// turning round the other way (the side known to be paved): not before that is done
+		if (m_iTaxiTurnSide != 0 && m_iTaxiTurnSide != side)
+			return false;
+		// on the line and along it, or across it: ordinary path following from here, on the second leg
+		if ((turn < 0.15 && off < 3) || off < 0.3)
+		{
+			m_bTaxiTurnedRound = false;
+			m_iTaxiSeg = Math.Max(m_iTaxiSeg, 1);
+			m_iTaxiTurnSide = 0;
+			return false;
+		}
+		// only moving toward the line, and turning the corner's way
+		if (vector.Dot(nose, rightOf2) * side >= 0)
+			return false;
+		float reach = 1 - Math.Cos(turn);
+		if (off > m_fGroundTurnRadius * reach)
+			return false;
+		curvature = side * reach / off;
+		m_iTaxiTurnSide = 0;
+		return true;
 	}
 
 	//! Starting a taxi with its first point behind the nose and a corner there: turn round the same way as that corner,
@@ -2676,7 +2744,8 @@ class R3D_AutopilotComponent : ScriptComponent
 		float marginShort = 0;
 		if (m_Sim && !m_bInFlare)
 			marginShort = Math.Max(m_fApproachMargin - m_Sim.GetStallMargin(), 0);
-		m_fMarginSpeed = Slew(m_fMarginSpeed, Math.Min(marginShort * 15, 60), 5 * timeSlice);
+		if (!m_bInFlare || !m_bFlareKeepSpeed)
+			m_fMarginSpeed = Slew(m_fMarginSpeed, Math.Min(marginShort * 15, 60), 5 * timeSlice);
 		wantKmh = m_fApproachSpeed * WeightFactor() + m_fMarginSpeed;
 		float pathClimb = -groundSpeed * tanG;
 		glideClimb = Math.Clamp(pathClimb + (m_fGlideAlt - pos[1]) * 0.15, -MaxDescent(), 3);
@@ -2930,6 +2999,10 @@ class R3D_AutopilotComponent : ScriptComponent
 			else
 				wheelAngle = 90 * m_iTaxiTurnSide;
 		}
+		float joinCurve;
+		bool joining = m_bTaxiTurnedRound && JoinSecondLeg(owner, here, joinCurve);
+		if (joining)
+			wheelAngle = Math.Atan2(joinCurve * m_fWheelbase, 1) * Math.RAD2DEG;
 		float maxAngle = 45;
 		if (m_Controller && m_Controller.m_fMaxSteerAngle > 1)
 			maxAngle = m_Controller.m_fMaxSteerAngle;
@@ -2938,6 +3011,8 @@ class R3D_AutopilotComponent : ScriptComponent
 		// speed: taxi speed on the straight, the turn speed into a corner, and slowing to stop on the last point
 		// (scaled with the turn: a gentle bend at taxi speed, only a sharp corner at the turn speed)
 		float want = Math.Min(m_fSpeed, TurnSpeed(Math.AbsFloat(alpha) * Math.RAD2DEG * 2));
+		if (joining)
+			want = Math.Min(want, TurnSpeed(90));
 		if (!last)
 		{
 			// no faster than it can still brake to each corner ahead's speed in the path distance left to it (a taxi

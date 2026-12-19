@@ -24,6 +24,15 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	[Attribute(params: "0 inf", category: "Fixed Wing Simulation")]
 	protected float m_fSideDragCoefficient;
 	
+	[Attribute("0", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Fuselage drag when the air meets it from below or above (a high angle of attack, a hard pull): drag area x drag coefficient seen from below, m^2. 0: none (aircraft tuned without it)")]
+	protected float m_fVerticalDrag;
+
+	[Attribute("0", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Drag rise near the speed of sound: how much the frontal drag grows, as a share of itself, from m_fCriticalMach to Mach 1.05 (2: three times as much). 0: none (aircraft tuned without it)")]
+	protected float m_fMachDragRise;
+
+	[Attribute("0.7", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Mach number where the drag rise starts")]
+	protected float m_fCriticalMach;
+
 	[Attribute(params: "0 1", defvalue: "1", category: "Fixed Wing Simulation")]
 	protected float m_fWindStrength;
 	
@@ -45,6 +54,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Measure each wing section's angle of attack against its own surface (the flow across the section's normal), not against the aircraft's up axis. An upright section (a fin) then answers to sideslip, as a fin does; off, it takes the aircraft's pitch for its angle of attack, so a single fin pushes sideways whenever the nose is raised (two mirrored fins cancel). Level sections are unchanged apart from dihedral, which now adds its roll response to sideslip. Off: as before (aircraft tuned around it). Fins need a symmetric lift curve with this on")]
 	protected bool m_bSectionAoA;
 	
+	[Attribute("0", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Drag that comes with lift (the wingtip vortices): CL^2 / (pi x aspect ratio x 0.8) is added to every level section's drag, times this. 1: the textbook amount; less where the wing's own drag curve already grows with lift; 0: only the drag curve (aircraft tuned without it)")]
+	protected float m_fInducedDrag;
+
 	[Attribute("0", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Ground effect: close to the ground or the water (within about a wingspan) the wing makes more lift and less induced drag, so the aircraft floats in the flare and lifts off a little earlier. 1: the textbook amount, 0: off (aircraft tuned without it)")]
 	protected float m_fGroundEffect;
 
@@ -737,15 +749,30 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				// ground effect (level sections): the ground weakens the wingtip vortices. The share of the induced drag
 				// left at height h with wingspan b is (16 h/b)^2 / (1 + (16 h/b)^2), and the wing lifts as one of that
 				// much higher aspect ratio
-				float spanB = m_Wings[i].GetWingspan();
-				float heightH = Math.Max(aerocenter[1] - groundY, 0.5);
-				if (m_fGroundEffect > 0 && heightH < spanB && Math.AbsFloat(curSection.m_vSpan[1]) < 0.7 * curSection.m_vSpan.Length())
+				if ((m_fGroundEffect > 0 || m_fInducedDrag > 0) && Math.AbsFloat(curSection.m_vSpan[1]) < 0.7 * curSection.m_vSpan.Length())
 				{
-					float hb = 16 * heightH / spanB;
-					float left = 1 - m_fGroundEffect / (1 + hb * hb);
 					float ar = m_Wings[i].GetWholeAspectRatio();
-					CD = Math.Max(CD - (1 - left) * CL * CL / (Math.PI * ar * 0.8), CD * 0.4);
-					CL *= (ar + 2) / (ar + 2 * left);
+					float induced = CL * CL / (Math.PI * ar * 0.8);
+					float left = 1;
+					float spanB = m_Wings[i].GetWingspan();
+					float heightH = Math.Max(aerocenter[1] - groundY, 0.5);
+					if (m_fGroundEffect > 0 && heightH < spanB)
+					{
+						float hb = 16 * heightH / spanB;
+						left = Math.Max(1 - m_fGroundEffect / (1 + hb * hb), 0.05);
+					}
+					float groundLift = (ar + 2) / (ar + 2 * left);
+					if (m_fInducedDrag > 0)
+					{
+						// from the lift it really makes: more near the ground, less on a damaged wing
+						float made = groundLift;
+						if (m_aWingLift)
+							made *= m_aWingLift[i];
+						CD += induced * made * made * m_fInducedDrag * left;
+					}
+					else
+						CD = Math.Max(CD - (1 - left) * induced, CD * 0.4);
+					CL *= groundLift;
 				}
 				
 				if (m_aWingLift)
@@ -809,15 +836,25 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		if (flowVelocity.LengthSq() > 0.01)
 			axialShare = flowVelocityLocal[2] * flowVelocityLocal[2] / flowVelocity.LengthSq();
 		vector vLongitudinalDrag = dynamicPressure * axialShare * m_fFrontalDragArea * m_fFrontalDragCoefficient * axialSign * -owner.VectorToParent(vector.Forward);
+		if (m_fMachDragRise > 0 && m_fCriticalMach < 1.05)
+		{
+			float rise = Math.Clamp((Math.Sqrt(machSqr) - m_fCriticalMach) / (1.05 - m_fCriticalMach), 0, 1);
+			vLongitudinalDrag = vLongitudinalDrag * (1 + m_fMachDragRise * rise * rise * (3 - 2 * rise));
+		}
 		// per degree of sideslip as before for a small slip (sin x ~ x), rounded off for a large one: linear in degrees, a
 		// 90 degree slide pushed ninety times as hard as one degree (now 57)
 		float slipShape = Math.Sin(sideSlipAngle * Math.DEG2RAD) * Math.RAD2DEG;
 		vector vSideslipDrag = dynamicPressure * m_fSideDragArea * m_fSideDragCoefficient * slipShape * owner.VectorToParent(vector.Right);
+		vector vVerticalDrag;
+		if (m_fVerticalDrag > 0)
+			vVerticalDrag = owner.VectorToParent(vector.Up) * (-0.5 * density * flowVelocityLocal[1] * Math.AbsFloat(flowVelocityLocal[1]) * m_fVerticalDrag);
 		
 		if (simulates && absoluteVelocity.LengthSq() > 1)
 		{
 			owner.GetPhysics().ApplyImpulseAt(coaApply, vLongitudinalDrag * timeSlice);
 			owner.GetPhysics().ApplyImpulseAt(coaApply, vSideslipDrag * timeSlice);
+			if (m_fVerticalDrag > 0)
+				owner.GetPhysics().ApplyImpulseAt(coaApply, vVerticalDrag * timeSlice);
 		}
 		
 		//#ifdef WORKBENCH
@@ -828,6 +865,13 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		m_vDebugForcePos.Insert(coa);
 		m_vDebugForces.Insert(vSideslipDrag);
 		m_iDebugForceColor.Insert(Color.ORANGE);
+
+		if (m_fVerticalDrag > 0)
+		{
+			m_vDebugForcePos.Insert(coa);
+			m_vDebugForces.Insert(vVerticalDrag);
+			m_iDebugForceColor.Insert(Color.ORANGE);
+		}
 		//#endif
 		}
 		
