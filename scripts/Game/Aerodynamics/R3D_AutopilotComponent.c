@@ -198,6 +198,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected float m_fInitialClimbPitch;
 
 	protected static const float ROTATE_RATE = 3;	// how fast the nose comes up in the rotation, degrees a second
+	protected static const float TURNOFF_DECEL = 1.5;	// braking a rollout can still do for a turnoff, m/s each second
 	protected static const float TAXI_DECEL = 0.8;	// braking a taxi plans for into a corner, m/s each second
 
 	[Attribute("0.7", UIWidgets.EditBox, "Reject the takeoff below 80 % of the rotation speed past this share of the runway", category: "Takeoff")]
@@ -467,6 +468,9 @@ class R3D_AutopilotComponent : ScriptComponent
 	// queued next commands (authority only)
 	protected ref R3D_AirfieldData m_NextTaxiAirfield;
 	protected string m_sNextTaxiNode;
+	protected int m_iTaxiTurnSide;		// simulating machine: turning round at the start of the taxi to this side (1 right, -1 left, 0 the nearer)
+	protected float m_fRolloutSteerTrim;	// LAND, on the wheels: steering learned against a steady pull to one side
+	protected bool m_bTaxiByTurnoff;	// authority: this taxi leaves the runway by a turnoff set on it
 	protected ref R3D_AirfieldRunway m_NextTakeoffRunway;
 	protected bool m_bUpset;			// rolling wings level before any pull (see the bank loop)
 	protected float m_fRwyWidth;		// LAND (authority): runway width, m (0: not known; no turn at the runway's end)
@@ -1062,6 +1066,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			m_fEngineStartAt = -1;
 		}
 		m_eMode = R3D_EAutopilotMode.TAXI;
+		m_bTaxiByTurnoff = false;
 		m_aTaxiPath.Copy(path);
 		m_fSpeed = m_fTaxiSpeed;
 		if (speedKmh > 0)
@@ -1078,9 +1083,110 @@ class R3D_AutopilotComponent : ScriptComponent
 			return false;
 		IEntity owner = GetOwner();
 		array<vector> path = {};
-		if (!airfield.FindTaxiPath(owner.GetOrigin(), owner.GetTransformAxis(2), node, path))
+		vector fwd = owner.GetTransformAxis(2);
+		if (!airfield.FindTaxiPath(owner.GetOrigin(), fwd, node, path))
 			return false;
+		// the way leads back past the tail and there is no paved room to turn round: the way round ahead, if there is
+		// one (Arland dump, arrived by the runway's far turnoff)
+		array<vector> ahead = {};
+		if (m_fGroundTurnRadius > 0 && LeadsBack(path, owner.GetOrigin(), fwd) && !IsTurnPaved(airfield, 1) && !IsTurnPaved(airfield, -1) && airfield.FindTaxiPathAhead(owner.GetOrigin(), fwd, node, ahead))
+			path = ahead;
+		AddLineupTurn(airfield, node, path);
 		EngageTaxi(path, speedKmh);
+		return true;
+	}
+
+	//! The path ends on a runway's line-up node coming the wrong way along that runway: turn round there across its
+	//! width, so the aircraft stands in the takeoff direction
+	protected void AddLineupTurn(R3D_AirfieldData af, string node, notnull array<vector> path)
+	{
+		if (path.IsEmpty() || !af.m_aSpots || m_fGroundTurnRadius <= 0)
+			return;
+		R3D_AirfieldRunway rwy;
+		foreach (R3D_AirfieldSpot spot : af.m_aSpots)
+		{
+			if (spot.m_eType == R3D_EAirfieldSpot.RUNWAY_HOLD && spot.m_sNode == node)
+				rwy = af.FindRunway(spot.m_sRunway);
+		}
+		if (!rwy)
+			return;
+		vector c = path[path.Count() - 1];
+		c[1] = 0;
+		vector from = GetOwner().GetOrigin();	// (one point only: straight from where it stands)
+		if (path.Count() > 1)
+			from = path[path.Count() - 2];
+		from[1] = 0;
+		vector dir = -rwy.GetDir();	// the way it comes in
+		if (vector.Dot((c - from).Normalized(), dir) < 0.8 || vector.Distance(from, c) < 70 || !rwy.Contains(from))
+			return;
+		float r = Math.Min(m_fGroundTurnRadius, EndTurnFitRadius(rwy.m_fWidth * 0.5 - m_fGroundTurnClearance));
+		if (r < m_fGroundTurnRadius * m_fGroundMinRadiusFrac)
+			return;
+		// and room beyond it along the runway
+		if (!rwy.Contains(c + dir * (r + m_fWheelbase + m_fGroundTurnClearance)))
+			return;
+		path.RemoveOrdered(path.Count() - 1);
+		AddHalfTurn(path, c, dir, r);
+	}
+
+	//! Over to the right edge of the runway, then a half circle to the left about c (on the centreline), back onto the
+	//! centreline facing the other way. dir: the way it comes in
+	protected void AddHalfTurn(notnull array<vector> path, vector c, vector dir, float r)
+	{
+		vector right = Vector(dir[2], 0, -dir[0]);
+		path.Insert(c - dir * 60);
+		path.Insert(c - dir * 30 + right * r * 0.6);
+		vector start = c + right * r;
+		path.Insert(start);
+		vector rad = start - c;
+		float a0 = Math.Atan2(rad[2], rad[0]);
+		int steps = Math.Max(4, Math.Ceil(r * Math.PI / 5));
+		for (int i = 1; i <= steps; i++)
+		{
+			float ang = a0 + Math.PI * i / steps;	// a left turn runs anticlockwise seen from above (x east, z north)
+			path.Insert(Vector(c[0] + Math.Cos(ang) * r, 0, c[2] + Math.Sin(ang) * r));
+		}
+		path.Insert(c - dir * 30);
+	}
+
+	//! The path's first leg (of more than 5 m) runs back past the tail
+	protected bool LeadsBack(notnull array<vector> path, vector pos, vector fwd)
+	{
+		fwd[1] = 0;
+		fwd.Normalize();
+		foreach (vector p : path)
+		{
+			vector d = p - pos;
+			d[1] = 0;
+			if (d.Length() > 5)
+				return vector.Dot(d.Normalized(), fwd) < -0.5;
+		}
+		return false;
+	}
+
+	//! A half circle to this side (1 right, -1 left) from where the aircraft stands is paved under every wheel
+	protected bool IsTurnPaved(R3D_AirfieldData af, float side)
+	{
+		if (!af || !af.HasPavedAreas())
+			return false;
+		vector here = GetOwner().GetOrigin();
+		here[1] = 0;
+		vector nose = GetOwner().GetTransformAxis(2);
+		nose[1] = 0;
+		nose.Normalize();
+		vector toCentre = Vector(nose[2], 0, -nose[0]) * side;
+		vector centre = here + toCentre * m_fGroundTurnRadius;
+		// the widest wheel circle: the half track across, the wheelbase fore/aft (the nose wheel)
+		float across = m_fGroundTurnRadius + m_fGroundHalfTrack;
+		float outer = Math.Sqrt(across * across + m_fWheelbase * m_fWheelbase) + m_fGroundTurnClearance;
+		float inner = Math.Max(m_fGroundTurnRadius - m_fGroundHalfTrack, 0);
+		for (int deg = 0; deg <= 180; deg += 15)
+		{
+			float ang = deg * Math.DEG2RAD;
+			vector spoke = nose * Math.Sin(ang) - toCentre * Math.Cos(ang);
+			if (!af.IsPaved(centre + spoke * outer) || !af.IsPaved(centre + spoke * inner))
+				return false;
+		}
 		return true;
 	}
 
@@ -1176,7 +1282,13 @@ class R3D_AutopilotComponent : ScriptComponent
 		string node = m_sNextTaxiNode;
 		R3D_AirfieldRunway thenTakeoff = m_NextTakeoffRunway;	// a takeoff queued behind this taxi stays queued
 		m_NextTaxiAirfield = null;
-		if (RunwayEndTurnIfMissed(af, node, thenTakeoff))
+		bool missed;
+		if (TaxiByTurnoff(af, node, missed))
+		{
+			m_NextTakeoffRunway = thenTakeoff;
+			return true;
+		}
+		if (RunwayEndTurnIfMissed(af, node, thenTakeoff, missed))
 			return true;
 		if (EngageTaxiTo(af, node))
 		{
@@ -1187,11 +1299,60 @@ class R3D_AutopilotComponent : ScriptComponent
 		return false;
 	}
 
+	//! Authority: the taxi now driven leaves the runway by one of its set turnoffs (nothing to add to the way off)
+	bool IsTaxiByTurnoff()
+	{
+		return m_eMode == R3D_EAutopilotMode.TAXI && m_bTaxiByTurnoff;
+	}
+
+	//! Authority, just landed with a taxi queued: leave the runway by its primary turnoff, or by the secondary one when
+	//! the primary is behind or too close to slow down for. False if the runway has none set or none can be made
+	//! (missed: one is too close or just passed: do not try it, carry on to the runway's end).
+	protected bool TaxiByTurnoff(R3D_AirfieldData af, string node, out bool missed)
+	{
+		missed = false;
+		R3D_AirfieldRunway rwy = af.FindRunwayAt(m_vRwyThreshold, m_fRwyHeading);
+		if (!rwy)
+			return false;
+		IEntity owner = GetOwner();
+		vector pos = owner.GetOrigin();
+		float ms = owner.GetPhysics().GetVelocity().Length();
+		float turnMs = TurnSpeed(90) / 3.6;
+		float minAhead = 10 + Math.Max(ms * ms - turnMs * turnMs, 0) / (2 * TURNOFF_DECEL);
+		array<string> turnoffs = {};
+		turnoffs.Insert(rwy.m_sPrimaryTurnoff);
+		turnoffs.Insert(rwy.m_sSecondaryTurnoff);
+		array<vector> path = {};
+		foreach (int i, string turnoff : turnoffs)
+		{
+			if (i == 0 && System.IsCLIParam("r3dMissTurnoff"))
+			{
+				missed = true;	// test hook: as if it had just rolled past the primary one
+				continue;
+			}
+			bool tooClose;
+			if (!af.FindTurnoffPath(rwy, turnoff, pos, minAhead, node, path, tooClose))
+			{
+				missed = missed || tooClose;
+				continue;
+			}
+			EngageTaxi(path);
+			m_bTaxiByTurnoff = true;
+			string which = "primary";
+			if (i > 0)
+				which = "secondary";
+			Print(string.Format("R3D_AutopilotComponent: leaving runway %1 by its %2 turnoff (%3), then to %4", rwy.m_sName, which, turnoff, node), LogLevel.NORMAL);
+			return true;
+		}
+		return false;
+	}
+
 	//! Authority, just landed with a taxi queued: if the way to the node lies behind (it rolled past the last turnoff),
 	//! roll on along the centreline and turn round at the runway's end across its width, not on the spot where it
 	//! stopped (a wheel on the grass on a narrow runway). The taxi to the node is a second path once that turn is done:
 	//! one path doubling back along the runway would be picked up part-way. True if the roll-on was engaged.
-	protected bool RunwayEndTurnIfMissed(R3D_AirfieldData af, string node, R3D_AirfieldRunway thenTakeoff)
+	//! missed: a turnoff just ahead cannot be made any more, so turn at the end although the way seems to lie ahead.
+	protected bool RunwayEndTurnIfMissed(R3D_AirfieldData af, string node, R3D_AirfieldRunway thenTakeoff, bool missed = false)
 	{
 		float turnR = m_fGroundTurnRadius;
 		string cli;
@@ -1231,7 +1392,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			if (qa < 0 || qa > m_fRwyLength || Math.AbsFloat(vector.Dot(qq - thr, rightR)) > m_fRwyWidth * 0.5)
 				break;	// off the runway: the rest is taxiways
 		}
-		if (worst > -0.3)
+		if (worst > -0.3 && !missed)
 		{
 			Print(string.Format("R3D_AutopilotComponent: taxi after the landing: the way to %1 does not double back on the runway (%2)", node, worst), LogLevel.NORMAL);
 			return false;	// the way off is ahead (a turnoff, or the far end's taxiway)
@@ -1240,7 +1401,8 @@ class R3D_AutopilotComponent : ScriptComponent
 		p0[1] = 0;
 		float along = vector.Dot(p0 - thr, dir);
 		float r = turnR;
-		float centreAlong = m_fRwyLength - 30 - r;
+		float endRoom = Math.Max(m_fWheelbase + m_fGroundTurnClearance + 5, 15);	// past the circle, for the nose wheel
+		float centreAlong = m_fRwyLength - endRoom - r;
 		// the circle's path swings r either side of the centreline, and each wheel sweeps a circle of its own around the
 		// same centre: sqrt((r + its offset across)^2 + its offset fore/aft^2). A runway narrower than the widest of
 		// those plus the clearance gets a tighter circle (Everon: 40 m wide; the nominal 22 m C-130 radius, and then a
@@ -1250,32 +1412,24 @@ class R3D_AutopilotComponent : ScriptComponent
 		{
 			Print(string.Format("R3D_AutopilotComponent: taxi after the landing: runway %1 m wide, turn radius %2 m tightened to %3 m", m_fRwyWidth, r, Math.Round(fitR * 10) / 10), LogLevel.NORMAL);
 			r = fitR;
-			centreAlong = m_fRwyLength - 30 - r;
+			centreAlong = m_fRwyLength - endRoom - r;
 		}
-		if (r > fitR || centreAlong < along + 80)
+		// little runway left: as tight a circle as still brings its start 65 m ahead
+		if (centreAlong < along + 65)
+		{
+			r = Math.Max(m_fRwyLength - endRoom - along - 65, turnR * m_fGroundMinRadiusFrac);
+			centreAlong = m_fRwyLength - endRoom - r;
+		}
+		if (r > fitR || centreAlong < along + 65)	// 60 m before the circle's centre the path moves to the runway's side
 		{
 			Print(string.Format("R3D_AutopilotComponent: taxi after the landing: no turn at the runway's end (radius %1 m, %2 m along of %3)", r, Math.Round(along), m_fRwyLength), LogLevel.NORMAL);
 			return false;	// the turning circle does not fit the runway, or too near the end already: straight to the node
 		}
-		vector right = Vector(dir[2], 0, -dir[0]);
 		vector c = thr + dir * centreAlong;
 		array<vector> path = {};
 		for (float a = along + 40; a < centreAlong - 60; a += 40)
 			path.Insert(thr + dir * a);
-		// over to the right edge, then a half circle to the left, back onto the centreline facing the other way
-		path.Insert(c - dir * 60);
-		path.Insert(c - dir * 30 + right * r * 0.6);
-		vector start = c + right * r;
-		path.Insert(start);
-		vector rad = start - c;
-		float a0 = Math.Atan2(rad[2], rad[0]);
-		int steps = Math.Max(4, Math.Ceil(r * Math.PI / 5));
-		for (int i = 1; i <= steps; i++)
-		{
-			float ang = a0 + Math.PI * i / steps;	// a left turn runs anticlockwise seen from above (x east, z north)
-			path.Insert(Vector(c[0] + Math.Cos(ang) * r, 0, c[2] + Math.Sin(ang) * r));
-		}
-		path.Insert(c - dir * 30);
+		AddHalfTurn(path, c, dir, r);
 		EngageTaxi(path);	// (clears the queue)
 		m_EndTurnAirfield = af;
 		m_sEndTurnNode = node;
@@ -1384,7 +1538,8 @@ class R3D_AutopilotComponent : ScriptComponent
 		}
 		else if (m_eMode == R3D_EAutopilotMode.TAXI && m_NextTakeoffRunway && !m_aTaxiPath.IsEmpty())
 		{
-			if (vector.DistanceXZ(pos, m_aTaxiPath[m_aTaxiPath.Count() - 1]) < TAKEOFF_HANDOVER)
+			// (not while still coming the wrong way along the runway, with the turn round ahead)
+			if (vector.DistanceXZ(pos, m_aTaxiPath[m_aTaxiPath.Count() - 1]) < TAKEOFF_HANDOVER && vector.Dot(owner.GetTransformAxis(2), m_NextTakeoffRunway.GetDir()) > -0.5)
 				StartQueuedTakeoff();
 		}
 	}
@@ -1405,13 +1560,25 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_vTaxiFrom = here;
 		m_iTaxiSeg = 0;
 		// picked up part-way (another machine began it): carry on from the leg the aircraft is on, not back to the first
-		// point. A leg counts when the aircraft is alongside it, within 30 m.
+		// point. A leg counts when the aircraft is alongside it, within 30 m. Starting beside the path (a dump 29 m off
+		// the taxiway, level with its first point) is not part-way: the leg must be at most half as far as that point,
+		// or the aircraft skips the way out to the taxiway and cuts across the grass.
+		float alongside = 30;
+		if (!m_aTaxiPath.IsEmpty())
+		{
+			float toFirst = vector.DistanceXZ(here, TaxiPoint(0));
+			if (toFirst > 15)
+				alongside = Math.Min(alongside, toFirst * 0.5);
+		}
+		vector nose = GetOwner().GetTransformAxis(2);
 		for (int i = 1; i < m_aTaxiPath.Count(); i++)
 		{
 			vector a = TaxiPoint(i - 1);
 			vector b = TaxiPoint(i);
+			if (vector.Dot(b - a, nose) < 0)
+				continue;	// runs the other way: not the leg it is on (a path that turns round and comes back past here)
 			float t = SegmentParam(here, a, b);
-			if (t <= 0 || t >= 1 || vector.DistanceXZ(here, a + (b - a) * t) > 30)
+			if (t <= 0 || t >= 1 || vector.DistanceXZ(here, a + (b - a) * t) > alongside)
 				continue;
 			m_iTaxiSeg = i;
 			m_vTaxiFrom = a;
@@ -1428,11 +1595,54 @@ class R3D_AutopilotComponent : ScriptComponent
 				m_vTaxiFrom = la;
 			}
 		}
+		m_iTaxiTurnSide = 0;
+		if (m_iTaxiSeg == 0)
+			m_iTaxiTurnSide = TurnRoundSide(here);
 		m_bTaxiDone = false;
 		m_bTaxiDoneSent = false;
 		m_fTaxiThrottleTrim = m_fTaxiThrottleStart;
 		m_fTaxiRemaining = 0;
 		ArmEngineStartWait();
+	}
+
+	//! Starting a taxi with its first point behind the nose and a corner there: turn round the same way as that corner,
+	//! so the half circle ends before the corner. Round the other way it ends beyond it, and the aircraft has to loop
+	//! back (Everon dump, arrived from the north: onto the grass). 0: the nearer side, as usual (no such corner, or
+	//! that half circle is not known to be all paved).
+	protected int TurnRoundSide(vector here)
+	{
+		if (m_fGroundTurnRadius <= 0 || m_aTaxiPath.Count() < 2)
+			return 0;
+		vector nose = GetOwner().GetTransformAxis(2);
+		nose[1] = 0;
+		nose.Normalize();
+		vector d1 = TaxiPoint(0) - here;
+		vector d2 = TaxiPoint(1) - TaxiPoint(0);
+		d1[1] = 0;
+		d2[1] = 0;
+		if (d1.Length() < 5 || d2.Length() < 5)
+			return 0;
+		d1.Normalize();
+		d2.Normalize();
+		float corner = vector.Dot(d2, Vector(d1[2], 0, -d1[0]));	// right: positive
+		if (vector.Dot(nose, d1) > -0.5)
+			return 0;
+		int side = 1;
+		if (corner < 0)
+			side = -1;
+		if (Math.AbsFloat(corner) < 0.5)
+		{
+			// no corner to go by: the nearer side
+			side = 1;
+			if (vector.Dot(d1, Vector(nose[2], 0, -nose[0])) < 0)
+				side = -1;
+		}
+		R3D_AirfieldData af = R3D_Airfields.FindNearest(here);
+		if (IsTurnPaved(af, side))
+			return side;
+		if (IsTurnPaved(af, -side))
+			return -side;
+		return 0;
 	}
 
 	//! A taxi or takeoff begins on this machine: after a cold start the wait runs from now (in full again on a machine
@@ -2568,23 +2778,35 @@ class R3D_AutopilotComponent : ScriptComponent
 		vector aim = m_vRwyThreshold + dir * (s + Math.Max(60, kmh / 3.6 * 3));
 		vector aimLocal = owner.CoordToLocal(aim);
 		float e = Math.Atan2(aimLocal[0], aimLocal[2]) * Math.RAD2DEG;
-		float steerLim = 1;
-		if (kmh > 60)
-			steerLim = 0.25;
-		float steer = Math.Clamp(e * 0.05, -steerLim, steerLim) * m_iYawRightSign;
-		float rudder = Math.Clamp(e * 0.08 - m_fTurnRate * m_fYawDamping, -1, 1) * m_iYawRightSign;
+		// a steady pull to one side (it settles leaning on one main leg, so that side brakes harder: 14 to 42 m off the
+		// centreline at 59 t): the steering learns it, instead of waiting for the error to grow
+		if (t < 0.1)
+			m_fRolloutSteerTrim = 0;
+		m_fRolloutSteerTrim = Math.Clamp(m_fRolloutSteerTrim + e * 0.03 * timeSlice, -0.4, 0.4);
+		// full nose wheel up to 60 km/h, less and less to a quarter at 200
+		float steerLim = Math.Clamp(1 - (kmh - 60) / 140 * 0.75, 0.25, 1);
+		float steer = Math.Clamp(e * 0.05 + m_fRolloutSteerTrim, -steerLim, steerLim) * m_iYawRightSign;
+		float rudder = Math.Clamp(e * 0.12 + m_fRolloutSteerTrim * 2 - m_fTurnRate * m_fYawDamping, -1, 1) * m_iYawRightSign;
 
 		// idle on touchdown, reverse once the nose is down, idle again when slow; brakes after the nose is down
 		float throttleTarget = 0;
 		float brake = 0;
 		if (t > ReverseDelay() || pitch < 1.5)
 		{
+			// short runway: flaps up, so the weight goes onto the tyres for braking and steering (with full flap they
+			// carried most of a C-130 for the first 350 m)
+			if (IsAssaultLanding())
+				m_Input.SetPilotFlaps(0);
 			if (kmh > 50)
 				throttleTarget = -1;
 			brake = 0.5;
 			// full brakes when slow, or when the stop would not fit in the runway left
 			// (assault landing: full brakes at once)
-			if (IsAssaultLanding() || kmh < m_fBrakeSpeed || PredictStop(s, kmh / 3.6) > m_fRwyLength - m_fStopMargin * 0.5)
+			// early enough to leave room for the turn at the runway's end (RunwayEndTurnIfMissed)
+			float keep = m_fStopMargin * 0.5;
+			if (m_fGroundTurnRadius > 0)
+				keep = Math.Max(keep, m_fGroundTurnRadius + 120);
+			if (IsAssaultLanding() || kmh < m_fBrakeSpeed || PredictStop(s, kmh / 3.6) > m_fRwyLength - keep)
 				brake = 1;
 		}
 		float spool = 0.6;
@@ -2678,7 +2900,8 @@ class R3D_AutopilotComponent : ScriptComponent
 
 		// look-ahead point: further ahead the faster it goes, along the path (around the corners), never past its end
 		float speed = kmh / 3.6;
-		float look = Math.Clamp(speed * 2.5, 8, 20);
+		// at least a good part of the turning circle: a large aircraft that starts turning at the corner swings wide of it
+		float look = Math.Clamp(speed * 2.5, Math.Clamp(m_fGroundTurnRadius * 0.6, 8, 14), 20);
 		vector aim = PathAhead(onPath, look);
 		vector aimLocal = owner.CoordToLocal(aim);
 		float alpha = Math.Atan2(aimLocal[0], aimLocal[2]);	// right of the nose: positive
@@ -2692,6 +2915,14 @@ class R3D_AutopilotComponent : ScriptComponent
 			wheelAngle = 90;
 			if (aimLocal[0] < 0)
 				wheelAngle = -90;
+		}
+		if (m_iTaxiTurnSide != 0)
+		{
+			// turning round to a chosen side, until the aim point has come round to the front on that side
+			if (aimLocal[2] > 0 && aimLocal[0] * m_iTaxiTurnSide >= 0)
+				m_iTaxiTurnSide = 0;
+			else
+				wheelAngle = 90 * m_iTaxiTurnSide;
 		}
 		float maxAngle = 45;
 		if (m_Controller && m_Controller.m_fMaxSteerAngle > 1)
