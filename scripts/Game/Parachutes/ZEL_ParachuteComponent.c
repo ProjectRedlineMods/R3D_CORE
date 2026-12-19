@@ -124,6 +124,14 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	protected float m_fLaunchOpenTime = -1;
 	protected float m_fLaunched;				// s of the push applied so far, where it is simulated
 	protected float m_fWeighIn;					// s until the jumper is weighed again
+	[RplProp()]
+	protected bool m_bCut;						// the jumper has cut away: the canopy drifts off empty
+	protected bool m_bCaught;					// jumper's machine: hanging from a tree
+	protected bool m_bCaughtHint;
+	protected vector m_vCutAt;					// where the jumper was when they came free
+	protected float m_fFreeAt = -1;				// when they came free (-2: their height has been seen to)
+	protected float m_fCutHeld;					// s the cut-away key has been held
+	protected float m_fCutKeyUp;				// s it has been up since boarding (the eject key is the same one)
 	protected bool m_bLaunchStarted;			// where it is simulated: boarded, and the push has begun
 	protected bool m_bBoardFromSeat;			// the last boarding request was made from a seat in the aircraft
 	protected bool m_bStartVelocitySet;			// clustered canopies: a heavy load gets several (cargo)
@@ -436,6 +444,8 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	//! Where it is simulated: equipment dropped or taken on the way down counts within a second
 	protected void WeighJumper(float timeSlice)
 	{
+		if (m_bCut)
+			return;
 		m_fWeighIn -= timeSlice;
 		if (m_fWeighIn > 0)
 			return;
@@ -726,7 +736,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	//! Trace filter: what holds the cloth up (passed over: trees, people, anything that moves)
 	protected bool ClothRestsOn(notnull IEntity e)
 	{
-		if (TreeEntity.Cast(e) || ChimeraCharacter.Cast(e))
+		if (IsTree(e) || ChimeraCharacter.Cast(e))
 			return false;
 		Physics ph = e.GetPhysics();
 		return !ph || !ph.IsDynamic();
@@ -871,6 +881,13 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			m_bLaunchStarted = true;
 			m_fDeployedAt = Now();
 		}
+		// caught in a tree: held there, also the empty canopy once its jumper has cut away
+		if (m_bCaught)
+		{
+			ph.SetVelocity(vector.Zero);
+			ph.SetAngularVelocity(vector.Zero);
+			return;
+		}
 		WeighJumper(timeSlice);
 		// counted in simulated time, so the push is the same at any frame rate; the last step gives what is left of it
 		if (IsLaunching())
@@ -965,7 +982,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			return;
 		}
 		// server: a jumper who never got aboard (still in the aircraft) is not left with a canopy flying off empty
-		if (m_bJumper && Replication.IsServer() && !m_bAborted && Now() - m_fDeployedAt > 4 && !JumperAboard())
+		if (m_bJumper && !m_bCut && Replication.IsServer() && !m_bAborted && Now() - m_fDeployedAt > 4 && !JumperAboard())
 		{
 			m_bAborted = true;
 			Print(string.Format("ZEL_ParachuteComponent: %1 did not get into the canopy within 4 s; canopy removed", GetLoad()), LogLevel.WARNING);
@@ -980,6 +997,19 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		// a jumper's canopy does nothing until they are aboard (it holds the aircraft's path)
 		if (m_bJumper && !m_bBoarded)
 			return;
+		if (m_bJumper)
+		{
+			UpdateCutKey(timeSlice);
+			// getting out can be refused for a moment
+			if (m_bCut && !JumperAboard())
+				KeepHeight();
+			if (m_bCut && JumperAboard())
+			{
+				m_vCutAt = GetLoad().GetOrigin();
+				if (Now() - m_fExitAskedAt > 0.5)
+					DropJumper();
+			}
+		}
 		if (!m_bJumper)
 		{
 			ApplyDrag(ph, timeSlice);
@@ -996,9 +1026,15 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 				AlignCanopy(ph, cargo);
 		}
 
-		// landed: near the ground, or (a roof, a tree) not coming down any more
 		float now = Now();
 		vector v = ph.GetVelocity();
+		// coming down into a tree: the seated jumper has no collision, so the canopy is stopped here
+		if (m_bJumper && !m_bCaught && !m_bCut && IsOpen() && v[1] < 0 && PlayerJumps() && InTree())
+			Catch(ph);
+		if (m_bCaught && (m_bCut || HangCaught()))
+			return;
+
+		// landed: near the ground, or (a roof, a mast) not coming down any more
 		bool low = HeightAboveGround() < m_fLandHeight;
 		// launched: not down before the push has begun, nor while going up (a parked aircraft's seat is near the ground);
 		// launched downwards out of an inverted aircraft, the ground counts at once
@@ -1027,6 +1063,243 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			StopCanopy();
 			Rpc(RpcAsk_Landed);
 		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static const string CUT_ACTION = "R3D_ParachuteCutAway";
+	static const string CUT_CONTEXT = "R3D_ParachuteContext";
+	static const float CUT_HOLD = 1;			// s the key is held
+	static const float CUT_REMOVE = 20;			// s until the empty canopy goes, if it has not landed by then
+
+	bool IsJumper(IEntity user)
+	{
+		return m_bJumper && user && user == GetLoad();
+	}
+
+	//! The jumper can cut away now: hanging under the open canopy, not landed
+	bool CanCutAway()
+	{
+		return m_bJumper && IsOpen() && !m_bCut && !m_bLanded && !m_bLandSent && JumperAboard();
+	}
+
+	//! Cut away from the canopy: the jumper drops from where they hang, with the game's own fall damage. Call it on the
+	//! jumper's machine.
+	void CutAway()
+	{
+		if (!CanCutAway() || !Simulates())
+			return;
+		MarkCut();
+		// in a tree: the canopy slips off beside the branches first, or the jumper would come to rest on top of them
+		// (getting out always leaves them where the seat is)
+		if (m_bCaught)
+			GetOwner().SetOrigin(ClearDrop(GetOwner().GetOrigin()));
+		m_vCutAt = GetLoad().GetOrigin();
+		DropJumper();
+	}
+
+	//! Where the canopy is simulated: from now on it flies without its jumper; the server takes it away later
+	protected void MarkCut()
+	{
+		m_bCut = true;
+		m_fStillSince = -1;
+		m_fLoadMass = 0;
+		ApplyMass();
+		if (Replication.IsServer())
+			ServerCut();
+		else
+			Rpc(RpcAsk_Cut);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_Cut()
+	{
+		if (!m_bJumper || m_bCut || m_bLanded)
+			return;
+		m_bCut = true;
+		m_fLoadMass = 0;
+		ServerCut();
+	}
+
+	protected void ServerCut()
+	{
+		Replication.BumpMe();
+		GetGame().GetCallqueue().CallLater(RemoveCanopy, CUT_REMOVE * 1000);
+	}
+
+	//! On the jumper's machine: out of the seat in the air, where they hang; the game's
+	//! own fall and fall damage do the rest
+	protected void DropJumper()
+	{
+		CompartmentAccessComponent access = CompartmentAccessComponent.Cast(GetLoad().FindComponent(CompartmentAccessComponent));
+		if (!access)
+			return;
+		m_fExitAskedAt = Now();
+		vector mat[4];
+		GetOwner().GetTransform(mat);
+		access.GetOutVehicle_NoDoor(mat, false, true);
+	}
+
+	//! On the jumper's machine, just after they are out: the game's get-out puts a character up to 3 m lower at once. They
+	//! are put back where they came free, so the fall (and its damage) is the whole one.
+	protected void KeepHeight()
+	{
+		if (m_fFreeAt < -1 || m_vCutAt == vector.Zero)
+			return;
+		if (m_fFreeAt < 0)
+			m_fFreeAt = Now();
+		// by then they have fallen less than a metre by themselves
+		if (Now() - m_fFreeAt > 0.4)
+		{
+			m_fFreeAt = -2;
+			return;
+		}
+		BaseGameEntity jumper = BaseGameEntity.Cast(GetLoad());
+		if (!jumper || m_vCutAt[1] - jumper.GetOrigin()[1] < 1.5)
+			return;
+		m_fFreeAt = -2;
+		vector mat[4];
+		jumper.GetWorldTransform(mat);
+		mat[3] = m_vCutAt;
+		jumper.Teleport(mat);
+	}
+
+	//! The nearest point at this height with only the ground around and below it, at most 7 m to the side. In a dense wood there may
+	//! be none: then the nearest with nothing to stand on right below (inside a crown, which they fall out of).
+	protected vector ClearDrop(vector pos)
+	{
+		vector at;
+		if (FindClear(pos, 15, 10, false, at) || FindClear(pos, 1.2, 5, true, at))
+			return at;
+		return pos;
+	}
+
+	protected bool FindClear(vector pos, float above, int rings, bool treesOnly, out vector at)
+	{
+		for (int ring = 0; ring <= rings; ring++)
+		{
+			for (int i = 0; i < 8; i++)
+			{
+				at = pos + Vector(Math.Sin(i * 45 * Math.DEG2RAD), 0, Math.Cos(i * 45 * Math.DEG2RAD)) * (ring * 0.7);
+				if (!Blocked(at, above, treesOnly))
+					return true;
+				if (ring == 0)
+					break;
+			}
+		}
+		return false;
+	}
+
+	//! Anything (or only a tree) in the way from this far above a point down to the ground (from above: a trace that starts inside a crown
+	//! does not see it)
+	protected bool Blocked(vector pos, float above, bool treesOnly)
+	{
+		TraceSphere trace = new TraceSphere();
+		trace.Radius = 0.4;
+		trace.Start = pos + Vector(0, above, 0);
+		trace.End = Vector(pos[0], Math.Min(GroundBelow(pos), pos[1]), pos[2]);
+		trace.Flags = TraceFlags.WORLD | TraceFlags.ENTS;
+		array<IEntity> skip = {GetOwner()};
+		IEntity load = GetLoad();
+		if (load)
+			skip.Insert(load);
+		trace.ExcludeArray = skip;
+		GetOwner().GetWorld().TraceMove(trace, null);
+		if (!trace.TraceEnt)
+			return false;
+		if (treesOnly)
+			return IsTree(trace.TraceEnt);
+		return !GenericTerrainEntity.Cast(trace.TraceEnt);
+	}
+
+	protected static bool IsTree(IEntity e)
+	{
+		return TreeEntity.Cast(e) || BaseTree.Cast(e);
+	}
+
+	//! A tree right below the jumper's seat, with the ground more than 2 m down
+	protected bool InTree()
+	{
+		vector pos = GetOwner().GetOrigin();
+		if (pos[1] - GroundBelow(pos) < 2)
+			return false;
+		TraceParam trace = new TraceParam();
+		trace.Start = pos + Vector(0, 1, 0);
+		trace.End = pos - Vector(0, 0.3, 0);
+		trace.Flags = TraceFlags.WORLD | TraceFlags.ENTS;
+		array<IEntity> skip = {GetOwner()};
+		IEntity load = GetLoad();
+		if (load)
+			skip.Insert(load);
+		trace.ExcludeArray = skip;
+		GetOwner().GetWorld().TraceMove(trace, null);
+		if (!trace.TraceEnt || !IsTree(trace.TraceEnt))
+			return false;
+		Print(string.Format("ZEL_ParachuteComponent: %1 is caught at %2 in %3", load, pos, trace.TraceEnt));
+		return true;
+	}
+
+	//! On the machine that simulates it: the jumper hangs in a tree
+	bool IsCaught()
+	{
+		return m_bCaught && !m_bCut;
+	}
+
+	protected void Catch(notnull Physics ph)
+	{
+		m_bCaught = true;
+		ph.EnableGravity(false);
+		ph.SetVelocity(vector.Zero);
+		ph.SetAngularVelocity(vector.Zero);
+	}
+
+	//! A player hangs under this canopy. Others are not caught by trees: they could not decide to cut away, so they come
+	//! down past the branches and land.
+	protected bool PlayerJumps()
+	{
+		IEntity jumper = GetLoad();
+		return jumper && GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(jumper) > 0;
+	}
+
+	//! Where it is simulated: the jumper hangs in the tree until they cut away. Returns false for one who cannot (they are
+	//! let out as after a landing).
+	protected bool HangCaught()
+	{
+		ChimeraCharacter jumper = ChimeraCharacter.Cast(GetLoad());
+		if (!jumper || !CanCutAway() || !PlayerJumps())
+			return false;
+		CharacterControllerComponent ctl = jumper.GetCharacterController();
+		if (!ctl || ctl.GetLifeState() == ECharacterLifeState.DEAD)
+			return false;
+		if (!m_bCaughtHint)
+		{
+			m_bCaughtHint = true;
+			if (jumper == SCR_PlayerController.GetLocalControlledEntity())
+				SCR_HintManagerComponent.ShowCustomHint("Hold Backspace to cut away. You will fall from here.", "CAUGHT", 10, true);
+		}
+		return true;
+	}
+
+	//! The local player hangs under this canopy and holds the cut-away key
+	protected void UpdateCutKey(float timeSlice)
+	{
+		if (System.IsConsoleApp() || !m_bBoarded || GetLoad() != SCR_PlayerController.GetLocalControlledEntity() || !CanCutAway())
+			return;
+		InputManager input = GetGame().GetInputManager();
+		if (!input)
+			return;
+		input.ActivateContext(CUT_CONTEXT);
+		if (input.GetActionValue(CUT_ACTION) < 0.5)
+		{
+			m_fCutKeyUp += timeSlice;
+			m_fCutHeld = 0;
+			return;
+		}
+		// a key still held from ejecting does not count; it reads as up for the first frames, until the context is on
+		if (m_fCutKeyUp < 0.25)
+			return;
+		m_fCutHeld += timeSlice;
+		if (m_fCutHeld >= CUT_HOLD)
+			CutAway();
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -1094,6 +1367,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		StopCanopy();
 		StartCollapse();
 		// cleaned up shortly after the collapse has finished
+		GetGame().GetCallqueue().Remove(RemoveCanopy);
 		GetGame().GetCallqueue().CallLater(RemoveCanopy, (Math.Max(m_fCollapseTime, 0) + m_fRemoveDelay) * 1000);
 	}
 
@@ -1522,5 +1796,35 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	override void OnDelete(IEntity owner)
 	{
 		GetGame().GetCallqueue().Remove(RemoveCanopy);
+	}
+}
+
+//------------------------------------------------------------------------------------------------
+//! "Cut away" at a parachute's seat, for its jumper (gamepads, and the key's reminder on screen)
+class R3D_CutAwayAction : ScriptedUserAction
+{
+	protected ZEL_ParachuteComponent m_Chute;
+
+	override void Init(IEntity pOwnerEntity, GenericComponent pManagerComponent)
+	{
+		m_Chute = ZEL_ParachuteComponent.Cast(pOwnerEntity.FindComponent(ZEL_ParachuteComponent));
+	}
+
+	override bool CanBeShownScript(IEntity user)
+	{
+		return m_Chute && m_Chute.CanCutAway() && m_Chute.IsJumper(user);
+	}
+
+	override bool GetActionNameScript(out string outName)
+	{
+		outName = "Cut away";
+		return true;
+	}
+
+	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
+	{
+		// sent to every machine; only the jumper's own acts on it
+		if (m_Chute && m_Chute.IsJumper(pUserEntity))
+			m_Chute.CutAway();
 	}
 }
