@@ -225,6 +225,12 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("1.5", UIWidgets.EditBox, "Runway-end turn: room kept between the outermost wheel's swept circle and the runway edge, m (the path is not followed exactly)", category: "Taxi")]
 	protected float m_fGroundTurnClearance;
 
+	[Attribute("0", UIWidgets.EditBox, "Landing roll: nose wheel steering learned against a steady pull to one side, per degree off and second (C-130: 0.03). 0: none; on a light aircraft it overshoots in a crosswind", category: "Landing")]
+	protected float m_fRolloutSteerLearn;
+
+	[Attribute("0.08", UIWidgets.EditBox, "Landing roll: rudder per degree off the centreline aim point", category: "Landing")]
+	protected float m_fRolloutRudderGain;
+
 	[Attribute("0.6", UIWidgets.EditBox, "Most throttle used to taxi", category: "Taxi")]
 	protected float m_fTaxiMaxThrottle;
 
@@ -2782,11 +2788,11 @@ class R3D_AutopilotComponent : ScriptComponent
 		// centreline at 59 t): the steering learns it, instead of waiting for the error to grow
 		if (t < 0.1)
 			m_fRolloutSteerTrim = 0;
-		m_fRolloutSteerTrim = Math.Clamp(m_fRolloutSteerTrim + e * 0.03 * timeSlice, -0.4, 0.4);
+		m_fRolloutSteerTrim = Math.Clamp(m_fRolloutSteerTrim + e * m_fRolloutSteerLearn * timeSlice, -0.4, 0.4);
 		// full nose wheel up to 60 km/h, less and less to a quarter at 200
 		float steerLim = Math.Clamp(1 - (kmh - 60) / 140 * 0.75, 0.25, 1);
 		float steer = Math.Clamp(e * 0.05 + m_fRolloutSteerTrim, -steerLim, steerLim) * m_iYawRightSign;
-		float rudder = Math.Clamp(e * 0.12 + m_fRolloutSteerTrim * 2 - m_fTurnRate * m_fYawDamping, -1, 1) * m_iYawRightSign;
+		float rudder = Math.Clamp(e * m_fRolloutRudderGain + m_fRolloutSteerTrim * 2 - m_fTurnRate * m_fYawDamping, -1, 1) * m_iYawRightSign;
 
 		// idle on touchdown, reverse once the nose is down, idle again when slow; brakes after the nose is down
 		float throttleTarget = 0;
