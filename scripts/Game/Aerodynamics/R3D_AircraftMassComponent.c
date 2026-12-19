@@ -34,6 +34,12 @@ class R3D_AircraftMassComponent : ScriptComponent
 	[Attribute("0", UIWidgets.CheckBox, "Count the stores loaded on the hardpoints (ejectable bombs and rockets, at their physics mass) as payload", category: "Weight")]
 	protected bool m_bCountStores;
 
+	[Attribute("0 0 0", UIWidgets.EditBox, "Resistance to turning (pitch, yaw, roll), kg m^2, at m_fInertiaMass: give the prefab's InertiaOverride values. It then grows and shrinks with the weight, so a loaded aircraft answers more slowly; the physics engine keeps it the same whatever the weight. 0 0 0: left alone", params: "inf inf 0 purpose=coords")]
+	protected vector m_vInertia;
+
+	[Attribute("0", UIWidgets.EditBox, "Weight the m_vInertia values are for, kg (0: left alone)")]
+	protected float m_fInertiaMass;
+
 	[Attribute("0", UIWidgets.EditBox, "Air drag of the loaded stores: drag area x drag coefficient (m^2) of a 1 kg one, growing with mass^(2/3) as a body's size does. 0.0006 gives 0.024 m^2 for 250 kg. 0: none. Needs the stores counted", category: "Weight")]
 	protected float m_fStoreDrag;
 
@@ -59,6 +65,7 @@ class R3D_AircraftMassComponent : ScriptComponent
 	protected float m_fPeopleKg;
 	protected float m_fStoresKg;
 	protected float m_fStoresSide;		// kg x metres right of the centreline
+	protected float m_fInertiaSetFor;	// kg
 	protected float m_fStoresDragArea;	// m^2
 	protected float m_fStoresDragSide;	// m^2 x metres right of the centreline
 
@@ -117,6 +124,11 @@ class R3D_AircraftMassComponent : ScriptComponent
 		float mass = GetTotalMass();
 		if (Math.AbsFloat(ph.GetMass() - mass) > 5)
 			ph.SetMass(mass);
+		if (m_fInertiaMass > 0 && m_vInertia[0] > 0 && m_vInertia[1] > 0 && m_vInertia[2] > 0 && Math.AbsFloat(mass - m_fInertiaSetFor) > 50)
+		{
+			m_fInertiaSetFor = mass;
+			ph.SetInertiaTensorV(m_vInertia * (mass / m_fInertiaMass));
+		}
 	}
 
 	//------------------------------------------------------------------------------------------------
