@@ -1090,10 +1090,8 @@ class R3D_AutopilotComponent : ScriptComponent
 		// one (Arland dump, arrived by the runway's far turnoff)
 		array<vector> ahead = {};
 		if (m_fGroundTurnRadius > 0 && LeadsBack(path, owner.GetOrigin(), fwd) && !IsTurnPaved(airfield, 1) && !IsTurnPaved(airfield, -1) && airfield.FindTaxiPathAhead(owner.GetOrigin(), fwd, node, ahead))
-		{
 			path = ahead;
-			AddLineupTurn(airfield, node, path);
-		}
+		AddLineupTurn(airfield, node, path);
 		EngageTaxi(path, speedKmh);
 		return true;
 	}
@@ -1121,6 +1119,9 @@ class R3D_AutopilotComponent : ScriptComponent
 			return;
 		float r = Math.Min(m_fGroundTurnRadius, EndTurnFitRadius(rwy.m_fWidth * 0.5 - m_fGroundTurnClearance));
 		if (r < m_fGroundTurnRadius * m_fGroundMinRadiusFrac)
+			return;
+		// and room beyond it along the runway
+		if (!rwy.Contains(c + dir * (r + m_fWheelbase + m_fGroundTurnClearance)))
 			return;
 		path.RemoveOrdered(path.Count() - 1);
 		AddHalfTurn(path, c, dir, r);
@@ -1560,10 +1561,13 @@ class R3D_AutopilotComponent : ScriptComponent
 			if (toFirst > 15)
 				alongside = Math.Min(alongside, toFirst * 0.5);
 		}
+		vector nose = GetOwner().GetTransformAxis(2);
 		for (int i = 1; i < m_aTaxiPath.Count(); i++)
 		{
 			vector a = TaxiPoint(i - 1);
 			vector b = TaxiPoint(i);
+			if (vector.Dot(b - a, nose) < 0)
+				continue;	// runs the other way: not the leg it is on (a path that turns round and comes back past here)
 			float t = SegmentParam(here, a, b);
 			if (t <= 0 || t >= 1 || vector.DistanceXZ(here, a + (b - a) * t) > alongside)
 				continue;
