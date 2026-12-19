@@ -2720,13 +2720,13 @@ class R3D_AutopilotComponent : ScriptComponent
 		float err = want - kmh;
 		float throttle = 0;
 		float brake = 0;
-		if (err > -3)
+		if (err > -2)
 		{
 			m_fTaxiThrottleTrim = Math.Clamp(m_fTaxiThrottleTrim + err * 0.01 * timeSlice, 0, m_fTaxiMaxThrottle);
 			throttle = Math.Clamp(m_fTaxiThrottleTrim + err * 0.04, 0, m_fTaxiMaxThrottle);
 		}
 		else
-			brake = Math.Clamp((-err - 3) * 0.08, 0.1, 0.8);
+			brake = Math.Clamp((-err - 2) * 0.12, 0.1, 0.9);	// firmer: a rollout handed over at 30 km/h close to a turnoff still cut its corner
 		m_fThrottle = Slew(m_fThrottle, throttle, timeSlice);
 
 		float aileron = Math.Clamp(-roll * m_fRollGain, -m_fMaxAileron, m_fMaxAileron);
