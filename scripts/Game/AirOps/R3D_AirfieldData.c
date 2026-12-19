@@ -378,6 +378,58 @@ class R3D_AirfieldData
 		return m_aTaxiNodes[i].m_vPosition;
 	}
 
+	//! Taxi path that joins the network at a node ahead of the nose, reached straight over paved ground, and does not
+	//! double back there: the shortest such way (an aircraft that has just turned back on the runway, with the nearest
+	//! nodes behind it). False: there is none.
+	bool FindTaxiPathFacing(vector from, vector forward, string targetNode, notnull array<vector> path)
+	{
+		path.Clear();
+		if (!m_aTaxiNodes || !HasPavedAreas())
+			return false;
+		vector here = from;
+		here[1] = 0;
+		vector fwd = forward;
+		fwd[1] = 0;
+		fwd.Normalize();
+		float best = 1e12;
+		foreach (R3D_AirfieldTaxiNode n : m_aTaxiNodes)
+		{
+			vector join = n.m_vPosition;
+			join[1] = 0;
+			vector leg = join - here;
+			float length = leg.Length();
+			if (length < 10 || vector.Dot(leg.Normalized(), fwd) < 0.7 || !IsPavedLine(here, join))
+				continue;
+			array<vector> way = {};
+			if (n.m_sName != targetNode && !FindTaxiPath(join, leg, targetNode, way))
+				continue;
+			vector last = join;
+			bool back;
+			foreach (vector p : way)
+			{
+				vector d = p - last;
+				d[1] = 0;
+				float dl = d.Length();
+				if (dl > 5 && last == join && vector.Dot(d.Normalized(), leg.Normalized()) < -0.5)
+					back = true;
+				length += dl;
+				if (dl > 5)
+					last = p;
+			}
+			if (back || length >= best)
+				continue;
+			best = length;
+			path.Clear();
+			path.Insert(join);
+			foreach (vector q : way)
+			{
+				if (vector.DistanceXZ(q, path[path.Count() - 1]) > 1)
+					path.Insert(q);
+			}
+		}
+		return !path.IsEmpty();
+	}
+
 	//------------------------------------------------------------------------------------------------
 	//! Taxi path to a node that starts ahead of the nose and does not come back past where the aircraft stands: the long
 	//! way round, for an aircraft on the network (within 15 m of a node) that has no room to turn. False: no such way.
