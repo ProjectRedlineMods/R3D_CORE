@@ -202,6 +202,8 @@ class R3D_AutopilotComponent : ScriptComponent
 
 	protected static const float ROTATE_RATE = 3;	// how fast the nose comes up in the rotation, degrees a second
 	protected static const float TURNOFF_DECEL = 1.5;	// braking a rollout can still do for a turnoff, m/s each second
+	protected static const float END_TURN_AHEAD = 120;	// m from where it slowed down to the centre of the turn back
+	protected static const float END_TURN_SHIFT = 0.6;	// share of m_fGroundTurnClearance that turn is moved to the right
 	protected static const float TAXI_DECEL = 0.8;	// braking a taxi plans for into a corner, m/s each second
 
 	[Attribute("0.7", UIWidgets.EditBox, "Reject the takeoff below 80 % of the rotation speed past this share of the runway", category: "Takeoff")]
@@ -1315,6 +1317,12 @@ class R3D_AutopilotComponent : ScriptComponent
 		return m_eMode == R3D_EAutopilotMode.TAXI && m_bTaxiByTurnoff;
 	}
 
+	//! Authority: turning back on the runway after the landing, with the taxi to the queued node to follow by itself
+	bool IsTurningBackOnRunway()
+	{
+		return m_eMode == R3D_EAutopilotMode.TAXI && m_EndTurnAirfield != null;
+	}
+
 	//! Authority, just landed with a taxi queued: leave the runway by its primary turnoff, or by the secondary one when
 	//! the primary is behind or too close to slow down for. False if the runway has none set or none can be made
 	//! (missed: one is too close or just passed: do not try it, carry on to the runway's end).
@@ -1335,9 +1343,10 @@ class R3D_AutopilotComponent : ScriptComponent
 		array<vector> path = {};
 		foreach (int i, string turnoff : turnoffs)
 		{
-			if (i == 0 && System.IsCLIParam("r3dMissTurnoff"))
+			string miss;
+			if (System.IsCLIParam("r3dMissTurnoff") && (i == 0 || (System.GetCLIParam("r3dMissTurnoff", miss) && miss == "2")))
 			{
-				missed = true;	// test hook: as if it had just rolled past the primary one
+				missed = true;	// test hook: as if it had just rolled past the primary one (value 2: both)
 				continue;
 			}
 			bool tooClose;
@@ -1435,7 +1444,10 @@ class R3D_AutopilotComponent : ScriptComponent
 			Print(string.Format("R3D_AutopilotComponent: taxi after the landing: no turn at the runway's end (radius %1 m, %2 m along of %3)", r, Math.Round(along), m_fRwyLength), LogLevel.NORMAL);
 			return false;	// the turning circle does not fit the runway, or too near the end already: straight to the node
 		}
-		vector c = thr + dir * centreAlong;
+		// no need to roll on to the very end: turn as soon as there is room to slow down and move to the runway's side
+		centreAlong = Math.Min(centreAlong, along + END_TURN_AHEAD);
+		// the turn starts on the right and runs wide on its far (left) side: use some of the clearance on the right
+		vector c = thr + dir * centreAlong + rightR * (m_fGroundTurnClearance * END_TURN_SHIFT);
 		array<vector> path = {};
 		for (float a = along + 40; a < centreAlong - 60; a += 40)
 			path.Insert(thr + dir * a);
