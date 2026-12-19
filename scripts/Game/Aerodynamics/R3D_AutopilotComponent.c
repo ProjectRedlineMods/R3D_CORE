@@ -1399,7 +1399,8 @@ class R3D_AutopilotComponent : ScriptComponent
 		p0[1] = 0;
 		float along = vector.Dot(p0 - thr, dir);
 		float r = turnR;
-		float centreAlong = m_fRwyLength - 30 - r;
+		float endRoom = Math.Max(m_fWheelbase + m_fGroundTurnClearance + 5, 15);	// past the circle, for the nose wheel
+		float centreAlong = m_fRwyLength - endRoom - r;
 		// the circle's path swings r either side of the centreline, and each wheel sweeps a circle of its own around the
 		// same centre: sqrt((r + its offset across)^2 + its offset fore/aft^2). A runway narrower than the widest of
 		// those plus the clearance gets a tighter circle (Everon: 40 m wide; the nominal 22 m C-130 radius, and then a
@@ -1409,7 +1410,13 @@ class R3D_AutopilotComponent : ScriptComponent
 		{
 			Print(string.Format("R3D_AutopilotComponent: taxi after the landing: runway %1 m wide, turn radius %2 m tightened to %3 m", m_fRwyWidth, r, Math.Round(fitR * 10) / 10), LogLevel.NORMAL);
 			r = fitR;
-			centreAlong = m_fRwyLength - 30 - r;
+			centreAlong = m_fRwyLength - endRoom - r;
+		}
+		// little runway left: as tight a circle as still brings its start 65 m ahead
+		if (centreAlong < along + 65)
+		{
+			r = Math.Max(m_fRwyLength - endRoom - along - 65, turnR * m_fGroundMinRadiusFrac);
+			centreAlong = m_fRwyLength - endRoom - r;
 		}
 		if (r > fitR || centreAlong < along + 65)	// 60 m before the circle's centre the path moves to the runway's side
 		{
