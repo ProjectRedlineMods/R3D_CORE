@@ -1,0 +1,539 @@
+class R3D_EjectionSeatComponentClass : ScriptGameComponentClass {}
+
+//! Ejection seats. Goes on the aircraft prefab; everything that flies afterwards is ZEL_ParachuteComponent:
+//! 1. the pilot holds the eject key (R3D_AirplaneEject) or uses R3D_EjectAction; the server is asked
+//! 2. the cockpit canopy goes (m_sCanopyBones shrink away on every machine)
+//! 3. m_fCanopyDelay later each occupied ejection seat leaves in turn, m_fSeatInterval apart: the occupant goes straight
+//!    from the seat into a packed parachute, which is launched along the aircraft's up axis
+//! 4. the parachute opens after m_fOpenDelay, once it is slow enough (or the ground is near), and lands like any other
+//! The parachute is the occupant's faction's (R3D_ParachuteCatalog). A seat works once; it cannot be boarded afterwards.
+//!
+//! Only the server ejects anyone. Other scripts (a mission, an AI crew) call EjectAll() or EjectSeat() there.
+class R3D_EjectionSeatComponent : ScriptGameComponent
+{
+	[Attribute("", desc: "Ejection seats (CompartmentUniqueName, or the slot's name), separated by spaces, in the order they leave; empty: every pilot seat", category: "Seats")]
+	protected string m_sSeats;
+
+	[Attribute("0 0 0", UIWidgets.Coords, "Where the parachute starts against its occupant, in the aircraft's frame", category: "Seats")]
+	protected vector m_vStartOffset;
+
+	[Attribute("0.5", desc: "Seconds between two seats leaving", category: "Seats")]
+	protected float m_fSeatInterval;
+
+	[Attribute("1", desc: "Ejecting also works while the aircraft is on the ground", category: "Seats")]
+	protected bool m_bOnGround;
+
+	[Attribute("", desc: "Bones of the cockpit canopy, separated by spaces: gone once someone has ejected (empty: the canopy stays)", category: "Cockpit canopy")]
+	protected string m_sCanopyBones;
+
+	[Attribute("0.3", desc: "Seconds from the canopy going to the first seat leaving", category: "Cockpit canopy")]
+	protected float m_fCanopyDelay;
+
+	[Attribute("110", desc: "Acceleration of the launch along the aircraft's up axis, m/s2", category: "Launch")]
+	protected float m_fLaunchAcceleration;
+
+	[Attribute("0.4", desc: "Seconds the launch lasts (110 m/s2 for 0.4 s: about 60 m up from standing still)", category: "Launch")]
+	protected float m_fLaunchTime;
+
+	[Attribute("{0F364F4CD1D72350}Particles/Weapon/Trail_PG7VL.ptc", UIWidgets.ResourceNamePicker, "Particles trailing from the seat during the launch", "ptc", category: "Launch")]
+	protected ResourceName m_sLaunchEffect;
+
+	[Attribute("", UIWidgets.ResourceNamePicker, "Audio project with the launch sound", "acp", category: "Launch")]
+	protected ResourceName m_sLaunchSound;
+
+	[Attribute("", desc: "Sound event of the launch in that audio project", category: "Launch")]
+	protected string m_sLaunchSoundEvent;
+
+	[Attribute("{9B197C3BB5E6B3D9}Prefabs/ZEL_Parachutes/ZEL_Parachute_Personnel.et", UIWidgets.ResourceNamePicker, "Parachute for an occupant whose faction has no entry in R3D_ParachuteCatalog", "et", category: "Parachute")]
+	protected ResourceName m_sParachute;
+
+	[Attribute("1.2", desc: "Shortest time from launch to the parachute opening, s", category: "Parachute")]
+	protected float m_fOpenDelay;
+
+	[Attribute("100", desc: "The parachute waits until the airspeed is below this, m/s", category: "Parachute")]
+	protected float m_fOpenMaxSpeed;
+
+	[Attribute("150", desc: "... but opens at any speed when coming down below this height above ground, m", category: "Parachute")]
+	protected float m_fOpenAnywayBelow;
+
+	[Attribute("1.5", desc: "Seconds the parachute takes to fill", category: "Parachute")]
+	protected float m_fOpenTime;
+
+	[Attribute("0.7", desc: "Drag area of seat and occupant before the parachute opens, m2", category: "Parachute")]
+	protected float m_fSeatDragArea;
+
+	[Attribute("1", desc: "Seconds the eject key is held", category: "Controls")]
+	protected float m_fHoldTime;
+
+	static const string EJECT_ACTION = "R3D_AirplaneEject";
+	static const float BOARD_TIME = 4.5;		// s: ZEL_ParachuteComponent gives up on an occupant who has not boarded after 4
+
+	[RplProp()]
+	protected bool m_bCanopyGone;
+	[RplProp(onRplName: "OnEjectedChanged")]
+	protected int m_iUsedSeats;					// bit n: seat n of GetSeats has left
+
+	protected ref array<string> m_aSeatNames = {};
+	protected ref array<string> m_aBoneNames = {};
+	protected ref array<int> m_aQueue = {};		// server: seats still to leave (index in GetSeats)
+	protected ZEL_ParachuteComponent m_Leaving;	// server: the parachute whose occupant is still boarding
+	protected vector m_vLeftFrom;
+	protected float m_fLeavingSince;
+	protected float m_fNextLaunchAt;			// server: world time, s
+	protected bool m_bTicking;					// server: LaunchNext is scheduled
+	protected int m_iClosedSeats;				// this machine: seats this component has made inaccessible
+	protected bool m_bStateShown;
+	protected float m_fHeld;
+	protected bool m_bKeySpent;					// asked for already: the key has to be let go first
+
+	//------------------------------------------------------------------------------------------------
+	static R3D_EjectionSeatComponent Find(IEntity aircraft)
+	{
+		if (!aircraft)
+			return null;
+		return R3D_EjectionSeatComponent.Cast(aircraft.FindComponent(R3D_EjectionSeatComponent));
+	}
+
+	//! The ejection seats, in the order they leave (the same on every machine)
+	void GetSeats(notnull array<BaseCompartmentSlot> seats)
+	{
+		seats.Clear();
+		BaseCompartmentManagerComponent manager = BaseCompartmentManagerComponent.Cast(GetOwner().FindComponent(BaseCompartmentManagerComponent));
+		if (!manager)
+			return;
+		array<BaseCompartmentSlot> slots = {};
+		manager.GetCompartments(slots);
+		if (m_aSeatNames.IsEmpty())
+		{
+			foreach (BaseCompartmentSlot slot : slots)
+			{
+				if (slot.GetType() == ECompartmentType.PILOT)
+					seats.Insert(slot);
+			}
+			return;
+		}
+		foreach (string name : m_aSeatNames)
+		{
+			foreach (BaseCompartmentSlot slot : slots)
+			{
+				if (slot.GetCompartmentUniqueName() != name && slot.GetCompartmentName() != name)
+					continue;
+				seats.Insert(slot);
+				break;
+			}
+		}
+	}
+
+	//! Index in GetSeats of the seat this character sits in, -1 when it is not an ejection seat of this aircraft
+	int SeatOf(IEntity character)
+	{
+		if (!character)
+			return -1;
+		array<BaseCompartmentSlot> seats = {};
+		GetSeats(seats);
+		foreach (int i, BaseCompartmentSlot seat : seats)
+		{
+			if (seat.GetOccupant() == character)
+				return i;
+		}
+		return -1;
+	}
+
+	bool IsSeatUsed(int seat)
+	{
+		return (m_iUsedSeats & (1 << seat)) != 0;
+	}
+
+	//! Someone has ejected, or is about to
+	bool IsEjecting()
+	{
+		return m_bCanopyGone;
+	}
+
+	//! Why this character cannot eject now ("" when they can)
+	string WhyNoEject(IEntity character)
+	{
+		int seat = SeatOf(character);
+		if (seat < 0)
+			return "Not in an ejection seat";
+		if (IsSeatUsed(seat) || m_aQueue.Contains(seat))
+			return "Already ejecting";
+		CharacterControllerComponent ctl = CharacterControllerComponent.Cast(character.FindComponent(CharacterControllerComponent));
+		if (!ctl || ctl.GetLifeState() != ECharacterLifeState.ALIVE)
+			return "Not conscious";
+		vector pos = character.GetOrigin();
+		BaseWorld world = GetOwner().GetWorld();
+		if (world.IsOcean() && pos[1] < world.GetOceanHeight(pos[0], pos[2]))
+			return "Under water";
+		if (!m_bOnGround && HeightAboveGround() < 5)
+			return "Not on the ground";
+		return "";
+	}
+
+	protected float HeightAboveGround()
+	{
+		vector pos = GetOwner().GetOrigin();
+		BaseWorld world = GetOwner().GetWorld();
+		float ground = world.GetSurfaceY(pos[0], pos[2]);
+		if (world.IsOcean())
+			ground = Math.Max(ground, world.GetOceanHeight(pos[0], pos[2]));
+		return pos[1] - ground;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! The aircraft's simulating machine or the server: the pilot ejects, and everyone else in an ejection seat with them
+	void RequestEject()
+	{
+		if (Replication.IsServer())
+			EjectAll();
+		else
+			Rpc(RpcAsk_Eject);
+	}
+
+	//! Only the machine that owns the aircraft (its pilot's) can send this
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_Eject()
+	{
+		// the pilot may have passed out, gone under water or left since they asked
+		array<BaseCompartmentSlot> seats = {};
+		GetSeats(seats);
+		foreach (BaseCompartmentSlot seat : seats)
+		{
+			IEntity occupant = seat.GetOccupant();
+			if (occupant && seat.GetType() == ECompartmentType.PILOT && WhyNoEject(occupant).IsEmpty())
+			{
+				EjectAll();
+				return;
+			}
+		}
+	}
+
+	//! Server: every occupied ejection seat leaves, in order. Occupants who are unconscious go too, the dead stay.
+	//! Returns how many will leave.
+	int EjectAll()
+	{
+		if (!Replication.IsServer())
+			return 0;
+		array<BaseCompartmentSlot> seats = {};
+		GetSeats(seats);
+		int n;
+		foreach (int i, BaseCompartmentSlot seat : seats)
+		{
+			if (EjectSeat(i))
+				n++;
+		}
+		return n;
+	}
+
+	//! Server: one seat leaves (its index in GetSeats), after any that are already on their way out
+	bool EjectSeat(int seat)
+	{
+		if (!Replication.IsServer() || IsSeatUsed(seat) || m_aQueue.Contains(seat))
+			return false;
+		if (!m_bOnGround && HeightAboveGround() < 5)
+			return false;
+		if (!LivingOccupant(seat))
+			return false;
+		m_aQueue.Insert(seat);
+		if (!m_bCanopyGone)
+		{
+			m_bCanopyGone = true;
+			Replication.BumpMe();
+			m_fNextLaunchAt = Now() + m_fCanopyDelay;
+		}
+		if (!m_bTicking)
+		{
+			m_bTicking = true;
+			GetGame().GetCallqueue().CallLater(LaunchNext, 0, true);
+		}
+		return true;
+	}
+
+	protected float Now()
+	{
+		return GetOwner().GetWorld().GetWorldTime() / 1000.0;
+	}
+
+	protected IEntity LivingOccupant(int seat)
+	{
+		array<BaseCompartmentSlot> seats = {};
+		GetSeats(seats);
+		if (!seats.IsIndexValid(seat))
+			return null;
+		IEntity occupant = seats[seat].GetOccupant();
+		if (!occupant)
+			return null;
+		CharacterControllerComponent ctl = CharacterControllerComponent.Cast(occupant.FindComponent(CharacterControllerComponent));
+		if (!ctl || ctl.IsDead())
+			return null;
+		return occupant;
+	}
+
+	//! Every frame while seats are leaving: the next one goes m_fSeatInterval after the last one has really left
+	protected void LaunchNext()
+	{
+		if (m_fLeavingSince > 0)
+		{
+			if (m_Leaving && m_Leaving.JumperAboard())
+			{
+				m_fLeavingSince = 0;
+				m_fNextLaunchAt = Now() + m_fSeatInterval;
+				SendLaunched();
+			}
+			else if (!m_Leaving || Now() - m_fLeavingSince > BOARD_TIME)
+				m_fLeavingSince = 0;
+			return;
+		}
+		if (m_aQueue.IsEmpty())
+		{
+			m_bTicking = false;
+			GetGame().GetCallqueue().Remove(LaunchNext);
+			return;
+		}
+		if (Now() < m_fNextLaunchAt)
+			return;
+		int seat = m_aQueue[0];
+		m_aQueue.RemoveOrdered(0);
+		Launch(seat);
+	}
+
+	protected void SendLaunched()
+	{
+		RplId id = RplId.Invalid();
+		RplComponent rpl = RplComponent.Cast(m_Leaving.GetOwner().FindComponent(RplComponent));
+		if (rpl)
+			id = rpl.Id();
+		RpcDo_Launched(id, m_vLeftFrom);
+		Rpc(RpcDo_Launched, id, m_vLeftFrom);
+	}
+
+	protected bool Launch(int seat)
+	{
+		IEntity occupant = LivingOccupant(seat);
+		if (!occupant)
+			return false;
+		IEntity owner = GetOwner();
+		vector mat[4];
+		owner.GetWorldTransform(mat);
+		mat[3] = occupant.GetOrigin() + owner.VectorToParent(m_vStartOffset);
+		vector velocity;
+		Physics ph = owner.GetPhysics();
+		if (ph)
+			velocity = ph.GetVelocityAt(mat[3]);
+
+		R3D_CanopyLaunch launch = new R3D_CanopyLaunch();
+		launch.m_vAcceleration = mat[1] * m_fLaunchAcceleration;
+		launch.m_fTime = m_fLaunchTime;
+		launch.m_fPackedArea = m_fSeatDragArea;
+		launch.m_fOpenMaxSpeed = m_fOpenMaxSpeed;
+		launch.m_fOpenAnywayBelow = m_fOpenAnywayBelow;
+		launch.m_fOpenTime = m_fOpenTime;
+
+		ResourceName prefab = R3D_ParachuteCatalog.Personnel(R3D_ParachuteCatalog.FactionOf(occupant), m_sParachute);
+		// 0 would open it inside the cockpit
+		IEntity parachute = ZEL_ParachuteComponent.DeployAt(occupant, prefab, Math.Max(m_fOpenDelay, 0.1), mat, velocity, launch);
+		if (!parachute)
+			return false;
+		Print(string.Format("R3D_EjectionSeatComponent: %1 ejects from seat %2 at %3 m/s, %4 m above ground", occupant, seat, Math.Round(velocity.Length()), Math.Round(HeightAboveGround())), LogLevel.NORMAL);
+		m_iUsedSeats = m_iUsedSeats | (1 << seat);
+		OnEjectedChanged();
+		Replication.BumpMe();
+
+		m_Leaving = ZEL_ParachuteComponent.Cast(parachute.FindComponent(ZEL_ParachuteComponent));
+		m_vLeftFrom = mat[3];
+		m_fLeavingSince = Now();
+		GetGame().GetCallqueue().CallLater(CheckLeft, BOARD_TIME * 1000, false, seat, occupant);
+		return true;
+	}
+
+	//! Server: an occupant who is still in the seat (their machine did not answer) can try again
+	protected void CheckLeft(int seat, IEntity occupant)
+	{
+		if (!occupant || SeatOf(occupant) != seat)
+			return;
+		Print(string.Format("R3D_EjectionSeatComponent: %1 is still in seat %2: the seat is usable again", occupant, seat), LogLevel.WARNING);
+		m_iUsedSeats = m_iUsedSeats & ~(1 << seat);
+		OnEjectedChanged();
+		Replication.BumpMe();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Every machine
+
+	//! Used seats cannot be boarded. Only seats closed here are opened again: something else may have closed others.
+	protected void OnEjectedChanged()
+	{
+		array<BaseCompartmentSlot> seats = {};
+		GetSeats(seats);
+		foreach (int i, BaseCompartmentSlot seat : seats)
+		{
+			int bit = 1 << i;
+			bool closed = (m_iClosedSeats & bit) != 0;
+			if (closed == IsSeatUsed(i))
+				continue;
+			seat.SetCompartmentAccessible(closed);
+			m_iClosedSeats = m_iClosedSeats ^ bit;
+		}
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Broadcast)]
+	protected void RpcDo_Launched(RplId parachute, vector at)
+	{
+		if (System.IsConsoleApp())
+			return;
+		if (!m_sLaunchSound.IsEmpty())
+		{
+			vector mat[4];
+			Math3D.MatrixIdentity4(mat);
+			mat[3] = at;
+			AudioSystem.PlayEvent(m_sLaunchSound, m_sLaunchSoundEvent, mat);
+		}
+		if (!m_sLaunchEffect.IsEmpty())
+			StartTrail(parachute, 0);
+	}
+
+	//! The parachute can reach this machine a moment after the message
+	protected void StartTrail(RplId parachute, int tries)
+	{
+		RplComponent rpl = RplComponent.Cast(Replication.FindItem(parachute));
+		if (!rpl)
+		{
+			if (tries < 10)
+				GetGame().GetCallqueue().CallLater(StartTrail, 50, false, parachute, tries + 1);
+			return;
+		}
+		ParticleEffectEntitySpawnParams spawn = new ParticleEffectEntitySpawnParams();
+		spawn.Parent = rpl.GetEntity();
+		spawn.UseFrameEvent = true;
+		// the trail points out of the effect's forward axis: down, out of the bottom of the seat
+		Math3D.AnglesToMatrix("0 -90 0", spawn.Transform);
+		ParticleEffectEntity trail = ParticleEffectEntity.SpawnParticleEffect(m_sLaunchEffect, spawn);
+		if (trail)
+			GetGame().GetCallqueue().CallLater(StopTrail, m_fLaunchTime * 1000, false, trail);
+	}
+
+	protected static void StopTrail(ParticleEffectEntity trail)
+	{
+		if (trail)
+			trail.StopEmission();
+	}
+
+	//! The canopy's bones, shrunk to nothing. Set every frame: the aircraft's animation writes them too.
+	protected void HideCanopy(IEntity owner)
+	{
+		Animation anim = owner.GetAnimation();
+		if (!anim)
+			return;
+		vector gone[4];
+		Math3D.MatrixIdentity4(gone);
+		for (int i = 0; i < 3; i++)
+			gone[i] = gone[i] * 0.001;
+		foreach (string name : m_aBoneNames)
+		{
+			TNodeId bone = anim.GetBoneIndex(name);
+			if (bone >= 0)
+				anim.SetBoneMatrix(owner, bone, gone);
+		}
+	}
+
+	//! The local player flies this aircraft from an ejection seat and holds the eject key
+	protected void UpdateKey(float timeSlice)
+	{
+		InputManager input = GetGame().GetInputManager();
+		if (!input || input.GetActionValue(EJECT_ACTION) < 0.5)
+		{
+			m_fHeld = 0;
+			m_bKeySpent = false;
+			return;
+		}
+		if (m_bKeySpent)
+			return;
+		IEntity character = SCR_PlayerController.GetLocalControlledEntity();
+		int seat = SeatOf(character);
+		if (seat < 0)
+			return;
+		m_fHeld += timeSlice;
+		if (m_fHeld < m_fHoldTime)
+			return;
+		m_bKeySpent = true;
+		string why = WhyNoEject(character);
+		if (why.IsEmpty())
+			RequestEject();
+		else
+			SCR_HintManagerComponent.ShowCustomHint(why, "EJECT", 2, true);
+	}
+
+	override void EOnFrame(IEntity owner, float timeSlice)
+	{
+		if (System.IsConsoleApp())
+			return;
+		if (m_bCanopyGone)
+			HideCanopy(owner);
+		// for someone who joins later: the seats used before
+		if (!m_bStateShown)
+		{
+			m_bStateShown = true;
+			OnEjectedChanged();
+		}
+		UpdateKey(timeSlice);
+	}
+
+	override event protected bool OnTicksOnRemoteProxy() { return true; };
+
+	override void OnPostInit(IEntity owner)
+	{
+		m_sSeats.Split(" ", m_aSeatNames, true);
+		m_sCanopyBones.Split(" ", m_aBoneNames, true);
+		SetEventMask(owner, EntityEvent.FRAME);
+	}
+
+	override void OnDelete(IEntity owner)
+	{
+		ScriptCallQueue queue = GetGame().GetCallqueue();
+		queue.Remove(LaunchNext);
+		queue.Remove(CheckLeft);
+		queue.Remove(StartTrail);
+	}
+}
+
+//------------------------------------------------------------------------------------------------
+//! "Eject" in the cockpit (an ejection handle): everyone in an ejection seat leaves. For any occupant of one, so also
+//! for crew who are not flying. Set a Duration of about 1 s on it in the prefab, against pressing it by mistake.
+class R3D_EjectAction : ScriptedUserAction
+{
+	protected R3D_EjectionSeatComponent m_Seats;
+
+	override void Init(IEntity pOwnerEntity, GenericComponent pManagerComponent)
+	{
+		m_Seats = R3D_EjectionSeatComponent.Find(pOwnerEntity);
+	}
+
+	override bool CanBeShownScript(IEntity user)
+	{
+		return m_Seats && m_Seats.SeatOf(user) >= 0;
+	}
+
+	override bool CanBePerformedScript(IEntity user)
+	{
+		if (!m_Seats)
+			return false;
+		string why = m_Seats.WhyNoEject(user);
+		if (why.IsEmpty())
+			return true;
+		SetCannotPerformReason(why);
+		return false;
+	}
+
+	override bool GetActionNameScript(out string outName)
+	{
+		outName = "Eject";
+		return true;
+	}
+
+	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
+	{
+		// sent to every machine; only the server moves people
+		if (m_Seats && Replication.IsServer() && m_Seats.WhyNoEject(pUserEntity).IsEmpty())
+			m_Seats.EjectAll();
+	}
+}
