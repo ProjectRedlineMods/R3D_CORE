@@ -442,7 +442,7 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 		foreach (string name : m_aBoneNames)
 		{
 			TNodeId bone = anim.GetBoneIndex(name);
-			if (bone >= 0)
+			if (bone != -1)	// a bone id is a hash: it can be negative
 				anim.SetBoneMatrix(owner, bone, gone);
 		}
 	}
@@ -478,8 +478,6 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 	{
 		if (System.IsConsoleApp())
 			return;
-		if (m_bCanopyGone)
-			HideCanopy(owner);
 		// for someone who joins later: the seats used before
 		if (!m_bStateShown)
 		{
@@ -489,13 +487,20 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 		UpdateKey(timeSlice);
 	}
 
+	//! After the aircraft's animation has placed its bones for this frame
+	override void EOnPostFrame(IEntity owner, float timeSlice)
+	{
+		if (m_bCanopyGone && !System.IsConsoleApp())
+			HideCanopy(owner);
+	}
+
 	override event protected bool OnTicksOnRemoteProxy() { return true; };
 
 	override void OnPostInit(IEntity owner)
 	{
 		m_sSeats.Split(" ", m_aSeatNames, true);
 		m_sCanopyBones.Split(" ", m_aBoneNames, true);
-		SetEventMask(owner, EntityEvent.FRAME);
+		SetEventMask(owner, EntityEvent.FRAME | EntityEvent.POSTFRAME);
 	}
 
 	override void OnDelete(IEntity owner)

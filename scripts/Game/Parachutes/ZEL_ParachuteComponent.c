@@ -89,6 +89,12 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	[Attribute("0.7", UIWidgets.EditBox, "Drag area of the load falling with the canopy packed, m2 (a jumper in free fall about 0.7: about 50 m/s)", category: "Canopy")]
 	protected float m_fPackedArea;
 
+	[Attribute("0", UIWidgets.EditBox, "Most one canopy carries, kg: heavier cargo gets a cluster (0: the aircraft's own mass per canopy)", category: "Canopy")]
+	protected float m_fMaxLoad;
+
+	[Attribute("85", UIWidgets.EditBox, "Weight of a jumper without their equipment, kg. What they carry at the time is added, so a heavier load comes down faster", category: "Canopy")]
+	protected float m_fJumperMass;
+
 	[RplProp()]
 	protected float m_fOpenAfter = -1;			// s after release to open by itself (static line, cargo); -1 waits for Open()
 	[RplProp(onRplName: "OnOpenChanged")]
@@ -116,6 +122,8 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	protected float m_fOpenAnywayBelow;
 	[RplProp()]
 	protected float m_fLaunchOpenTime = -1;
+	protected float m_fLaunched;				// s of the push applied so far, where it is simulated
+	protected float m_fWeighIn;					// s until the jumper is weighed again
 	protected bool m_bLaunchStarted;			// where it is simulated: boarded, and the push has begun
 	protected bool m_bBoardFromSeat;			// the last boarding request was made from a seat in the aircraft
 	protected bool m_bStartVelocitySet;			// clustered canopies: a heavy load gets several (cargo)
@@ -243,7 +251,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	//! Where the jumper is simulated: still being pushed out of the aircraft
 	protected bool IsLaunching()
 	{
-		return m_bLaunchStarted && Now() - m_fDeployedAt < m_fLaunchTime;
+		return m_bLaunchStarted && m_fLaunched < m_fLaunchTime;
 	}
 
 	//! Launched at speed: the canopy waits until the airflow has slowed the jumper down, unless the ground is near
@@ -254,6 +262,17 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		if ((ph.GetVelocity() + WindVector()).Length() <= m_fOpenMaxSpeed)
 			return true;
 		return ph.GetVelocity()[1] < 0 && HeightAboveGround() < m_fOpenAnywayBelow;
+	}
+
+	//! kg one canopy carries (0: not set)
+	float GetMaxLoad()
+	{
+		return m_fMaxLoad;
+	}
+
+	float GetAreaScale()
+	{
+		return m_fAreaScale;
 	}
 
 	//! Server: a cluster of canopies, as for a heavy load (the area times this; at least 1)
@@ -282,12 +301,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		m_bJumper = ChimeraCharacter.Cast(load) != null;
 		if (m_bJumper)
 		{
-			Physics loadPhysics = load.GetPhysics();
-			if (loadPhysics)
-				m_fLoadMass = loadPhysics.GetMass();
-			// a character weighs in with their kit; its physics is off while seated
-			if (m_fLoadMass < 1)
-				m_fLoadMass = 110;
+			m_fLoadMass = JumperMass(load);
 			ApplyMass();
 			Physics ph = canopy.GetPhysics();
 			if (ph)
@@ -313,7 +327,12 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			PlaceOnLoad(load);
 			Physics lp = load.GetPhysics();
 			if (lp)
+			{
 				lp.SetActive(ActiveState.ACTIVE);
+				// more than one canopy carries: a cluster
+				if (m_fMaxLoad > 0)
+					m_fAreaScale = Math.Max(lp.GetMass() / m_fMaxLoad, 1);
+			}
 		}
 		m_fDeployedAt = Now();
 		Replication.BumpMe();
@@ -399,6 +418,36 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			return false;
 		RplComponent loadRpl = RplComponent.Cast(load.FindComponent(RplComponent));
 		return !loadRpl || loadRpl.IsOwner();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Kilograms hanging under a jumper's canopy: the jumper and everything they carry now
+	protected float JumperMass(IEntity jumper)
+	{
+		float mass = m_fJumperMass;
+		if (!jumper)
+			return mass;
+		SCR_InventoryStorageManagerComponent inventory = SCR_InventoryStorageManagerComponent.Cast(jumper.FindComponent(SCR_InventoryStorageManagerComponent));
+		if (inventory && inventory.GetCharacterStorage() && inventory.GetCharacterStorage().GetWeaponStorage())
+			mass += Math.Max(inventory.GetTotalWeightOfAllStorages(), 0);
+		return mass;
+	}
+
+	//! Where it is simulated: equipment dropped or taken on the way down counts within a second
+	protected void WeighJumper(float timeSlice)
+	{
+		m_fWeighIn -= timeSlice;
+		if (m_fWeighIn > 0)
+			return;
+		m_fWeighIn = 1;
+		IEntity jumper = GetLoad();
+		if (!jumper)
+			return;
+		float mass = JumperMass(jumper);
+		if (Math.AbsFloat(mass - m_fLoadMass) < 0.1)
+			return;
+		m_fLoadMass = mass;
+		ApplyMass();
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -575,7 +624,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		if (name.IsEmpty())
 			name = CLOTH_BONE;
 		TNodeId bone = anim.GetBoneIndex(name);
-		if (bone < 0)
+		if (bone == -1)	// a bone id is a hash: it can be negative
 			return false;
 		vector mat[4];
 		Math3D.MatrixIdentity4(mat);
@@ -725,9 +774,10 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 
 	//------------------------------------------------------------------------------------------------
 	//! The canopy's drag on the falling body, at the canopy (above the load: it hangs, and swings back under).
-	//! A jumper's canopy applies it as a force in the physics step; cargo, whose canopy has no body of its own, as an
-	//! impulse per frame.
-	protected void ApplyDrag(Physics ph, float timeSlice, bool asImpulse)
+	//! Always an impulse: a jumper's canopy once per physics step, cargo, whose canopy has no body of its own, once per
+	//! frame. A force given in EOnSimulate stays on for the frame's remaining steps, so it counted two or three times
+	//! over at a low frame rate.
+	protected void ApplyDrag(Physics ph, float timeSlice)
 	{
 		// the machine that simulates it times the opening (the server's spawn time is not shared)
 		if (m_fDeployedAt < 0)
@@ -740,14 +790,14 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		float packed = m_fPackedArea;
 		if (m_fLaunchPackedArea > 0)
 			packed = m_fLaunchPackedArea;
-		float area = packed;
+		float dragArea = packed;	// m2 times its drag coefficient (packed: 1)
 		vector centre = GetOwner().GetOrigin();
 		if (m_fOpenedAt >= 0)
 		{
 			float open = 1;
 			if (OpenTime() > 0)
 				open = Math.Clamp((Now() - m_fOpenedAt) / OpenTime(), 0, 1);
-			area = Math.Max(packed, m_fArea * m_fAreaScale * (m_fStartArea + (1 - m_fStartArea) * open * open));
+			dragArea = Math.Max(packed, m_fDragCoefficient * m_fArea * m_fAreaScale * (m_fStartArea + (1 - m_fStartArea) * open * open));
 			centre = GetOwner().CoordToParent(m_vCanopyCentre);
 		}
 		if (!m_bJumper && m_fOpenedAt >= 0)
@@ -766,21 +816,17 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		if (speed > 0.01)
 		{
 			float rho = ADM_InternationalStandardAtmosphere.GetValue(centre[1], ADM_ISAProperties.Density);	// takes metres (it converts to km itself)
-			float drag = 0.5 * rho * speed * speed * m_fDragCoefficient * area;
+			float drag = 0.5 * rho * speed * speed * dragArea;
 			// no more than stops the flow in one step: stable at any frame time
 			float dt = Math.Max(timeSlice, 0.001);
 			drag = Math.Min(drag, ph.GetMass() * speed / dt);
 			vector force = flow * (-drag / speed);
 			// with AlignCanopy turning the body the drag has no lever about the centre of mass: nothing swings the
 			// jumper or tumbles the cargo under the canopy
-			if (asImpulse && m_fAlignRate > 0)
+			if (m_fAlignRate > 0)
 				ph.ApplyImpulse(force * dt);
-			else if (asImpulse)
-				ph.ApplyImpulseAt(centre, force * dt);
-			else if (m_fAlignRate > 0)
-				ph.ApplyForce(force);
 			else
-				ph.ApplyForceAt(centre, force);
+				ph.ApplyImpulseAt(centre, force * dt);
 		}
 		// the load does not spin up
 		vector w = ph.GetAngularVelocity();
@@ -825,9 +871,15 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			m_bLaunchStarted = true;
 			m_fDeployedAt = Now();
 		}
+		WeighJumper(timeSlice);
+		// counted in simulated time, so the push is the same at any frame rate; the last step gives what is left of it
 		if (IsLaunching())
-			ph.ApplyForce(m_vLaunchAccel * ph.GetMass());
-		ApplyDrag(ph, timeSlice, false);
+		{
+			float push = Math.Min(timeSlice, m_fLaunchTime - m_fLaunched);
+			ph.ApplyImpulse(m_vLaunchAccel * (ph.GetMass() * push));
+			m_fLaunched += timeSlice;
+		}
+		ApplyDrag(ph, timeSlice);
 		AlignCanopy(ph, GetOwner());
 	}
 
@@ -930,7 +982,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			return;
 		if (!m_bJumper)
 		{
-			ApplyDrag(ph, timeSlice, true);
+			ApplyDrag(ph, timeSlice);
 			// cargo hangs under its canopy as one: the load is turned with the canopy against the airflow (upright
 			// until it opens, then leaning back at most m_fMaxTilt while the aircraft's speed bleeds off), not left
 			// to tumble under it
@@ -1137,7 +1189,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			Animation anim = canopy.GetAnimation();
 			if (anim)
 				m_iCollapseBone = anim.GetBoneIndex(m_sCollapseBone);
-			if (m_iCollapseBone < 0)
+			if (m_iCollapseBone == -1)
 			{
 				Print("ZEL_ParachuteComponent: no bone " + m_sCollapseBone + " to collapse the canopy", LogLevel.WARNING);
 				return;
@@ -1180,7 +1232,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		CollapseMatrix(angle, scale, flat, tip);
 		IEntity canopy = GetOwner();
 		vector res[4];
-		if (m_iCollapseBone >= 0)
+		if (m_iCollapseBone != -1)
 		{
 			// the bone's offset from its rest pose, in its own frame: rest^-1 * tip * rest
 			vector tipped[4];

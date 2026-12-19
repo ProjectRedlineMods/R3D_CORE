@@ -5,7 +5,8 @@ GenericEntity {
    Object "{51CCD3746A034DFA}Assets/R3D_Parachutes/R3D_Parachute_D1/R3D_Parachute_D1.xob"
   }
   RigidBody "{BAFAC90F7C934B60}" {
-   Mass 15
+   Mass 17.5
+   LinearDamping 0
    CenterOfMass 0 4 0
    ModelGeometry 1
   }
@@ -19,8 +20,9 @@ GenericEntity {
    m_fStreamRange 0
   }
   ZEL_ParachuteComponent "{3FA480A5D312A63C}" {
-   m_fDragCoefficient 1
-   m_fArea 75
+   m_fDragCoefficient 0.9
+   m_fArea 82.5
+   m_fMaxLoad 120
    m_vCanopyCentre 0 11 0
    m_fOpenTime 3.4
    m_fCollapseTime 3
