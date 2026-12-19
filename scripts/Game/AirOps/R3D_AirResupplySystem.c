@@ -717,7 +717,7 @@ class R3D_AirResupplyFlight
 				{
 					SetPhase(R3D_EAirResupplyPhase.TAXI_IN, now);
 					sys.NotifyFaction(GetFaction(), string.Format("The supply flight has landed at %1", BaseName()));
-					if (!m_AP.IsTaxiByTurnoff())
+					if (!m_AP.IsTaxiByTurnoff() && !m_AP.IsTurningBackOnRunway())
 						RunwayEndTurnIfMissed();
 				}
 				else if (mode == R3D_EAutopilotMode.OFF && OnGround())
