@@ -44,6 +44,6 @@ EjectableProjectile : "{C9A1612DC5340613}Prefabs/Weapons/Ammo/Ammo_Rocket_S5.et"
  }
  ProjectileModel "{4952BA80B5DFF5C1}Assets/Weapons/HeavyWeapons/AGM65/AGM65.xob"
  CartridgeModel "{4952BA80B5DFF5C1}Assets/Weapons/HeavyWeapons/AGM65/AGM65.xob"
- EjectorInterface EjectorInterfaceAGM65 "{6DBC13A7234303E2}" {
+ EjectorInterface R3D_EjectorInterfaceAGM65 "{6DBC13A7234303E2}" {
  }
 }

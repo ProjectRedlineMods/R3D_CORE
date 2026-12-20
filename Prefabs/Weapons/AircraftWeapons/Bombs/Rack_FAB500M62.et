@@ -45,7 +45,7 @@ GenericEntity : "{1B915F6E9787F965}Prefabs/Weapons/Core/RocketPod_Base.et" {
        DisablePhysicsInteraction 1
       }
      }
-     EjectorInterface EjectorInterfaceFAB500M62 "{27C7259BBAF07D8D}" {
+     EjectorInterface R3D_EjectorInterfaceFAB500M62 "{27C7259BBAF07D8D}" {
      }
      m_sDefaultAmmoPrefab "{D488DBEED1E04BF2}Prefabs/Weapons/Ammo/Ammo_Bomb_FAB500M62.et"
     }

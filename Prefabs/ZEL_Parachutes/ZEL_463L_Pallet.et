@@ -16,7 +16,7 @@ GenericEntity {
   R3D_LoadableCargoComponent "{6C130E0A1E730001}" {
    m_sDisplayName "463L pallet"
   }
-  NwkPlaneMovementComponent "{DD838235D20909D1}" {
+  R3D_NwkPlaneMovementComponent "{DD838235D20909D1}" {
    m_bInterpolate 1
    m_fStreamRange 0
   }

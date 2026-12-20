@@ -84,7 +84,7 @@ GenericEntity : "{F54F6C453A8CB478}Prefabs/Weapons/Core/MachineGun_Base.et" {
        RoundsPerMinute 300
       }
      }
-     MagazineWell MagazineWellFlarePod "{59EB6D963DF32B9B}" {
+     MagazineWell R3D_MagazineWellFlarePod "{59EB6D963DF32B9B}" {
      }
      BulletInitSpeedCoef 1.036
      DispersionDiameter 0.4

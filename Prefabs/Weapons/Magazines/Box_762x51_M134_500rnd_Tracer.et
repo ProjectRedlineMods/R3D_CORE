@@ -17,7 +17,7 @@ GenericEntity : "{4068585808DF8DF2}Prefabs/Weapons/Magazines/Box_127x99_M2_100rn
    }
   }
   MagazineComponent "{CA6BE4D6B4DAFD69}" {
-   MagazineWell MagazineWellM134 "{476AE746EC5FBEE9}" {
+   MagazineWell R3D_MagazineWellM134 "{476AE746EC5FBEE9}" {
    }
    UIInfo MagazineUIInfo "{57126733AA401586}" {
     Name "M134 Tracer Magazine"

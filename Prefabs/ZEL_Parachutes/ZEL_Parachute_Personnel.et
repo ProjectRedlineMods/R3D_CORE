@@ -14,7 +14,7 @@ GenericEntity {
   RplComponent "{D8B302C37FECD4B1}" {
    "Rpl State Override" Runtime
   }
-  NwkPlaneMovementComponent "{1D8A0A67EF59A336}" {
+  R3D_NwkPlaneMovementComponent "{1D8A0A67EF59A336}" {
    m_bInterpolate 1
    m_fStreamRange 0
   }

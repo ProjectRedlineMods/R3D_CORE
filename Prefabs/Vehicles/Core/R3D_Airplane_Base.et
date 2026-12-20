@@ -243,7 +243,7 @@ Vehicle : "{62F416029692CE40}Prefabs/Vehicles/Core/Wheeled_Base.et" {
   }
   ClimbingDataComponent "{5E9D64DF130A3985}" {
   }
-  NwkPlaneMovementComponent "{621E324C15881D2D}" {
+  R3D_NwkPlaneMovementComponent "{621E324C15881D2D}" {
   }
   SCR_BaseCompartmentManagerComponent "{20FB66C5DCB8DF72}" {
    CompartmentSlots {
