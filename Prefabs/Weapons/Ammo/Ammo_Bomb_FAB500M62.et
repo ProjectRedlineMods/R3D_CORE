@@ -10,7 +10,7 @@ EjectableProjectile : "{C0BDA86B5AA5648C}Prefabs/Weapons/Core/Ammo_Rocket_Base.e
    PROJECTILE_EFFECTS {
     ExplosionEffect "{0E170D3EE33B7619}" {
      EffectPrefab "{227754F1BDA28C70}Prefabs/Weapons/Warheads/Warhead_Bomb_FAB500M62.et"
-     ParticleEffect "{AD5DE75242B5E4DA}Particles/Weapons/HeavyWeapons/Mk82/Explosion_Mk82.ptc"
+     ParticleEffect ""
      SoundEvent "SOUND_EXPLOSION"
     }
    }

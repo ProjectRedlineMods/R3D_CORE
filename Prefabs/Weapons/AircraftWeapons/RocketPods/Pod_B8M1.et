@@ -336,5 +336,8 @@ GenericEntity : "{1B915F6E9787F965}Prefabs/Weapons/Core/RocketPod_Base.et" {
     }
    }
   }
+  R3D_StoreWeightComponent "{5E25B0A5C0D71002}" {
+   m_fEmptyKg 160
+  }
  }
 }
