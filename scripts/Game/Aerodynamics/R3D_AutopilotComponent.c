@@ -334,6 +334,9 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("0.03", UIWidgets.EditBox, "Aileron per degree a second of roll rate (damping)", category: "Gains")]
 	protected float m_fRollDamping;
 
+	[Attribute("0", UIWidgets.EditBox, "Aileron trim learnt while the bank stays off the wanted one, per degree and second: holds the wings against an uneven load (Su-25: 0.004). Without it the heavy wing keeps the aircraft banked and it drifts off the approach. 0: none", category: "Gains")]
+	protected float m_fAileronTrimRate;
+
 	[Attribute("0.5", UIWidgets.EditBox, "Largest aileron input", category: "Gains")]
 	protected float m_fMaxAileron;
 
@@ -558,6 +561,8 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected float m_fAileron;
 	protected float m_fElevatorHand;	// the smoothed part of the stick (attitude error and trim); the damping goes on top
 	protected float m_fAileronHand;
+	protected float m_fAileronTrim;	// steady aileron learnt against a pull to one side (m_fAileronTrimRate)
+	protected static const float TRIM_CLIMB_RATE = 4;	// ... learnt this much faster right after lift-off: the pull comes all at once, and a wing left low drifts it off the runway line
 	protected static const float RATE_FILTER_TIME = 0.03;	// seconds: the pitch and roll rates' filter
 	protected static const float LOW_BANK_START = 30;	// metres below the wanted height where the bank starts to shallow
 	protected static const float LOW_BANK_SPAN = 120;	// ... over this many metres more
@@ -2143,6 +2148,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			m_fAileron = 0;
 			m_fElevatorHand = 0;
 			m_fAileronHand = 0;
+			m_fAileronTrim = 0;
 			m_fRawFloor = 0;
 			m_fTerrainFloor = 0;
 			// (again) flown from here, e.g. this machine took the aircraft over or a pilot let go: a taxi or takeoff
@@ -2497,7 +2503,8 @@ class R3D_AutopilotComponent : ScriptComponent
 			float rr = m_fRollGainRefSpeed / Math.Max(airKmh, 50);
 			rollScale = Math.Clamp(rr * rr, m_fGainMinScale, 1);
 		}
-		m_fAileronHand += ((m_fWantBank - roll) * m_fRollGain * rollScale - m_fAileronHand) * k;
+		UpdateAileronTrim(m_fWantBank - roll, rollScale, !flare && !tawsHasStick && !stalled && !m_bUpset, timeSlice);
+		m_fAileronHand += ((m_fWantBank - roll) * m_fRollGain * rollScale + m_fAileronTrim - m_fAileronHand) * k;
 		m_fAileronHand = Math.Clamp(m_fAileronHand, -m_fMaxAileron, m_fMaxAileron);
 		float elevCmd = m_fElevatorHand - m_fPitchRate * pitchDamping;
 		// elevator trim: not wound further into a stop the stick is already at, nor during a stall recovery
@@ -2897,6 +2904,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		// the flying stick carries on from here if it lifts off again (a go-around from the runway)
 		m_fElevatorHand = Math.Clamp(m_fElevator + m_fPitchRate * m_fPitchDamping, -m_fMaxPush, 1);	// flight takes the damping off again
 		m_fAileronHand = Math.Clamp(m_fAileron + m_fRollRate * m_fRollDamping, -m_fMaxAileron, m_fMaxAileron);
+		m_fAileronTrim = 0;	// on the wheels: learnt afresh if it flies again
 
 		// steer at a point on the centreline ahead
 		vector dir, right;
@@ -3408,7 +3416,12 @@ class R3D_AutopilotComponent : ScriptComponent
 			}
 		}
 
-		float aileron = Math.Clamp(-roll * m_fRollGain - m_fRollRate * m_fRollDamping, -m_fMaxAileron, m_fMaxAileron);
+		// the pull of an uneven load is learnt from lift-off on, and carried on into the flight code
+		if (m_eTakeoffPhase == R3D_ETakeoffPhase.CLIMB)
+			UpdateAileronTrim(-roll, TRIM_CLIMB_RATE, m_fWheelAGL > 0.3, timeSlice);	// (not while settled back on the wheels)
+		else
+			m_fAileronTrim = 0;
+		float aileron = Math.Clamp(-roll * m_fRollGain + m_fAileronTrim - m_fRollRate * m_fRollDamping, -m_fMaxAileron, m_fMaxAileron);
 		float k = 1;
 		if (m_fStickSmoothing > 0)
 			k = Math.Clamp(timeSlice / m_fStickSmoothing, 0, 1);
@@ -3429,6 +3442,36 @@ class R3D_AutopilotComponent : ScriptComponent
 		return true;
 	}
 
+	//! Aileron trim: learnt in the air, not while rolling into a turn (far off the wanted bank and still rolling; far
+	//! off it but steady is a load the stick alone can't lift, so that is learnt), kept through the flare until the wheels
+	//! touch. (Its own function: the flying one is at the script compiler's 64 local variables.)
+	protected void UpdateAileronTrim(float bankErr, float rollScale, bool learn, float timeSlice)
+	{
+		// (the wheels' height is only kept up to date in a landing here; the takeoff run clears the trim itself)
+		if (m_fAileronTrimRate <= 0 || (m_eMode == R3D_EAutopilotMode.LAND && m_fWheelAGL < 0.1))
+		{
+			m_fAileronTrim = 0;
+			return;
+		}
+		if (!learn)
+			return;
+		// not wound further into a stop the stick is already at (what is asked of it, with and without the damping: the
+		// smoothed stick only creeps up to the stop)
+		float gain = rollScale;
+		if (m_eMode == R3D_EAutopilotMode.TAKEOFF && m_bInitialClimb)
+			gain = 1;	// flown on the unscaled roll gains
+		float asked = bankErr * m_fRollGain * gain + m_fAileronTrim;
+		float damping = m_fRollRate * m_fRollDamping * gain;
+		if (bankErr > 0 && Math.Max(asked, asked - damping) >= m_fMaxAileron)
+			return;
+		if (bankErr < 0 && Math.Min(asked, asked - damping) <= -m_fMaxAileron)
+			return;
+		if (Math.AbsFloat(bankErr) > 15 && Math.AbsFloat(m_fRollRate) > 3)
+			return;
+		m_fAileronTrim = Math.Clamp(m_fAileronTrim + Math.Clamp(bankErr, -15, 15) * m_fAileronTrimRate * rollScale * timeSlice, -m_fMaxAileron, m_fMaxAileron);
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! Share of the set pitch gains to use at this speed: (m_fGainRefSpeed / speed)^2 within the limits, 1 when off
 	float PitchGainScale(float kmh)
 	{
