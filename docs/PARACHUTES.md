@@ -18,9 +18,9 @@ The drag coefficients are worked out from each canopy's descent speed at its rat
 
 ## Cutting away
 
-A player under an open canopy can cut away from it: hold Backspace for 1 s (`R3D_ParachuteCutAway`; let go of it first
-after ejecting, it is the same key), or use the "Cut away" action. They fall from where they hang, with the game's own
-fall damage.
+A player under an open canopy can cut away from it: hold Backspace or Y on a gamepad for 1 s (`R3D_ParachuteCutAway`; let
+go of it first after ejecting, it is the same key), or use the "Cut away" action in front of them (first person only: the
+game shows no actions to a seated player in third person). They fall from where they hang, with the game's own fall damage.
 
 - A player who comes down into a tree (more than 2 m above the ground) hangs there until they cut away. The canopy slips
   clear of the branches first, at most 7 m to the side, so they do not come to rest on top of them.
