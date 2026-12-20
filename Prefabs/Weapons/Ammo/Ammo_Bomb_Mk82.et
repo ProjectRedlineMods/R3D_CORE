@@ -77,6 +77,6 @@ EjectableProjectile : "{C0BDA86B5AA5648C}Prefabs/Weapons/Core/Ammo_Rocket_Base.e
  coords 4.138 2.907 3.456
  ProjectileModel "{4501657F53D0F1DE}Assets/Weapons/HeavyWeapons/Mk82/Mk82.xob"
  CartridgeModel "{4501657F53D0F1DE}Assets/Weapons/HeavyWeapons/Mk82/Mk82.xob"
- EjectorInterface EjectorInterfaceMk82 "{64C506A5381281A6}" {
+ EjectorInterface R3D_EjectorInterfaceMk82 "{64C506A5381281A6}" {
  }
 }

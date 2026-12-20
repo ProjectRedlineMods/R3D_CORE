@@ -1,7 +1,7 @@
 // 70 mm Hydra rocket
-class EjectorInterfaceMk82Class {};
-EjectorInterfaceMk82Class EjectorInterfaceMk82Source;
+class R3D_EjectorInterfaceMk82Class {};
+R3D_EjectorInterfaceMk82Class EjectorInterfaceMk82Source;
 
-class EjectorInterfaceMk82 : BaseEjectorInterface
+class R3D_EjectorInterfaceMk82 : BaseEjectorInterface
 {
 }

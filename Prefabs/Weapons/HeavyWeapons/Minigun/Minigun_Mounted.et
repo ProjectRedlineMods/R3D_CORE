@@ -94,7 +94,7 @@ GenericEntity : "{9CF19D872D4D1C00}Prefabs/Weapons/HeavyWeapons/HMG_M2HB_pintle.
        RoundsPerMinute 1000
       }
      }
-     MagazineWell MagazineWellM134 "{476AE746AB0E8948}" {
+     MagazineWell R3D_MagazineWellM134 "{476AE746AB0E8948}" {
      }
      DispersionDiameter 0.6
      DispersionRange 100

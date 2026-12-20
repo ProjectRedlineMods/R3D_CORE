@@ -37,6 +37,6 @@ EjectableProjectile : "{C9A1612DC5340613}Prefabs/Weapons/Ammo/Ammo_Rocket_S5.et"
  }
  ProjectileModel "{5B67D065CB397695}Assets/Weapons/Ammo/Rockets/S8KOM/S8KOM_flight.xob"
  CartridgeModel "{1C6A09A458719813}Assets/Weapons/Ammo/Rockets/S8KOM/S8KOM.xob"
- EjectorInterface EjectorInterfaceS8KOM "{9EFD891C612CABFA}" {
+ EjectorInterface R3D_EjectorInterfaceS8KOM "{9EFD891C612CABFA}" {
  }
 }

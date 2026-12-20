@@ -34,7 +34,7 @@ Projectile : "{C0BDA86B5AA5648C}Prefabs/Weapons/Core/Ammo_Rocket_Base.et" {
    }
   }
   MagazineComponent "{50F6614BB5D5B0A8}" {
-   MagazineWell MagazineWellFlarePod "{59D28BCE37FE4FFA}" {
+   MagazineWell R3D_MagazineWellFlarePod "{59D28BCE37FE4FFA}" {
    }
    UIInfo MagazineUIInfo "{560AE4EBFA0176D4}" {
     Name "#AR-Magazine_PG7VM_Name"

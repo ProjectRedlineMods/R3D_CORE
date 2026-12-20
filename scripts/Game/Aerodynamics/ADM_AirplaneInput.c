@@ -443,8 +443,8 @@ class ADM_AirplaneInput : ScriptComponent
 	}
 	
 	//------------------------------------------------------------------------------------------------
-	// Fire button. Since Reforger 1.9 the vanilla turret controller no longer reacts to the
-	// VehicleFire action, so pull the trigger of the weapon racks the pilot controls (turrets the
+	// Fire button (R3D_VehicleFire). Since Reforger 1.9 the vanilla turret controller no longer reacts to a
+	// vehicle fire action, so pull the trigger of the weapon racks the pilot controls (turrets the
 	// pilot compartment auto-connects to, e.g. "WeaponsRack") directly.
 	protected bool m_bWeaponFireInput;
 	protected float m_fLastFireInputTime = -1;
@@ -643,7 +643,7 @@ class ADM_AirplaneInput : ScriptComponent
 		inputManager.AddActionListener("R3D_AirplaneHandBrake",			EActionTrigger.VALUE,  HandBrake);
 		inputManager.AddActionListener("R3D_AirplaneParkingBrake",		EActionTrigger.DOWN,   ParkingBrake);
 		inputManager.AddActionListener("R3D_AirplaneAdjustFOV",			EActionTrigger.VALUE,  AdjustFOV);
-		inputManager.AddActionListener("VehicleFire",					EActionTrigger.VALUE,  WeaponFire);
+		inputManager.AddActionListener("R3D_VehicleFire",					EActionTrigger.VALUE,  WeaponFire);
 		
 		for (int i = 0; i < m_AirplaneController.m_fSteeringForwardStrength.Count(); i++)
 		{

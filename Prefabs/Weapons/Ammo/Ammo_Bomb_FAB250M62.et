@@ -77,6 +77,6 @@ EjectableProjectile : "{C0BDA86B5AA5648C}Prefabs/Weapons/Core/Ammo_Rocket_Base.e
  }
  ProjectileModel "{450B4A865E8AA761}Assets/Weapons/HeavyWeapons/FAB250M62/FAB250M62.xob"
  CartridgeModel "{450B4A865E8AA761}Assets/Weapons/HeavyWeapons/FAB250M62/FAB250M62.xob"
- EjectorInterface EjectorInterfaceFAB250M62 "{B5248458EA01E1E4}" {
+ EjectorInterface R3D_EjectorInterfaceFAB250M62 "{B5248458EA01E1E4}" {
  }
 }
