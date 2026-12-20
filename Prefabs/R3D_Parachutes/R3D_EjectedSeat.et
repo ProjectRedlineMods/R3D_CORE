@@ -1,0 +1,9 @@
+GenericEntity {
+ ID "5E3C7A10C07A0501"
+ components {
+  MeshObject "{5E3C7A10C07A0502}" {
+  }
+  Hierarchy "{5E3C7A10C07A0503}" {
+  }
+ }
+}

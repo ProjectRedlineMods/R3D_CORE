@@ -34,7 +34,20 @@ they leave. For the action (gamepads, crew who do not fly), add a context at the
      Duration 1
     }
 
-`m_sLaunchSound` and `m_sLaunchSoundEvent` are empty by default: the launch is silent until an aircraft sets them.
+## The aircraft's own seat, effects and sound
+
+Everything here is optional. Offsets are right, up, forward in metres.
+
+| Setting | What it does |
+|---|---|
+| `m_sSeatModel` | The seat (a `.xob`, or a prefab with `Hierarchy` and without `RplComponent` and `RigidBody`). It goes up under the occupant and falls away when the parachute opens |
+| `m_vSeatModelOffset`, `m_vSeatModelAngles` | Where it sits against the occupant's feet as they hang under the packed parachute, and how it is turned |
+| `m_sSeatBones` | The bones of the seats in the cockpit, in the order the seats leave. Each is gone once its seat has left, so the cockpit seat must be weighted to a bone of its own |
+| `m_sCanopyEffect`, `m_vCanopyEffectOffset` | Particles as the cockpit canopy goes (none by default) |
+| `m_sBlastEffect`, `m_sLaunchEffect`, `m_vLaunchEffectOffset` | Particles once as the seat leaves, and the trail while it is pushed. The offset puts them at the bottom of the seat |
+| `m_sLaunchSound`, `m_sLaunchSoundEvent` | The launch sound: the game's rocket pod shot by default |
+
+The seat is a picture on every machine (`R3D_EjectedSeat`): it has no physics and is removed 20 s after it fell away.
 
 ## From script
 
