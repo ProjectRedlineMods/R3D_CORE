@@ -12,7 +12,7 @@
 //! Who runs what:
 //! - the server spawns the canopy (Deploy); a jumper's canopy is given to the jumper's player
 //! - the machine that simulates the falling body applies the drag: the canopy's owner for a jumper, the load's owner
-//!   for cargo; positions reach the others through NwkPlaneMovementComponent on the canopy and on the cargo prefabs
+//!   for cargo; positions reach the others through R3D_NwkPlaneMovementComponent on the canopy and on the cargo prefabs
 //! - the jumper boards on their own machine, from replicated state (not a one-off message, which could arrive before
 //!   the canopy exists there)
 //! - on landing the simulating machine lets its jumper out and tells the server, which collapses and removes the canopy
@@ -1394,7 +1394,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 
 	protected void StopRemotePlacement()
 	{
-		NwkPlaneMovementComponent movement = NwkPlaneMovementComponent.Cast(GetOwner().FindComponent(NwkPlaneMovementComponent));
+		R3D_NwkPlaneMovementComponent movement = R3D_NwkPlaneMovementComponent.Cast(GetOwner().FindComponent(R3D_NwkPlaneMovementComponent));
 		if (movement)
 			movement.SetRemotePlacement(false);
 	}

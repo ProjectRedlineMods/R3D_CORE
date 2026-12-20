@@ -9,7 +9,7 @@ GenericEntity : "{E045E14D186D580F}Prefabs/Weapons/Magazines/Box_762x54_PK_100rn
    }
   }
   MagazineComponent "{CA6BE4D6B4DAFD69}" {
-   MagazineWell MagazineWellFlarePod "{05B3A6C898CC88E4}" {
+   MagazineWell R3D_MagazineWellFlarePod "{05B3A6C898CC88E4}" {
    }
    UIInfo MagazineUIInfo "{57126733AA401586}" {
     Name "#AR-Magazine_PKM_Name"

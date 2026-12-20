@@ -26,7 +26,7 @@ Decisions already made:
 | Control inputs | `ADM_AirplaneInput.GetInput(ADM_InputType)` is the single read point for every control surface. Terrain awareness already overrides it during a fly-up | `ADM_AirplaneInput.c:71` |
 | Player gate | Every input setter returns early unless `IsControlActive()`, which needs the **local player** in a piloting seat. On a dedicated server with an AI pilot it is always false | `ADM_AirplaneInput.c:379` |
 | Ground handling | Brakes, parking hold and nosewheel steering run in `EOnSimulate`, only where `RplComponent.IsOwner()` | `ADM_AirplaneInput.c:467` |
-| Network | The owner sends its transform every 50 ms; the server rebroadcasts; proxies interpolate | `NwkPlaneMovementComponent.c` |
+| Network | The owner sends its transform every 50 ms; the server rebroadcasts; proxies interpolate | `R3D_NwkPlaneMovementComponent.c` |
 | Weapons | Stores release, ripple and group fire through `R3D_StoresFire`, triggered from `WeaponFire` (player input) | `Weapons/R3D_StoresFire.c` |
 | Terrain awareness | Down ray, forward ray fan, escape prediction, automatic fly-up. Reusable as the autopilot's safety net and terrain sensor | `Cockpit/R3D_TerrainAwarenessComponent.c` |
 | Aircraft systems | Power, APU, engine start, gear, ramp states, cargo slot loading | `Vehicles/Miscellaneous/R3D_Toggle*.c`, `R3D_LoadAircraftCargoAction.c` |
@@ -97,7 +97,7 @@ Appendix A has the exact API references.
 ```
 
 Principles:
-- **Server only.** The aircraft is owned by the server while AI fly it. The autopilot runs only where `RplComponent.IsOwner()` is true. Clients see it through `NwkPlaneMovementComponent`, unchanged.
+- **Server only.** The aircraft is owned by the server while AI fly it. The autopilot runs only where `RplComponent.IsOwner()` is true. Clients see it through `R3D_NwkPlaneMovementComponent`, unchanged.
 - **One input seam.** The autopilot never presses keys. `ADM_AirplaneInput.GetInput()` asks, in priority order: TAWS fly-up, then autopilot, then player. Ground controls (brakes, steering, parking brake, reverse) and gear, flaps, ramp and weapon release get the same treatment through new autopilot-aware setters. This replaces the test-only `R3D_TestSet*` hooks with a real Core API.
 - **Data, not code, per aircraft.** Control-law gains, pull and roll signs, approach speeds, flap schedules and drop speeds live in an `R3D_AutopilotProfile` config on each aircraft prefab, so the A-10, C-130 and later aircraft share one autopilot.
 - **Everything is a flight plan.** CAS, air drop, airfield resupply and editor missions all compile to the same waypoint list with actions. The request systems only choose and fill a template.
@@ -350,7 +350,7 @@ These are the same as the air drop, but:
 
 ## 5. Multiplayer and performance
 - **Ownership:** AI aircraft are server-owned. Check the ownership hand-off if a player takes the seat of an AI aircraft. The default is to lock the pilot seats with `SetCompartmentAccessible(false)` while the AI fly.
-- **Network:** `NwkPlaneMovementComponent` sends 20 updates a second, using unreliable RPCs through the server. That is fine for one or two aircraft, but measure bandwidth with 60+ players. An option is to lower the rate when the aircraft is far from every player.
+- **Network:** `R3D_NwkPlaneMovementComponent` sends 20 updates a second, using unreliable RPCs through the server. That is fine for one or two aircraft, but measure bandwidth with 60+ players. An option is to lower the rate when the aircraft is far from every player.
 - **Autopilot load:**
   - The autopilot runs every frame on the server only, for at most a few aircraft.
   - TAWS traces stay at 5 Hz.

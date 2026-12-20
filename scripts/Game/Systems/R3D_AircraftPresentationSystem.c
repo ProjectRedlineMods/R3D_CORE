@@ -5,7 +5,7 @@
 //! near the camera and drew nothing, and a camera following close outside saw it jitter.
 class R3D_AircraftPresentationSystem : GameSystem
 {
-	protected ref array<NwkPlaneMovementComponent> m_aMovement = {};
+	protected ref array<R3D_NwkPlaneMovementComponent> m_aMovement = {};
 	protected ref array<R3D_HUDComponent> m_aHUDs = {};
 
 	override static void InitInfo(WorldSystemInfo outInfo)
@@ -23,13 +23,13 @@ class R3D_AircraftPresentationSystem : GameSystem
 	}
 
 	// removal only clears the slot (it may happen during an update); cleared slots are dropped after each update
-	void RegisterMovement(NwkPlaneMovementComponent c)
+	void RegisterMovement(R3D_NwkPlaneMovementComponent c)
 	{
 		if (c && m_aMovement.Find(c) == -1)
 			m_aMovement.Insert(c);
 	}
 
-	void UnregisterMovement(NwkPlaneMovementComponent c)
+	void UnregisterMovement(R3D_NwkPlaneMovementComponent c)
 	{
 		int i = m_aMovement.Find(c);
 		if (i != -1)
@@ -53,7 +53,7 @@ class R3D_AircraftPresentationSystem : GameSystem
 	{
 		if (args.GetPoint() == WorldSystemPoint.AfterPhysics)
 		{
-			foreach (NwkPlaneMovementComponent m : m_aMovement)
+			foreach (R3D_NwkPlaneMovementComponent m : m_aMovement)
 			{
 				if (m)
 					m.PlaceRemote();
