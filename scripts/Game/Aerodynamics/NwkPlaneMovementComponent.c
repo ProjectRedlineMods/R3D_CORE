@@ -213,13 +213,15 @@ class NwkPlaneMovementComponent : ScriptGameComponent
 					m_iRestSends++;
 				vector mat[4];
 				owner.GetTransform(mat);
+				vector turn;
+				float turnW = PackRotation(mat, turn);
 				// the server, when it simulates the aircraft (AI, autopilot, empty), broadcasts directly instead of
 				// sending an RPC to itself; a client owner sends to the server, which applies it and broadcasts
 				float stamp = owner.GetWorld().GetWorldTime();
 				if (Replication.IsServer())
-					Rpc(Rpc_Broadcast_ReceiveNewStates, mat, physics.GetVelocity(), physics.GetAngularVelocity(), stamp);
+					Rpc(Rpc_Broadcast_ReceiveNewStates, mat[3], turn, turnW, physics.GetVelocity(), physics.GetAngularVelocity(), stamp);
 				else
-					Rpc(Rpc_Server_ReceiveNewStates, mat, physics.GetVelocity(), physics.GetAngularVelocity(), stamp);
+					Rpc(Rpc_Server_ReceiveNewStates, mat[3], turn, turnW, physics.GetVelocity(), physics.GetAngularVelocity(), stamp);
 				m_fLastSendTime = curTime;
 			}
 		}
@@ -362,18 +364,49 @@ class NwkPlaneMovementComponent : ScriptGameComponent
 			m_vShownOffset = vector.Zero;
 	}
 
-	[RplRpc(RplChannel.Unreliable, RplRcver.Server)]
-	void Rpc_Server_ReceiveNewStates(vector mat[4], vector velocity, vector angularVelocity, float stamp)
+	// The rotation is sent as a quaternion at full precision, not as three axes: 56 bytes an update instead of 76, and the
+	// same rotation drawn (the receiver turned the axes into a quaternion anyway)
+	//! The rotation of mat as a quaternion: x, y, z in turn, w returned
+	protected static float PackRotation(vector mat[4], out vector turn)
 	{
+		vector rot[3];
+		rot[0] = mat[0];
+		rot[1] = mat[1];
+		rot[2] = mat[2];
+		float q[4];
+		Math3D.MatrixToQuat(rot, q);
+		turn = Vector(q[0], q[1], q[2]);
+		return q[3];
+	}
+
+	protected void ApplyUpdate(vector pos, vector turn, float turnW, vector velocity, vector angularVelocity, float stamp)
+	{
+		float q[4];
+		q[0] = turn[0];
+		q[1] = turn[1];
+		q[2] = turn[2];
+		q[3] = turnW;
+		vector rot[3];
+		Math3D.QuatToMatrix(q, rot);
+		vector mat[4];
+		mat[0] = rot[0];
+		mat[1] = rot[1];
+		mat[2] = rot[2];
+		mat[3] = pos;
 		UpdateStateInformation(mat, velocity, angularVelocity, stamp);
-		Rpc(Rpc_Broadcast_ReceiveNewStates, mat, velocity, angularVelocity, stamp);
+	}
+
+	[RplRpc(RplChannel.Unreliable, RplRcver.Server)]
+	void Rpc_Server_ReceiveNewStates(vector pos, vector turn, float turnW, vector velocity, vector angularVelocity, float stamp)
+	{
+		ApplyUpdate(pos, turn, turnW, velocity, angularVelocity, stamp);
+		Rpc(Rpc_Broadcast_ReceiveNewStates, pos, turn, turnW, velocity, angularVelocity, stamp);
 	}
 	
 	// not back to the owner, which sent it (and would discard it): one stream fewer per client-owned aircraft
 	[RplRpc(RplChannel.Unreliable, RplRcver.Broadcast, RplCondition.NoOwner)]
-	void Rpc_Broadcast_ReceiveNewStates(vector mat[4], vector velocity, vector angularVelocity, float stamp)
+	void Rpc_Broadcast_ReceiveNewStates(vector pos, vector turn, float turnW, vector velocity, vector angularVelocity, float stamp)
 	{
-		UpdateStateInformation(mat, velocity, angularVelocity, stamp);
+		ApplyUpdate(pos, turn, turnW, velocity, angularVelocity, stamp);
 	}
 }
-
