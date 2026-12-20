@@ -1,5 +1,6 @@
 Unreleased (Arma Reforger 1.9.0.42 compatibility)
 Added: Ejection seats (R3D_EjectionSeatComponent, R3D_EjectAction, eject key), see docs/EJECTION_SEATS.md
+Added: Ejection launch sound, and settings for an aircraft's own ejection seat model, seat bones and effects, see docs/EJECTION_SEATS.md
 Changed: Parachutes come down by the jumper's current carried weight and each canopy's own values, see docs/PARACHUTES.md
 Added: Players can cut away from their parachute (hold Backspace, or the Cut away action) and fall with normal fall damage; trees catch players until they do, see docs/PARACHUTES.md
 Fixed: ADM_FixedWingSimulationSystem now declares InitInfo (was treated as abstract and never created, so fixed-wing flight model did not run)

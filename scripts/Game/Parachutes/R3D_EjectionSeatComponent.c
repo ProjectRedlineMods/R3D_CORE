@@ -29,6 +29,24 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 	[Attribute("0.3", desc: "Seconds from the canopy going to the first seat leaving", category: "Cockpit canopy")]
 	protected float m_fCanopyDelay;
 
+	[Attribute("", UIWidgets.ResourceNamePicker, "Particles once where the canopy was, as it goes", "ptc", category: "Cockpit canopy")]
+	protected ResourceName m_sCanopyEffect;
+
+	[Attribute("0 0 0", UIWidgets.Coords, "Where those particles start, in the aircraft's frame", category: "Cockpit canopy")]
+	protected vector m_vCanopyEffectOffset;
+
+	[Attribute("", UIWidgets.ResourceNamePicker, "The aircraft's own ejection seat: it goes up under the occupant and falls away when the parachute opens. A model, or a prefab with Hierarchy and without RplComponent and RigidBody (empty: no seat is shown)", "xob et", category: "Seat model")]
+	protected ResourceName m_sSeatModel;
+
+	[Attribute("0 0 0", UIWidgets.Coords, "Where the seat model sits against the origin (feet) of the occupant under the packed parachute: right, up, forward", category: "Seat model")]
+	protected vector m_vSeatModelOffset;
+
+	[Attribute("0 0 0", UIWidgets.Coords, "How the seat model is turned against the aircraft (yaw pitch roll, degrees)", category: "Seat model")]
+	protected vector m_vSeatModelAngles;
+
+	[Attribute("", desc: "Bones of the seats in the cockpit, separated by spaces, in the order the seats leave: each is gone once its seat has left (empty: they stay)", category: "Seat model")]
+	protected string m_sSeatBones;
+
 	[Attribute("110", desc: "Acceleration of the launch along the aircraft's up axis, m/s2", category: "Launch")]
 	protected float m_fLaunchAcceleration;
 
@@ -41,10 +59,13 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 	[Attribute("{3D36027A37FD85EC}Particles/Weapon/Muzzle_Rocket_Pod_UB1657_Back.ptc", UIWidgets.ResourceNamePicker, "Particles once at the seat as it leaves", "ptc", category: "Launch")]
 	protected ResourceName m_sBlastEffect;
 
-	[Attribute("", UIWidgets.ResourceNamePicker, "Audio project with the launch sound", "acp", category: "Launch")]
+	[Attribute("0 0 0", UIWidgets.Coords, "Where both launch particles start, against the occupant (right, up, forward): the bottom of the seat", category: "Launch")]
+	protected vector m_vLaunchEffectOffset;
+
+	[Attribute("{4623A5BCFEA997F1}Sounds/Weapons/AircraftWeapons/RocketPods/Weapons_RocketPods_Generic_Shot.acp", UIWidgets.ResourceNamePicker, "Audio project with the launch sound", "acp", category: "Launch")]
 	protected ResourceName m_sLaunchSound;
 
-	[Attribute("", desc: "Sound event of the launch in that audio project", category: "Launch")]
+	[Attribute("SOUND_SHOT", desc: "Sound event of the launch in that audio project", category: "Launch")]
 	protected string m_sLaunchSoundEvent;
 
 	[Attribute("{9B197C3BB5E6B3D9}Prefabs/ZEL_Parachutes/ZEL_Parachute_Personnel.et", UIWidgets.ResourceNamePicker, "Parachute for an occupant whose faction has no entry in R3D_ParachuteCatalog", "et", category: "Parachute")]
@@ -71,13 +92,14 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 	static const string EJECT_ACTION = "R3D_AirplaneEject";
 	static const float BOARD_TIME = 4.5;		// s: ZEL_ParachuteComponent gives up on an occupant who has not boarded after 4
 
-	[RplProp()]
+	[RplProp(onRplName: "OnCanopyChanged")]
 	protected bool m_bCanopyGone;
 	[RplProp(onRplName: "OnEjectedChanged")]
 	protected int m_iUsedSeats;					// bit n: seat n of GetSeats has left
 
 	protected ref array<string> m_aSeatNames = {};
 	protected ref array<string> m_aBoneNames = {};
+	protected ref array<string> m_aSeatBoneNames = {};
 	protected ref array<int> m_aQueue = {};		// server: seats still to leave (index in GetSeats)
 	protected ZEL_ParachuteComponent m_Leaving;	// server: the parachute whose occupant is still boarding
 	protected vector m_vLeftFrom;
@@ -85,6 +107,7 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 	protected float m_fNextLaunchAt;			// server: world time, s
 	protected bool m_bTicking;					// server: LaunchNext is scheduled
 	protected int m_iClosedSeats;				// this machine: seats this component has made inaccessible
+	protected int m_iHiddenSeats;				// this machine: seats whose bones are shrunk away
 	protected bool m_bStateShown;
 	protected float m_fHeld;
 	protected bool m_bKeySpent;					// asked for already: the key has to be let go first
@@ -242,6 +265,7 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 		{
 			m_bCanopyGone = true;
 			Replication.BumpMe();
+			OnCanopyChanged();
 			m_fNextLaunchAt = Now() + m_fCanopyDelay;
 		}
 		if (!m_bTicking)
@@ -384,6 +408,7 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 	{
 		if (System.IsConsoleApp())
 			return;
+		at = at + GetOwner().VectorToParent(m_vLaunchEffectOffset);
 		if (!m_sLaunchSound.IsEmpty())
 		{
 			vector mat[4];
@@ -399,25 +424,43 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 			blast.Transform[3] = at;
 			ParticleEffectEntity.SpawnParticleEffect(m_sBlastEffect, blast);
 		}
-		if (!m_sLaunchEffect.IsEmpty())
+		if (!m_sLaunchEffect.IsEmpty() || !m_sSeatModel.IsEmpty())
 			StartTrail(parachute, 0);
 	}
 
-	//! The parachute can reach this machine a moment after the message
+	//! Every machine, as the canopy goes. Someone who joins later does not see the particles.
+	protected void OnCanopyChanged()
+	{
+		if (!m_bCanopyGone || m_sCanopyEffect.IsEmpty() || System.IsConsoleApp() || (!m_bStateShown && !Replication.IsServer()))
+			return;
+		ParticleEffectEntitySpawnParams spawn = new ParticleEffectEntitySpawnParams();
+		spawn.TransformMode = ETransformMode.WORLD;
+		GetOwner().GetWorldTransform(spawn.Transform);
+		spawn.Transform[3] = GetOwner().CoordToParent(m_vCanopyEffectOffset);
+		ParticleEffectEntity.SpawnParticleEffect(m_sCanopyEffect, spawn);
+	}
+
+	//! The seat model and the trail, on the parachute. It can reach this machine a moment after the message
 	protected void StartTrail(RplId parachute, int tries)
 	{
 		RplComponent rpl = RplComponent.Cast(Replication.FindItem(parachute));
 		if (!rpl)
 		{
-			if (tries < 10)
+			if (tries < 60)
 				GetGame().GetCallqueue().CallLater(StartTrail, 50, false, parachute, tries + 1);
 			return;
 		}
+		if (!m_sSeatModel.IsEmpty())
+			R3D_EjectedSeat.Show(rpl.GetEntity(), m_sSeatModel, m_vSeatModelOffset, m_vSeatModelAngles);
+		// half a second late the push is over: no trail any more
+		if (m_sLaunchEffect.IsEmpty() || tries > 10)
+			return;
 		ParticleEffectEntitySpawnParams spawn = new ParticleEffectEntitySpawnParams();
 		spawn.Parent = rpl.GetEntity();
 		spawn.UseFrameEvent = true;
 		// the trail points out of the effect's forward axis: down, out of the bottom of the seat
 		Math3D.AnglesToMatrix("0 -90 0", spawn.Transform);
+		spawn.Transform[3] = m_vLaunchEffectOffset;
 		ParticleEffectEntity trail = ParticleEffectEntity.SpawnParticleEffect(m_sLaunchEffect, spawn);
 		if (trail)
 			GetGame().GetCallqueue().CallLater(StopTrail, m_fLaunchTime * 1000, false, trail);
@@ -429,22 +472,51 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 			trail.StopEmission();
 	}
 
-	//! The canopy's bones, shrunk to nothing. Set every frame: the aircraft's animation writes them too.
-	protected void HideCanopy(IEntity owner)
+	//! The bones of the canopy and of the seats that have left, shrunk to nothing. Set every frame: the aircraft's
+	//! animation writes them too.
+	protected void HideBones(IEntity owner)
+	{
+		if (m_bCanopyGone)
+		{
+			foreach (string name : m_aBoneNames)
+				ScaleBone(owner, name, 0.001);
+		}
+		array<BaseCompartmentSlot> seats = {};
+		if (!m_aSeatBoneNames.IsEmpty())
+			GetSeats(seats);
+		foreach (int i, string seatBone : m_aSeatBoneNames)
+		{
+			int bit = 1 << i;
+			if (IsSeatUsed(i))
+			{
+				// still sitting in it: the seat leaves with them
+				if (!(m_iHiddenSeats & bit) && i < seats.Count() && seats[i].GetOccupant())
+					continue;
+				ScaleBone(owner, seatBone, 0.001);
+				m_iHiddenSeats = m_iHiddenSeats | bit;
+			}
+			else if (m_iHiddenSeats & bit)
+			{
+				// the occupant did not leave after all
+				ScaleBone(owner, seatBone, 1);
+				m_iHiddenSeats = m_iHiddenSeats & ~bit;
+			}
+		}
+	}
+
+	protected void ScaleBone(IEntity owner, string name, float scale)
 	{
 		Animation anim = owner.GetAnimation();
 		if (!anim)
 			return;
-		vector gone[4];
-		Math3D.MatrixIdentity4(gone);
+		TNodeId bone = anim.GetBoneIndex(name);
+		if (bone == -1)	// a bone id is a hash: it can be negative
+			return;
+		vector mat[4];
+		Math3D.MatrixIdentity4(mat);
 		for (int i = 0; i < 3; i++)
-			gone[i] = gone[i] * 0.001;
-		foreach (string name : m_aBoneNames)
-		{
-			TNodeId bone = anim.GetBoneIndex(name);
-			if (bone != -1)	// a bone id is a hash: it can be negative
-				anim.SetBoneMatrix(owner, bone, gone);
-		}
+			mat[i] = mat[i] * scale;
+		anim.SetBoneMatrix(owner, bone, mat);
 	}
 
 	//! The local player flies this aircraft from an ejection seat and holds the eject key
@@ -490,8 +562,8 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 	//! After the aircraft's animation has placed its bones for this frame
 	override void EOnPostFrame(IEntity owner, float timeSlice)
 	{
-		if (m_bCanopyGone && !System.IsConsoleApp())
-			HideCanopy(owner);
+		if ((m_bCanopyGone || m_iHiddenSeats != 0) && !System.IsConsoleApp())
+			HideBones(owner);
 	}
 
 	override event protected bool OnTicksOnRemoteProxy() { return true; };
@@ -500,6 +572,7 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 	{
 		m_sSeats.Split(" ", m_aSeatNames, true);
 		m_sCanopyBones.Split(" ", m_aBoneNames, true);
+		m_sSeatBones.Split(" ", m_aSeatBoneNames, true);
 		SetEventMask(owner, EntityEvent.FRAME | EntityEvent.POSTFRAME);
 	}
 
