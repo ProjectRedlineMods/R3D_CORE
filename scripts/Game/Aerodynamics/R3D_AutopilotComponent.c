@@ -128,6 +128,9 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("0.1", desc: "Crosswind landing: rudder (0..1) per degree the nose is off the runway heading, below m_fDecrabHeight")]
 	protected float m_fDecrabGain;
 
+	[Attribute("0", UIWidgets.CheckBox, "Crosswind landing: hold the centreline with the crab all the way down the flare, instead of letting the track follow the nose as the wheels come down (which drifts a heavy aircraft with a long flare downwind). Use with m_fDecrabHeight", category: "Landing")]
+	protected bool m_bFlareHoldLine;
+
 	[Attribute("0", desc: "Rudder (0..1) taken off per degree a second the nose is swinging, in the flare alignment and on the landing roll. 0: none. For an aircraft whose rudder swings the nose from side to side on the runway at speed (a strong crosswind)")]
 	protected float m_fYawDamping;
 
@@ -234,6 +237,9 @@ class R3D_AutopilotComponent : ScriptComponent
 
 	[Attribute("0", UIWidgets.EditBox, "Landing roll: nose wheel steering learned against a steady pull to one side, per degree off and second (C-130: 0.03). 0: none; on a light aircraft it overshoots in a crosswind", category: "Landing")]
 	protected float m_fRolloutSteerLearn;
+
+	[Attribute("0", UIWidgets.EditBox, "Landing roll: nose wheel steering taken off per degree a second the nose is already turning, so it does not weave or swing round in a crosswind (0.02 to 0.05). 0: none", category: "Landing")]
+	protected float m_fRolloutSteerDamping;
 
 	[Attribute("0.08", UIWidgets.EditBox, "Landing roll: rudder per degree off the centreline aim point", category: "Landing")]
 	protected float m_fRolloutRudderGain;
@@ -2919,7 +2925,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_fRolloutSteerTrim = Math.Clamp(m_fRolloutSteerTrim + e * m_fRolloutSteerLearn * timeSlice, -0.4, 0.4);
 		// full nose wheel up to 60 km/h, less and less to a quarter at 200
 		float steerLim = Math.Clamp(1 - (kmh - 60) / 140 * 0.75, 0.25, 1);
-		float steer = Math.Clamp(e * 0.05 + m_fRolloutSteerTrim, -steerLim, steerLim) * m_iYawRightSign;
+		float steer = Math.Clamp(e * 0.05 + m_fRolloutSteerTrim - m_fTurnRate * m_fRolloutSteerDamping, -steerLim, steerLim) * m_iYawRightSign;
 		float rudder = Math.Clamp(e * m_fRolloutRudderGain + m_fRolloutSteerTrim * 2 - m_fTurnRate * m_fYawDamping, -1, 1) * m_iYawRightSign;
 
 		// idle on touchdown, reverse once the nose is down, idle again when slow; brakes after the nose is down
@@ -3778,7 +3784,7 @@ class R3D_AutopilotComponent : ScriptComponent
 					trackAngle = Math.Atan2(velLocal[0], velLocal[2]);
 					// through the flare back to the nose, in step with the wheels coming down: touching down on the
 					// track with the nose still crabbed into the wind, the wheels turned it off the runway on the rollout
-					if (m_bInFlare)
+					if (m_bInFlare && !m_bFlareHoldLine)
 						trackAngle *= Math.Clamp(m_fFlareFrac, 0, 1);
 				}
 				float etaA = Math.Atan2(aimLocal[0], aimLocal[2]) - trackAngle;
