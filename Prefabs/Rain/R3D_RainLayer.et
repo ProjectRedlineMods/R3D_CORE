@@ -1,0 +1,9 @@
+GenericEntity {
+ ID "432F7977F8D06FA3"
+ components {
+  ParametricMaterialInstanceComponent "{EAD6B3999D211F33}" {
+  }
+  R3D_RainLayerComponent "{3818752796594900}" {
+  }
+ }
+}
