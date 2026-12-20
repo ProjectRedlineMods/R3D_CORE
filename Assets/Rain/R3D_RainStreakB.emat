@@ -1,0 +1,33 @@
+MatPBRBasic {
+ ZWrite 0
+ Cull none
+ Sort translucent
+ CastShadow 0
+ ReceiveShadow 1
+ OccludeWetness 0
+ NoDecals 1
+ AllowUserAlphaBias 1
+ DisableUserAphaInShadow 1
+ AlphaTest 0.1
+ AlphaMul 1
+ BlendMode AlphaBlend
+ RoughnessScale 1
+ MetalnessScale 0
+ TCModFuncs {
+  TCModShift "{DA258B44013FEFE6}" {
+   Refs {
+    "ShiftU"
+    "R3D_RainLayerComponent.m_fShiftU"
+    "ShiftV"
+    "R3D_RainLayerComponent.m_fShiftV"
+   }
+  }
+ }
+ BCRMap "{498D0E1335ECA1DF}Assets/Rain/Data/R3D_RainStreakB_BCR.edds"
+ NMOMap "{DD679CF31D2DE8E9}Assets/Rain/Data/R3D_RainStreakB_NMO.edds"
+ OpacityMap "{A833BE62415FEBA4}Assets/Rain/Data/R3D_RainStreakB_A.edds"
+ Refs {
+  "AlphaMul"
+  "R3D_RainLayerComponent.m_fAlphaMul"
+ }
+}
