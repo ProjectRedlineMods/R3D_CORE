@@ -37,6 +37,11 @@ class ADM_WingSection
 	vector m_vNormal; // relative to body frame
 	vector m_vSpan; // relative to body frame
 	vector m_vChord; // relative to body frame
+	// what the section's own angle of attack is measured against: across the aircraft's forward axis and the section's
+	// span (twist is added as incidence, sweep has no part in it). Up for a level section, sideways for a fin; the lift
+	// direction (flow x span) is along it for a positive angle
+	vector m_vFlowNormal;
+	bool m_bFlowNormal;	// false: the span runs along the aircraft, there is none
 	vector m_vAerodynamicCenter; // relative to body frame
 	float m_fSurfaceArea;
 	
@@ -77,7 +82,14 @@ class ADM_WingSection
 	float GetIncidence() { return -m_TwistAngle; }
 
 	void SetNormalVector(vector n) { m_vNormal = n; }
-	void SetSpanVector(vector c) { m_vSpan = c; }
+	void SetSpanVector(vector c)
+	{
+		m_vSpan = c;
+		m_vFlowNormal = vector.Forward * c;
+		m_bFlowNormal = m_vFlowNormal.LengthSq() > 0.0001;
+		if (m_bFlowNormal)
+			m_vFlowNormal.Normalize();
+	}
 	void SetChordVector(vector c) { m_vChord = c; }
 	void SetAerodynamicCenter(vector ac) { m_vAerodynamicCenter = ac; }
 	void SetSurfaceArea(float f) { m_fSurfaceArea = f; }

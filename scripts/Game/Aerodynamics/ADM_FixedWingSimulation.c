@@ -108,6 +108,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected ref array<vector> m_vDebugForcePos = {};
 	protected ref array<vector> m_vDebugForces = {};
 	protected ref array<int> m_iDebugForceColor = {};
+	protected bool m_bKeepForces;	// the lists above are only filled once a getter asked for them (from the next step on: the first answer is empty)
 	//#endif
 	
 	//------------------------------------------------------------------------------------------------
@@ -272,22 +273,30 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	//! fuselage's long and side drag, then each lowered gear's drag), world space, N
 	int GetDebugForceCount()
 	{
+		m_bKeepForces = true;
 		return Math.Min(m_vDebugForces.Count(), m_vDebugForcePos.Count());
 	}
 
 	vector GetDebugForce(int i)
 	{
+		m_bKeepForces = true;
+		if (!m_vDebugForces.IsIndexValid(i))
+			return vector.Zero;
 		return m_vDebugForces[i];
 	}
 
 	//! Diagnostics: where GetDebugForce(i) acts, world space
 	vector GetDebugForcePos(int i)
 	{
+		m_bKeepForces = true;
+		if (!m_vDebugForcePos.IsIndexValid(i))
+			return vector.Zero;
 		return m_vDebugForcePos[i];
 	}
 
 	vector GetAeroMomentAbout(vector point)
 	{
+		m_bKeepForces = true;
 		vector sum;
 		for (int i = 0; i < m_vDebugForces.Count() && i < m_vDebugForcePos.Count(); i++)
 			sum += (m_vDebugForcePos[i] - point) * m_vDebugForces[i];
@@ -548,7 +557,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		IEntity owner = GetOwner();
 		if (!owner) return;
 
-		if (!owner.GetPhysics() || !m_AirplaneController || !m_AirplaneController.GetAirplaneInput() || !owner.GetPhysics().IsActive())
+		Physics physics = owner.GetPhysics();
+		if (!physics || !m_AirplaneController || !m_AirplaneController.GetAirplaneInput() || !physics.IsActive())
 			return;
 		
 		if (m_bIsDestroyed)
@@ -575,24 +585,27 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		debugShapes.Clear();
 		debugText.Clear();
 		//#endif
+		bool showDebug = DiagMenu.GetBool(SCR_DebugMenuID.DEBUGUI_R3DCORE_AIRPLANES_SHOWPLANEDEBUG);
+		bool keepForces = m_bKeepForces || showDebug;
+		vector aeroSum;	// every aerodynamic force of this step (for the load factor)
 		
-		vector com = owner.CoordToParent(owner.GetPhysics().GetCenterOfMass());
+		vector com = owner.CoordToParent(physics.GetCenterOfMass());
 		vector coa = owner.CoordToParent(m_vAerodynamicCenter + m_vAerodynamicCenterOffset);
 		// where the forces are applied: the same model points carried by the physics body's own transform
 		// The body's direct world transform has its origin at the centre of mass, not the model origin (measured on the
 		// C-130: direct world origin = CoordToParent(GetCenterOfMass())), so model points are taken relative to it first.
 		// Without that every force moved with the centre of mass and the moment arms were the model origin's.
 		vector bodyMat[4];
-		vector bodyCom = owner.GetPhysics().GetCenterOfMass();
+		vector bodyCom = physics.GetCenterOfMass();
 		vector coaApply = coa;
 		if (m_bForcesAtBody)
 		{
-			owner.GetPhysics().GetDirectWorldTransform(bodyMat);
+			physics.GetDirectWorldTransform(bodyMat);
 			coaApply = (m_vAerodynamicCenter + m_vAerodynamicCenterOffset - bodyCom).Multiply4(bodyMat);
 		}
 		
 		vector wind = GetWindVector();
-		vector absoluteVelocity = owner.GetPhysics().GetVelocity();
+		vector absoluteVelocity = physics.GetVelocity();
 		vector flowVelocity = absoluteVelocity + wind;
 		vector flowVelocityLocal = owner.VectorToLocal(flowVelocity);
 		
@@ -611,7 +624,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		foreach (ADM_Wing w : m_Wings)
 			mainArea = Math.Max(mainArea, w.GetSurfaceArea());
 
-		float speedOfSound = ADM_InternationalStandardAtmosphere.GetValue(GetAltitude(), ADM_ISAProperties.SpeedOfSound);
+		float speedOfSound = ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.SpeedOfSound);
 		float machSqr = flowVelocity.LengthSq() / speedOfSound / speedOfSound;
 		// propeller slipstream: each engine's extra pressure, by engine index, faded in with the airspeed
 		float slipFade = Math.Clamp((flowVelocity.Length() - 10) / 20, 0, 1) * m_fSlipstreamFactor;
@@ -657,7 +670,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				vector flowAt = aerocenter;
 				if (m_bForcesAtBody)
 					flowAt = (curSection.m_vAerodynamicCenter - bodyCom).Multiply4(bodyMat);
-				vector sectionFlowVelocity = owner.GetPhysics().GetVelocityAt(flowAt) + wind;
+				vector sectionFlowVelocity = physics.GetVelocityAt(flowAt) + wind;
 				vector sectionFlowVelocityLocal = owner.VectorToLocal(sectionFlowVelocity);
 				float sectionDynamicPressure = 1/2 * density * sectionFlowVelocity.LengthSq(); // [Pa]
 				// the blown share of the span feels the slipstream's pressure too (its change of flow angle is left out)
@@ -668,19 +681,11 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				vector liftDir = dragDir * vSpan;
 				
 				// the section's own angle of attack: the body's plus its incidence (twist)
-				float angleOfAttack = Math.Atan2(-sectionFlowVelocityLocal[1], sectionFlowVelocityLocal[2])*Math.RAD2DEG + curSection.GetIncidence();
-				if (m_bSectionAoA)
-				{
-					// the section's own normal: across the aircraft's forward axis and the section's span (twist is the
-					// incidence added above, sweep has no part in it). Up for a level section, sideways for a fin; the
-					// lift direction (flow x span) is along it for a positive angle
-					vector sectionNormal = vector.Forward * curSection.m_vSpan;
-					if (sectionNormal.LengthSq() > 0.0001)
-					{
-						sectionNormal.Normalize();
-						angleOfAttack = Math.Atan2(-vector.Dot(sectionFlowVelocityLocal, sectionNormal), sectionFlowVelocityLocal[2])*Math.RAD2DEG + curSection.GetIncidence();
-					}
-				}
+				float angleOfAttack;
+				if (m_bSectionAoA && curSection.m_bFlowNormal)
+					angleOfAttack = Math.Atan2(-vector.Dot(sectionFlowVelocityLocal, curSection.m_vFlowNormal), sectionFlowVelocityLocal[2])*Math.RAD2DEG + curSection.GetIncidence();
+				else
+					angleOfAttack = Math.Atan2(-sectionFlowVelocityLocal[1], sectionFlowVelocityLocal[2])*Math.RAD2DEG + curSection.GetIncidence();
 
 				float CL = 0;
 				float CD = 0;
@@ -783,23 +788,19 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				
 				if (simulates && absoluteVelocity.LengthSq() > 1)
 				{
-					vector applyAt = aerocenter;
-					if (m_bForcesAtBody)
-						applyAt = (curSection.m_vAerodynamicCenter - bodyCom).Multiply4(bodyMat);
-					owner.GetPhysics().ApplyImpulseAt(applyAt, vLift * timeSlice);
-					owner.GetPhysics().ApplyImpulseAt(applyAt, vDrag * timeSlice);
+					physics.ApplyImpulseAt(flowAt, (vLift + vDrag) * timeSlice);
 				}
 				
 				//#ifdef WORKBENCH
-				m_vDebugForcePos.Insert(aerocenter);
-				m_vDebugForces.Insert(vLift);
-				m_iDebugForceColor.Insert(Color.GREEN);
+				aeroSum += vLift;
+				aeroSum += vDrag;
+				if (keepForces)
+				{
+					KeepForce(aerocenter, vLift, Color.GREEN);
+					KeepForce(aerocenter, vDrag, Color.RED);
+				}
 				
-				m_vDebugForcePos.Insert(aerocenter);
-				m_vDebugForces.Insert(vDrag);
-				m_iDebugForceColor.Insert(Color.RED);
-				
-				if (DiagMenu.GetBool(SCR_DebugMenuID.DEBUGUI_R3DCORE_AIRPLANES_SHOWPLANEDEBUG))
+				if (showDebug)
 				{
 					debugShapes.Insert(Shape.CreateArrow(aerocenter, aerocenter + vSpan*3, 0.1, Color.BLACK, ShapeFlags.NOZBUFFER));
 					debugShapes.Insert(Shape.CreateArrow(aerocenter, aerocenter - dragDir*3, 0.1, Color.RED, ShapeFlags.NOZBUFFER));
@@ -851,26 +852,19 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		
 		if (simulates && absoluteVelocity.LengthSq() > 1)
 		{
-			owner.GetPhysics().ApplyImpulseAt(coaApply, vLongitudinalDrag * timeSlice);
-			owner.GetPhysics().ApplyImpulseAt(coaApply, vSideslipDrag * timeSlice);
-			if (m_fVerticalDrag > 0)
-				owner.GetPhysics().ApplyImpulseAt(coaApply, vVerticalDrag * timeSlice);
+			physics.ApplyImpulseAt(coaApply, (vLongitudinalDrag + vSideslipDrag + vVerticalDrag) * timeSlice);
 		}
 		
 		//#ifdef WORKBENCH
-		m_vDebugForcePos.Insert(coa);
-		m_vDebugForces.Insert(vLongitudinalDrag);
-		m_iDebugForceColor.Insert(Color.ORANGE);
-		
-		m_vDebugForcePos.Insert(coa);
-		m_vDebugForces.Insert(vSideslipDrag);
-		m_iDebugForceColor.Insert(Color.ORANGE);
-
-		if (m_fVerticalDrag > 0)
+		aeroSum += vLongitudinalDrag;
+		aeroSum += vSideslipDrag;
+		aeroSum += vVerticalDrag;
+		if (keepForces)
 		{
-			m_vDebugForcePos.Insert(coa);
-			m_vDebugForces.Insert(vVerticalDrag);
-			m_iDebugForceColor.Insert(Color.ORANGE);
+			KeepForce(coa, vLongitudinalDrag, Color.ORANGE);
+			KeepForce(coa, vSideslipDrag, Color.ORANGE);
+			if (m_fVerticalDrag > 0)
+				KeepForce(coa, vVerticalDrag, Color.ORANGE);
 		}
 		//#endif
 		}
@@ -890,19 +884,19 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				
 				// against the airflow at the gear itself (a sideslip or a steep descent turns the drag with it), at that
 				// flow's own dynamic pressure
-				vector gearFlow = owner.GetPhysics().GetVelocityAt(gearMat[3]) + wind;
+				vector gearFlow = physics.GetVelocityAt(gearMat[3]) + wind;
 				float fDrag = 0.5 * density * gearFlow.LengthSq() * gear.m_fDragArea * gear.m_fDragCoefficient * fState;
 				vector vDrag = -gearFlow.Normalized() * fDrag;
 				
 				if (simulates && absoluteVelocity.LengthSq() > 1)
 				{
-					owner.GetPhysics().ApplyImpulseAt(gearMat[3], vDrag * timeSlice);
+					physics.ApplyImpulseAt(gearMat[3], vDrag * timeSlice);
 				}
 				
 				//#ifdef WORKBENCH
-				m_vDebugForcePos.Insert(gearMat[3]);
-				m_vDebugForces.Insert(vDrag);
-				m_iDebugForceColor.Insert(Color.RED);
+				aeroSum += vDrag;
+				if (keepForces)
+					KeepForce(gearMat[3], vDrag, Color.RED);
 				//#endif
 			}
 			
@@ -925,14 +919,11 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		}
 		
 		// load factor: every aerodynamic force of this step along the up axis, over the weight
-		float weight = owner.GetPhysics().GetMass() * 9.81;
+		float weight = physics.GetMass() * 9.81;
 		if (light)
 			m_fLoadFactor = 1;
 		else if (weight > 0)
 		{
-			vector aeroSum;
-			foreach (vector f : m_vDebugForces)
-				aeroSum += f;
 			m_fLoadFactor = vector.Dot(aeroSum, owner.GetTransformAxis(1)) / weight;
 			m_fLoadMax = Math.Max(m_fLoadMax, m_fLoadFactor);
 			m_fLoadMin = Math.Min(m_fLoadMin, m_fLoadFactor);
@@ -958,6 +949,14 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		}		
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	protected void KeepForce(vector pos, vector force, int color)
+	{
+		m_vDebugForcePos.Insert(pos);
+		m_vDebugForces.Insert(force);
+		m_iDebugForceColor.Insert(color);
+	}
+
 	//------------------------------------------------------------------------------------------------
 	//! Share of each wing's lift left after damage
 	protected void UpdateWingLift()
@@ -1084,7 +1083,28 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	}
 	
 	//------------------------------------------------------------------------------------------------
+	//! The wind on this aircraft, m/s (the weather's, times m_fWindStrength)
 	vector GetWindVector()
+	{
+		// the weather's wind is the same for every aircraft: looked up once a frame
+		BaseWorld world = GetGame().GetWorld();
+		if (!world)
+			return vector.Zero;
+		float now = world.GetWorldTime();
+		if (now != s_fWindAt || world != s_WindWorld)
+		{
+			s_WindWorld = world;
+			s_vWind = LookUpWind();
+			s_fWindAt = now;
+		}
+		return s_vWind * m_fWindStrength;
+	}
+	protected static vector s_vWind;
+	protected static float s_fWindAt = -1;
+	protected static BaseWorld s_WindWorld;
+
+	//------------------------------------------------------------------------------------------------
+	protected static vector LookUpWind()
 	{
 		ChimeraWorld world = ChimeraWorld.CastFrom(GetGame().GetWorld());
 		if (!world) return vector.Zero;
@@ -1098,7 +1118,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		vector mat[3];
 		Math3D.AnglesToMatrix(angles, mat);
 		
-		return speed * mat[2] * m_fWindStrength;
+		return speed * mat[2];
 	}
 	
 	//------------------------------------------------------------------------------------------------
