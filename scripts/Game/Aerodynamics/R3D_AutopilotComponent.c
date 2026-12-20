@@ -208,7 +208,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected static const float FLARE_HANG = 1;	// m/s: sinking this much slower than wanted in the flare's lower half
 	protected static const float FLARE_LONG = 250;	// m past the aim point, still in the flare
 	protected static const float END_TURN_AHEAD = 150;	// m from where it slowed down to the centre of the turn back
-	protected static const float END_TURN_SHIFT = 1.3;	// a tightened turn back is moved to the right: clearance x this x the share cut off its radius
+	protected static const float END_TURN_SHIFT = 2.7;	// a tightened turn back is moved to the right: clearance x this x the share cut off its radius, at most the clearance itself
 	protected static const float TAXI_DECEL = 0.8;	// braking a taxi plans for into a corner, m/s each second
 
 	[Attribute("0.7", UIWidgets.EditBox, "Reject the takeoff below 80 % of the rotation speed past this share of the runway", category: "Takeoff")]
@@ -1482,7 +1482,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		centreAlong = Math.Min(centreAlong, turnAt);
 		// a circle tightened for a narrow runway is run wide on its far (left) side: move it to the right, into the
 		// clearance there (none on a runway wide enough for the normal radius)
-		vector c = thr + dir * centreAlong + rightR * (m_fGroundTurnClearance * END_TURN_SHIFT * Math.Max(turnR - r, 0) / turnR);
+		vector c = thr + dir * centreAlong + rightR * (m_fGroundTurnClearance * Math.Min(END_TURN_SHIFT * Math.Max(turnR - r, 0) / turnR, 1));
 		array<vector> path = {};
 		for (float a = along + 40; a < centreAlong - 60; a += 40)
 			path.Insert(thr + dir * a);
