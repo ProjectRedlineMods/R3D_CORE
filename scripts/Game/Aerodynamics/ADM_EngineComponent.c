@@ -81,6 +81,9 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	[Attribute(defvalue: "0", params: "0 60 0.5", uiwidget: UIWidgets.Slider)]
 	protected float m_fThrottleResponseTime;
 	
+	[Attribute("1", UIWidgets.EditBox, "How a turbine follows the throttle: the speed of the power change at idle as a share of that at full power (with m_fThrottleResponseTime, which stays the time from idle to full). Below 1 it picks up slowly from idle and quicker higher up, and drops fast first on the way down. 1: the same speed throughout", "0.05 1 0.05")]
+	protected float m_fSpoolIdleShare;
+	
 	// Largest turn of the rotation signal per frame in degrees, so propeller blades don't strobe at high RPM (0 = no limit).
 	// Keep it below half the blade spacing, e.g. 25 for six blades.
 	[Attribute(defvalue: "0", params: "0 180 1", uiwidget: UIWidgets.Slider)]
@@ -144,6 +147,8 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	protected int m_iRotationSignal;
 	protected int m_iEngineOnSignal;
 	protected bool m_bFirstFrameDone;
+	[RplProp(onRplName: "OnHotStarted")]
+	protected int m_iHotStarts;	// counts HotStart: the other machines then take the running speed over too
 	override void OnPostInit(IEntity owner)
 	{
 		super.OnPostInit(owner);
@@ -314,6 +319,18 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		if (m_fThrottleResponseTime <= 0)
 		{
 			m_fPower = target;
+			return;
+		}
+		// a turbine's power change speeds up with the power it has: from idle share to 1 of the same curve, the whole way
+		// in m_fThrottleResponseTime. Worked out exactly, so it is the same at any frame rate (reverse and after a shutdown: the plain way below)
+		if (m_bIsEngineOn && m_fSpoolIdleShare > 0 && m_fSpoolIdleShare < 0.99 && m_fPower >= 0 && target >= 0)
+		{
+			float pos = m_fSpoolIdleShare + (1 - m_fSpoolIdleShare) * m_fPower;
+			float growth = Math.Pow(m_fSpoolIdleShare, -timeSlice / m_fThrottleResponseTime);
+			if (m_fPower < target)
+				m_fPower = Math.Min((pos * growth - m_fSpoolIdleShare) / (1 - m_fSpoolIdleShare), target);
+			else
+				m_fPower = Math.Max((pos / growth - m_fSpoolIdleShare) / (1 - m_fSpoolIdleShare), target);
 			return;
 		}
 		float step = timeSlice / m_fThrottleResponseTime;
@@ -718,13 +735,20 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		return m_HitZone;
 	}
 	
-	//! Authority: the engine is already running at this throttle (an aircraft that starts in the air). Other machines
-	//! spool their propeller up from the replicated engine state.
+	//! Other machines: started already running. Their next frame sets the running speed, as for an aircraft first seen
+	//! with its engines on. (One that got the aircraft a moment before this went through a whole engine start in flight.)
+	protected void OnHotStarted()
+	{
+		m_bFirstFrameDone = false;
+	}
+
+	//! Authority: the engine is already running at this throttle (an aircraft that starts in the air)
 	void HotStart(float throttle)
 	{
 		if (IsFailed() || !HasFuel())
 			return;
 		m_bIsEngineOn = true;
+		m_iHotStarts++;
 		m_fThrottle = Math.Clamp(throttle, 0, m_fMaxThrottle);
 		m_fPower = m_fThrottle;
 		m_fRPM = m_fMinRPM + (m_fMaxRPM - m_fMinRPM) * m_fPower;
