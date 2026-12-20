@@ -45,8 +45,6 @@ GenericEntity : "{14739638387A6B77}Prefabs/Weapons/Warheads/Warhead_Bomb_Base.et
     }
    }
   }
-  RplComponent "{62380D8D488CC331}" {
-  }
  }
  coords 0 0 0
 }

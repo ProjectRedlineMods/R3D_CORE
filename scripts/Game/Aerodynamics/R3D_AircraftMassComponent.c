@@ -9,7 +9,8 @@ class R3D_AircraftMassComponentClass : ScriptComponentClass
 //!  - vehicles attached to it (cargo slots), at their own physics mass,
 //!  - people in its seats (kg each, with kit),
 //!  - with m_bCountStores, the bombs and rockets loaded on its hardpoints (their own physics mass; they leave the
-//!    hierarchy when released, so the weight drops as they go),
+//!    hierarchy when released, so the weight drops as they go), and the racks, pods and guns that carry an
+//!    R3D_StoreWeightComponent, with the ammunition of the guns,
 //!  - extra payload a mission or a test sets.
 //! Payload is everything but the fuel; it may not pass the maximum payload (loading checks CanCarry).
 //!
@@ -161,8 +162,8 @@ class R3D_AircraftMassComponent : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! Bombs and rockets still loaded anywhere below the aircraft (on racks and in pods); racks and pods themselves have
-	//! no physics mass of their own
+	//! Bombs and rockets still loaded anywhere below the aircraft (on racks and in pods), plus the racks, pods and guns
+	//! themselves: those have no physics mass, so they count only where an R3D_StoreWeightComponent gives their weight
 	protected float StoresMass(IEntity parent)
 	{
 		float total = 0;
@@ -184,7 +185,16 @@ class R3D_AircraftMassComponent : ScriptComponent
 			}
 			// vehicles and loadable cargo are weighed whole by AttachedVehicleMass: do not count what they carry again
 			else if (!Vehicle.Cast(child) && !child.FindComponent(R3D_LoadableCargoComponent))
+			{
+				R3D_StoreWeightComponent item = R3D_StoreWeightComponent.Cast(child.FindComponent(R3D_StoreWeightComponent));
+				if (item)
+				{
+					float itemKg = item.GetWeight();
+					total += itemKg;
+					m_fStoresSide += itemKg * GetOwner().CoordToLocal(child.GetOrigin())[0];
+				}
 				total += StoresMass(child);
+			}
 			child = child.GetSibling();
 		}
 		return total;
