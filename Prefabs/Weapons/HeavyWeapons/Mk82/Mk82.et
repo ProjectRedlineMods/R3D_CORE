@@ -9,7 +9,7 @@ GenericEntity {
      TriggerOnce 1
      AttachToParent 0
      EffectPrefab "{FD0373A03383F850}Prefabs/Weapons/Warheads/Warhead_Bomb_Mk82.et"
-     ParticleEffect "{AD5DE75242B5E4DA}Particles/Weapons/HeavyWeapons/Mk82/Explosion_Mk82.ptc"
+     ParticleEffect ""
     }
    }
    DELETE_ON_TRIGGER 1
