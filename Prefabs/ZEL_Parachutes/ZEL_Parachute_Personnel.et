@@ -74,9 +74,9 @@ GenericEntity {
     UserActionContext "{5E3C7A10C07A0301}" {
      ContextName "cut_away"
      Position PointInfo "{5E3C7A10C07A0302}" {
-      Offset 0 1.2 0.3
+      Offset 0 1.6 0.7
      }
-     Radius 3
+     Radius 0.5
      Omnidirectional 1
     }
     UserActionContext "{11E240567B690998}" {

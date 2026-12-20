@@ -1274,7 +1274,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		{
 			m_bCaughtHint = true;
 			if (jumper == SCR_PlayerController.GetLocalControlledEntity())
-				SCR_HintManagerComponent.ShowCustomHint("Hold Backspace to cut away. You will fall from here.", "CAUGHT", 10, true);
+				SCR_HintManagerComponent.ShowCustomHint("Hold Backspace (gamepad: Y) to cut away. You will fall from here.", "CAUGHT", 10, true);
 		}
 		return true;
 	}
