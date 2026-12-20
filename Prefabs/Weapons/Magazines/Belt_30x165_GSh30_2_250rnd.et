@@ -10,7 +10,7 @@ GenericEntity : "{F9E1A46E3ABA116F}Prefabs/Weapons/Core/Magazine_Base.et" {
    }
   }
   MagazineComponent "{CA6BE4D6B4DAFD69}" {
-   MagazineWell MagazineWellGSh30_2 "{A8047892629E340A}" {
+   MagazineWell R3D_MagazineWellGSh30_2 "{A8047892629E340A}" {
    }
    UIInfo MagazineUIInfo "{DEFE9E245893DF3D}" {
     Name "GSh-30-2 belt"

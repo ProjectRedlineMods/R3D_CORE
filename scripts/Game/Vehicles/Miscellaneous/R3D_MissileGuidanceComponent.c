@@ -2,7 +2,7 @@
 // High -- gain potential energy while we have thrust to be able to glide towards target
 // Direct -- go straight at target
 // Low -- terrain following 500m target altitude (Avoid SAM)
-enum EMissileTargetingMode {
+enum R3D_EMissileTargetingMode {
 	DirectPointing,
 	DirectVelocity,
 	Trajectory,
@@ -59,8 +59,8 @@ class R3D_MissileGuidanceComponent: ScriptComponent
 	[Attribute(uiwidget: UIWidgets.Auto)]
 	protected vector m_TargetPos;
 	
-	[Attribute(uiwidget: UIWidgets.ComboBox, enums: ParamEnumArray.FromEnum(EMissileTargetingMode))]
-	protected EMissileTargetingMode m_TargetingMode;
+	[Attribute(uiwidget: UIWidgets.ComboBox, enums: ParamEnumArray.FromEnum(R3D_EMissileTargetingMode))]
+	protected R3D_EMissileTargetingMode m_TargetingMode;
 	
 	vector GetTargetPosition()
 	{
@@ -116,7 +116,7 @@ class R3D_MissileGuidanceComponent: ScriptComponent
 		for (int i = 0; i < errorHistoryX.Count(); i++) errorIntegralX += errorHistoryX[i];
 		for (int i = 0; i < errorHistoryY.Count(); i++) errorIntegralY += errorHistoryY[i];
 		switch (m_TargetingMode) {
-			case EMissileTargetingMode.DirectPointing:
+			case R3D_EMissileTargetingMode.DirectPointing:
 			{
 				vector desiredPointingDirection = posError.Normalized();
 				vector pointingDirection = m_Owner.VectorToParent("0 0 1");
@@ -128,7 +128,7 @@ class R3D_MissileGuidanceComponent: ScriptComponent
 				
 				break;
 			}
-			case EMissileTargetingMode.DirectVelocity:
+			case R3D_EMissileTargetingMode.DirectVelocity:
 			{
 				// Just because we are pointing at the target, doesn't mean we are going to hit the target
 				// Need to add a way to follow waypoints, or a precomputed trajectory. 
@@ -142,7 +142,7 @@ class R3D_MissileGuidanceComponent: ScriptComponent
 				
 				break;
 			}
-			case EMissileTargetingMode.Trajectory:
+			case R3D_EMissileTargetingMode.Trajectory:
 			{
 				// error left-right should be based on velocity
 				/*vector velocity = m_Owner.GetPhysics().GetVelocity();
@@ -163,12 +163,12 @@ class R3D_MissileGuidanceComponent: ScriptComponent
 				Shape.CreateSphere(COLOR_RED, ShapeFlags.ONCE, collision, 1);
 				Shape.CreateArrow(collision, collision + collisionError, 0.1, COLOR_BLUE, ShapeFlags.ONCE);*/				
 /*			}
-			case EMissileTargetingMode.High:
+			case R3D_EMissileTargetingMode.High:
 			{
 				
 				break;
 			}
-			case EMissileTargetingMode.Low:
+			case R3D_EMissileTargetingMode.Low:
 			{
 				
 				break;

@@ -44,6 +44,6 @@ EjectableProjectile : "{C9A1612DC5340613}Prefabs/Weapons/Ammo/Ammo_Rocket_S5.et"
  }
  ProjectileModel "{96DF1755E2D2369B}Assets/Weapons/Ammo/Missiles/Kh25ML/Kh25ML.xob"
  CartridgeModel "{96DF1755E2D2369B}Assets/Weapons/Ammo/Missiles/Kh25ML/Kh25ML.xob"
- EjectorInterface EjectorInterfaceKh25ML "{EE26474D46A950B7}" {
+ EjectorInterface R3D_EjectorInterfaceKh25ML "{EE26474D46A950B7}" {
  }
 }

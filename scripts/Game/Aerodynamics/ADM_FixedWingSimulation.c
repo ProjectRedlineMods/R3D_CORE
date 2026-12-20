@@ -565,7 +565,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			return;
 
 		// Only the machine that simulates the aircraft (its owner) pushes it and moves its controls. Elsewhere it is
-		// drawn from that machine's updates (NwkPlaneMovementComponent): forces pushed here fought those updates and
+		// drawn from that machine's updates (R3D_NwkPlaneMovementComponent): forces pushed here fought those updates and
 		// shook it, and controls moved from this machine's own (empty) inputs went wherever those took them.
 		// There the control surfaces follow the angles the owner shares (ADM_AirplaneInput), and the gear its replicated
 		// deployed state. Every machine animates them itself from that, with signals of its own: networked signals

@@ -46,18 +46,18 @@ class R3D_AirResupplyBuildables
 modded class SCR_CampaignBuildingManagerComponent
 {
 	[RplProp()]
-	protected bool m_bR3DStationNeedsDepot = true;
+	protected bool m_R3D_bStationNeedsDepot = true;
 
 	//! Server: the air resupply settings' supply depot rule, for clients' placement previews
 	void R3D_SetStationNeedsDepot(bool need)
 	{
-		m_bR3DStationNeedsDepot = need;
+		m_R3D_bStationNeedsDepot = need;
 		Replication.BumpMe();
 	}
 
 	bool R3D_StationNeedsDepot()
 	{
-		return m_bR3DStationNeedsDepot;
+		return m_R3D_bStationNeedsDepot;
 	}
 
 	override void GetPrefabListFromConfig()

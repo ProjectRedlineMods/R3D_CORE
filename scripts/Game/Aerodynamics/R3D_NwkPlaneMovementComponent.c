@@ -1,5 +1,5 @@
-class NwkPlaneMovementComponentClass: ScriptGameComponentClass {}
-class NwkPlaneMovementComponent : ScriptGameComponent
+class R3D_NwkPlaneMovementComponentClass: ScriptGameComponentClass {}
+class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 {
 	protected IEntity m_Owner;
 	protected RplComponent m_RplComponent;
