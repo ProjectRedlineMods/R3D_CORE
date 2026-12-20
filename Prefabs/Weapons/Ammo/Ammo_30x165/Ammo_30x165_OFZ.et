@@ -12,6 +12,7 @@ TracerProjectile : "{A47C098284929418}Prefabs/Weapons/Ammo/Ammo_25x137/Ammo_25x1
    InitSpeed 870
    Mass 0.39
    AirDrag 7.9e-05
+   BallisticTableConfig "{5E25A070A1E5B7C1}Configs/Weapons/AIBallisticTables/AIBT_30x165_OFZ.conf"
    Diameter 30
   }
  }
