@@ -34,6 +34,12 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	
 	[Attribute("0", UIWidgets.EditBox, "Drag coefficient of the propeller disc at flight idle (with m_fPropDiameter): a running propeller at idle pitch holds the aircraft back by this x dynamic pressure x disc area, fading out as the power comes up. About 0.1 for a turboprop, 0: none")]
 	protected float m_fPropIdleDrag;
+
+	[Attribute("0", UIWidgets.CheckBox, "Propeller pull also limited by the ideal disc (momentum theory, with m_fShaftPower and m_fPropDiameter): the power must also speed up the air through the disc, so near the static pull and at low speed the pull is less than efficiency x power / speed. Off: only that limit (the old behaviour)")]
+	protected bool m_bPropDiscLimit;
+
+	[Attribute("0.85", UIWidgets.EditBox, "With m_bPropDiscLimit: share of the shaft power the blades turn into ideal disc work (blade drag and swirl lost), 0..1. The disc loss itself comes from momentum theory, so this is above m_fPropEfficiency")]
+	protected float m_fPropProfileEfficiency;
 	protected ADM_FixedWingSimulation m_FixedWingSim;
 	
 	// Minimum throttle before engine cannot sustain operation (e.g combustion engines)
@@ -388,12 +394,31 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		float result = pull * lapse;
 		if (m_fShaftPower > 0 && v > 1)
 			result = Math.Min(result, m_fPropEfficiency * m_fShaftPower * 1000 * lapse * share / v);
+		if (m_bPropDiscLimit && m_fShaftPower > 0 && m_fPropDiameter > 0 && result > 0)
+		{
+			float rho = ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.Density);
+			result = Math.Min(result, DiscPull(m_fPropProfileEfficiency * m_fShaftPower * 1000 * lapse * share, Math.Max(v, 0), rho * Math.PI * 0.25 * m_fPropDiameter * m_fPropDiameter, result));
+		}
 		// a running propeller near idle pitch: disc drag, fading out by a quarter of the power
 		if (idleDrag)
 			result -= IdleDiscDrag(Math.Clamp(1 - share * 4, 0, 1));
 		return result;
 	}
 	
+	//! The most an ideal propeller disc pulls with this power, newtons: momentum theory, power = pull x (v + w), with
+	//! the speed added at the disc w = (sqrt(v^2 + 2 pull / (rho A)) - v) / 2. Solved by iteration from the guess;
+	//! rhoA = air density x disc area. Static (v 0): (2 rho A power^2)^(1/3)
+	static float DiscPull(float power, float v, float rhoA, float guess)
+	{
+		if (power <= 0 || rhoA <= 0)
+			return 0;
+		// (from at most the static pull, the most this power gives at any speed: the iteration then closes in fast)
+		float t = Math.Clamp(guess, 1, Math.Pow(2 * rhoA * power * power, 1.0 / 3.0));
+		for (int i = 0; i < 14; i++)
+			t = 0.5 * t + power / (v + Math.Sqrt(v * v + 2 * t / rhoA));	// damped: t = 2 P / (v + sqrt(..)), averaged
+		return t;
+	}
+
 	//! Drag of the propeller disc at idle pitch, newtons, times the given share: dynamic pressure along the thrust line x
 	//! disc area x m_fPropIdleDrag, scaled by how far the propeller is spun up (none while stopped, starting or off)
 	protected float IdleDiscDrag(float share)
