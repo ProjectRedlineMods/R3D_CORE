@@ -47,6 +47,9 @@ class R3D_AircraftMassComponent : ScriptComponent
 	[Attribute("0", UIWidgets.CheckBox, "An uneven load on the hardpoints pulls the heavier wing down. Needs the stores counted", category: "Weight")]
 	protected bool m_bStoreImbalance;
 
+	[Attribute("0", UIWidgets.CheckBox, "Where the load sits moves the balance point: vehicles and pallets in the cargo slots, people in the seats and (counted) stores weigh at their own positions, and the flight model adds the moment of the shifted centre of mass (the physics engine's own stays where the prefab put it). With m_vInertia, their distance from the centre also adds to the resistance to turning. Supplies, fuel and extra payload stay at the centre. Replaces m_bStoreImbalance", category: "Weight")]
+	protected bool m_bLoadBalance;
+
 	[Attribute("1", UIWidgets.EditBox, "How often the weight is worked out, seconds", category: "Weight")]
 	protected float m_fInterval;
 
@@ -69,6 +72,12 @@ class R3D_AircraftMassComponent : ScriptComponent
 	protected float m_fInertiaSetFor;	// kg
 	protected float m_fStoresDragArea;	// m^2
 	protected float m_fStoresDragSide;	// m^2 x metres right of the centreline
+	protected vector m_vLoadMoment;		// m_bLoadBalance: kg x model-frame offset from the physics centre of mass, of what weighs at its own place
+	protected vector m_vLoadSquares;	// the same loads: kg x offset^2 per axis (x^2, y^2, z^2)
+	protected float m_fPointKg;			// their weight
+	protected vector m_vBalanceOffset;	// m_vLoadMoment / total mass: where the real centre of mass sits, model frame
+	protected vector m_vInertiaMoment;	// m_vLoadMoment the inertia was last set for
+	protected vector m_vInertiaSquares;	// and m_vLoadSquares
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
@@ -121,15 +130,106 @@ class R3D_AircraftMassComponent : ScriptComponent
 		m_fStoresDragSide = 0;
 		if (m_bCountStores)
 			m_fStoresKg = StoresMass(GetOwner());
+		m_vLoadMoment = vector.Zero;
+		m_vLoadSquares = vector.Zero;
+		m_fPointKg = 0;
+		if (m_bLoadBalance)
+			WeighLoadPositions(ph);
 
 		float mass = GetTotalMass();
 		if (Math.AbsFloat(ph.GetMass() - mass) > 5)
 			ph.SetMass(mass);
-		if (m_fInertiaMass > 0 && m_vInertia[0] > 0 && m_vInertia[1] > 0 && m_vInertia[2] > 0 && Math.AbsFloat(mass - m_fInertiaSetFor) > 50)
+		m_vBalanceOffset = vector.Zero;
+		if (m_bLoadBalance && mass > 0)
+			m_vBalanceOffset = m_vLoadMoment / mass;
+		bool moved = m_bLoadBalance && (vector.Distance(m_vLoadMoment, m_vInertiaMoment) > 50 || vector.Distance(m_vLoadSquares, m_vInertiaSquares) > 200);
+		if (m_fInertiaMass > 0 && m_vInertia[0] > 0 && m_vInertia[1] > 0 && m_vInertia[2] > 0 && (Math.AbsFloat(mass - m_fInertiaSetFor) > 50 || moved))
 		{
 			m_fInertiaSetFor = mass;
-			ph.SetInertiaTensorV(m_vInertia * (mass / m_fInertiaMass));
+			if (moved)
+				Print("R3D_AircraftMassComponent: load moved, " + DebugState(), LogLevel.NORMAL);
+			m_vInertiaMoment = m_vLoadMoment;
+			m_vInertiaSquares = m_vLoadSquares;
+			if (!m_bLoadBalance)
+				ph.SetInertiaTensorV(m_vInertia * (mass / m_fInertiaMass));
+			else
+			{
+				// the rest scaled as before, the placed loads by their distance from the centre (pitch about x: y^2 + z^2, ...)
+				vector own = m_vInertia * (Math.Max(mass - m_fPointKg, 1) / m_fInertiaMass);
+				// about the real centre: less the whole mass at the offset (parallel axis)
+				vector d = m_vBalanceOffset;
+				vector sq = m_vLoadSquares - Vector(d[0] * d[0], d[1] * d[1], d[2] * d[2]) * mass;
+				vector placed = Vector(sq[1] + sq[2], sq[0] + sq[2], sq[0] + sq[1]);
+				ph.SetInertiaTensorV(own + Vector(Math.Max(placed[0], 0), Math.Max(placed[1], 0), Math.Max(placed[2], 0)));
+			}
 		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! m_bLoadBalance: the moment of the loads that weigh at their own places, about the physics centre of mass
+	protected void WeighLoadPositions(Physics ph)
+	{
+		IEntity owner = GetOwner();
+		vector com = ph.GetCenterOfMass();
+		AddLoadPositions(owner, owner, com);
+		if (m_Compartments && m_fKgPerPerson > 0)
+		{
+			array<BaseCompartmentSlot> slots = {};
+			m_Compartments.GetCompartments(slots);
+			foreach (BaseCompartmentSlot slot : slots)
+			{
+				if (slot && slot.GetOccupant())
+					AddLoad(m_fKgPerPerson, owner.CoordToLocal(slot.GetOccupant().GetOrigin()) - com);
+			}
+		}
+	}
+
+	protected void AddLoad(float kg, vector r)
+	{
+		m_fPointKg += kg;
+		m_vLoadMoment += r * kg;
+		m_vLoadSquares += Vector(r[0] * r[0], r[1] * r[1], r[2] * r[2]) * kg;
+	}
+
+	//! Vehicles, pallets and (counted) stores below parent, at their places (the same things the weights above count)
+	protected void AddLoadPositions(IEntity owner, IEntity parent, vector com)
+	{
+		IEntity child = parent.GetChildren();
+		while (child)
+		{
+			if ((Vehicle.Cast(child) || child.FindComponent(R3D_LoadableCargoComponent)) && child.GetPhysics())
+				AddLoad(child.GetPhysics().GetMass(), owner.CoordToLocal(BodyCentre(child)) - com);
+			else if (m_bCountStores && EjectableProjectile.Cast(child))
+			{
+				if (child.GetPhysics())
+					AddLoad(child.GetPhysics().GetMass(), owner.CoordToLocal(BodyCentre(child)) - com);
+			}
+			else
+			{
+				if (m_bCountStores)
+				{
+					R3D_StoreWeightComponent item = R3D_StoreWeightComponent.Cast(child.FindComponent(R3D_StoreWeightComponent));
+					if (item)
+						AddLoad(item.GetWeight(), owner.CoordToLocal(child.GetOrigin()) - com);
+				}
+				AddLoadPositions(owner, child, com);
+			}
+			child = child.GetSibling();
+		}
+	}
+
+	//! A load's own centre of mass, world (its physics centre carried by its world transform)
+	protected vector BodyCentre(IEntity e)
+	{
+		vector mat[4];
+		e.GetWorldTransform(mat);
+		return e.GetPhysics().GetCenterOfMass().Multiply4(mat);
+	}
+
+	//! m_bLoadBalance: where the real centre of mass sits relative to the physics one, model frame, metres
+	vector GetBalanceOffset()
+	{
+		return m_vBalanceOffset;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -270,7 +370,7 @@ class R3D_AircraftMassComponent : ScriptComponent
 	//! Uneven load, kg x metres right of the centreline (0 unless m_bStoreImbalance)
 	float GetStoresImbalance()
 	{
-		if (!m_bStoreImbalance)
+		if (!m_bStoreImbalance || m_bLoadBalance)
 			return 0;
 		return m_fStoresSide;
 	}
@@ -317,6 +417,6 @@ class R3D_AircraftMassComponent : ScriptComponent
 	{
 		return string.Format("mass %1 kg = empty %2 + fuel %3 + payload %4 (supplies %5, vehicles %6, people %7, stores %8, extra %9)",
 			Math.Round(GetTotalMass()), Math.Round(m_fEmptyMass), Math.Round(m_fFuelKg), Math.Round(GetPayload()),
-			Math.Round(m_fSupplyKg), Math.Round(m_fCargoKg), Math.Round(m_fPeopleKg), Math.Round(m_fStoresKg), Math.Round(m_fExtraPayload)) + " of max payload " + Math.Round(m_fMaxPayload);
+			Math.Round(m_fSupplyKg), Math.Round(m_fCargoKg), Math.Round(m_fPeopleKg), Math.Round(m_fStoresKg), Math.Round(m_fExtraPayload)) + " of max payload " + Math.Round(m_fMaxPayload) + string.Format(", balance offset %1 m from %2 kg placed", m_vBalanceOffset, Math.Round(m_fPointKg));
 	}
 }
