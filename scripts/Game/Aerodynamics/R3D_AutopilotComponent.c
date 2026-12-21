@@ -747,7 +747,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		SetSpeed(speedKmh);
 		m_eMode = R3D_EAutopilotMode.ORBIT;
 		m_vOrbitCentre = centre;
-		m_fOrbitRadius = Math.Max(radius, TurnRadius(m_fSpeed) * 1.1);
+		m_fOrbitRadius = Math.Max(radius, TurnRadius(m_fSpeed / EasFactor()) * 1.1);	// the turn is flown at the true speed
 		m_bOrbitRight = right;
 		m_fAltitude = altitude;
 		Replication.BumpMe();
@@ -1970,7 +1970,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		Physics ph = owner.GetPhysics();
 		if (ph)
 		{
-			ph.SetVelocity(owner.GetTransformAxis(2) * (m_fSpeed / 3.6));
+			ph.SetVelocity(owner.GetTransformAxis(2) * (m_fSpeed / 3.6 / EasFactor()));	// a true speed: m_fSpeed may be equivalent
 			ph.SetAngularVelocity(vector.Zero);
 		}
 		m_fThrottleTrim = 0.6;
@@ -2548,7 +2548,9 @@ class R3D_AutopilotComponent : ScriptComponent
 			if (heightErr < 0)
 				outside = -outside;
 			float lowE = Math.Clamp(outside, -ENERGY_HEIGHT_MAX, ENERGY_HEIGHT_MAX);
-			float vEnergy = Math.Sqrt(Math.Max(v * v + 2 * 9.81 * lowE, 1));
+			// v is an equivalent airspeed with m_bAirspeedSpeeds: the height term scales with density as v^2 does
+			float eas = EasFactor();
+			float vEnergy = Math.Sqrt(Math.Max(v * v + 2 * 9.81 * lowE * eas * eas, 1));
 			powerErr = spdErr + (vEnergy - v) * 3.6;
 		}
 		m_fThrottleTrim = Math.Clamp(m_fThrottleTrim + powerErr * m_fThrottleTrimRate * timeSlice, m_fMinThrottle, 1);
@@ -3489,8 +3491,16 @@ class R3D_AutopilotComponent : ScriptComponent
 	{
 		if (!m_bAirspeedSpeeds || !m_Sim)
 			return kmh;
+		return (vel + m_Sim.GetWindVector()).Length() * 3.6 * EasFactor();
+	}
+
+	//! Equivalent over true airspeed, sqrt(density / sea-level density), with m_bAirspeedSpeeds; else 1 (speeds are ground speeds)
+	float EasFactor()
+	{
+		if (!m_bAirspeedSpeeds || !m_Sim)
+			return 1;
 		float sigma = ADM_InternationalStandardAtmosphere.GetValue(m_Sim.GetAltitude(), ADM_ISAProperties.Density) / 1.225;
-		return (vel + m_Sim.GetWindVector()).Length() * 3.6 * Math.Sqrt(Math.Max(sigma, 0.01));
+		return Math.Sqrt(Math.Max(sigma, 0.01));
 	}
 
 	float PitchGainScale(float kmh)
@@ -3854,7 +3864,7 @@ class R3D_AutopilotComponent : ScriptComponent
 				m_iRouteIndex = m_aRoute.Count() - 1;
 				m_eMode = R3D_EAutopilotMode.ORBIT;
 				m_vOrbitCentre = last;
-				m_fOrbitRadius = Math.Max(m_fArriveRadius * 2, TurnRadius(m_fSpeed) * 1.2);
+				m_fOrbitRadius = Math.Max(m_fArriveRadius * 2, TurnRadius(m_fSpeed / EasFactor()) * 1.2);
 				m_bOrbitRight = true;
 				m_fAltitude = last[1];
 			}
