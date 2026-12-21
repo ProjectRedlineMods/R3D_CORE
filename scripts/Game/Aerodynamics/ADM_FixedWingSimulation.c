@@ -591,7 +591,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		debugText.Clear();
 		//#endif
 		bool showDebug = DiagMenu.GetBool(SCR_DebugMenuID.DEBUGUI_R3DCORE_AIRPLANES_SHOWPLANEDEBUG);
-		// -r3dKeepForces: every aircraft fills the lists from its first step (a test reading one step's forces at once)
+		// -r3dKeepForces: every aircraft it simulates (not remote proxies) fills the lists from its first step (a test reading one step's forces at once)
 		if (s_iKeepForcesCli == 0)
 		{
 			s_iKeepForcesCli = 1;
