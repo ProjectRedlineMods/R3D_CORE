@@ -54,6 +54,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "The slipstream also turns the flow: the blown share of a section meets air sped up along the propeller axis, so it sees a smaller angle of attack (the wing behind a propeller at full power at low speed stalls later; the extra pressure is m_fSlipstreamFactor's). Off: pressure only (the old behaviour)")]
 	protected bool m_bSlipstreamFlow;
 
+	[Attribute("0", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Stall lag: past the stall angle the flow stays on the wing for this many chord lengths of travel (the lift held a moment), and once it has come away it takes twice as long to come back (the lift reduced until it has). About 4. 0: the lift curve as it is, at once")]
+	protected float m_fStallLag;
+
 	[Attribute("0", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Downwash: the main wing bends the air behind it down, so the tailplane meets it at a smaller angle, by 2 CL / (pi x aspect ratio) of the main wing (radians). 1: the textbook amount, 0: off (aircraft tuned without it). The tail then steadies the pitch less, as on a real aircraft: retrim the tail incidence")]
 	protected float m_fDownwash;
 
@@ -860,10 +863,13 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 					}
 				}
 				
+				if (m_fStallLag > 0)
+					curSection.UpdateSeparation(angleOfAttack, sectionFlowVelocity.Length(), timeSlice, m_fStallLag);
 				if (flying && Math.AbsFloat(curSection.m_vSpan[1]) < 0.7 * curSection.m_vSpan.Length())
 				{
 					curSection.FindStallAngles();
-					float margin = Math.Min(curSection.m_fStallAoA - angleOfAttack, angleOfAttack - curSection.m_fStallAoANeg);
+					// still separated (stall lag): the warning stays on until the flow has come back
+					float margin = Math.Min(curSection.m_fStallAoA - angleOfAttack, angleOfAttack - curSection.m_fStallAoANeg) - 10 * curSection.m_fSeparation;
 					if (margin < stallMargin)
 					{
 						stallMargin = margin;
@@ -880,7 +886,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				//float dist = (angleOfAttack + 90) / 180;
 				// the section's own lift and what its surfaces add (a flap's lift, per unit of section area) are both 2D
 				// coefficients, so both take the finite-wing factor
-				CL = (CL + LegacyCurve.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vLiftCurve)[1]) * (aspectRatio / (aspectRatio + 2));
+				CL = (CL + curSection.LiftWithLag(angleOfAttack, m_fStallLag)) * (aspectRatio / (aspectRatio + 2));
 				CD += LegacyCurve.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vDragCurve)[1];
 				
 				// Prandtl-Glauert compressibility factor (machSqr: once per step, above)
