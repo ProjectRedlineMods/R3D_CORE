@@ -33,6 +33,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	[Attribute("0.7", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Mach number where the drag rise starts")]
 	protected float m_fCriticalMach;
 
+	[Attribute("0", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Turbulence: random gusts from the weather, times this (1: as the weather says, 0: none). Strength by the military flying-qualities turbulence model (Dryden, MIL-F-8785C / MIL-HDBK-1797): near the ground a tenth of the wind speed, growing with rain; higher up smooth (0.5 m/s) under overcast, moderate (about 3) in rain, severe (6) in a storm; with the height-dependent gust lengths, and a rolling gust across the span. Only on the machine that flies the aircraft (everyone else sees its movement as usual); acts on the wings and body, not on propeller thrust, and the server's g-limit check for a player-flown aircraft does not see it")]
+	protected float m_fTurbulence;
+
 	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Air temperature: the air's density and speed of sound follow the day's temperature (warm afternoons thin the air: longer takeoffs, less engine power). From the game master's temperature override when it is on (its low at 05:00, its high at 15:00), otherwise 15 C +- 5 C over the day. Set on one aircraft it applies to all (one atmosphere). Off: the standard atmosphere")]
 	protected bool m_bAirTemperature;
 
@@ -760,6 +763,16 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		
 		vector wind = GetWindVector();
 		vector absoluteVelocity = physics.GetVelocity();
+		// turbulence: the gusts are air moving, the flow here is the aircraft's velocity plus this wind term (minus the air's)
+		// (where the aircraft is not simulated, as on the server for a player-flown one, its load factor has no gusts in it)
+		m_fGustRoll = 0;
+		if (m_fTurbulence > 0 && simulates)
+			wind = wind - Turbulence(owner, absoluteVelocity + wind, timeSlice);
+		else if (m_fTurbulence > 0)
+		{
+			m_vGust = vector.Zero;	// starts calm when it simulates again
+			m_fGustP = 0;
+		}
 		vector flowVelocity = absoluteVelocity + wind;
 		vector flowVelocityLocal = owner.VectorToLocal(flowVelocity);
 		
@@ -829,6 +842,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				if (m_bForcesAtBody)
 					flowAt = (curSection.m_vAerodynamicCenter - bodyCom).Multiply4(bodyMat);
 				vector sectionFlowVelocity = physics.GetVelocityAt(flowAt) + wind;
+				// the rolling gust: air rising on one wing and sinking on the other
+				if (m_fGustRoll != 0)
+					sectionFlowVelocity = sectionFlowVelocity - owner.GetTransformAxis(1) * (m_fGustRoll * curSection.m_vAerodynamicCenter[0]);
 				vector sectionFlowVelocityLocal = owner.VectorToLocal(sectionFlowVelocity);
 				float sectionDynamicPressure = 1/2 * density * sectionFlowVelocity.LengthSq(); // [Pa]
 				// the blown share of the span feels the slipstream's pressure too, and with m_bSlipstreamFlow its turn of the flow
@@ -1454,6 +1470,138 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	}
 	protected static vector s_vWind;
 	protected static float s_fWindAt = -1;
+
+	// turbulence (m_fTurbulence), on the machine that simulates the aircraft
+	protected vector m_vGust;			// gust along the track, across it and up, m/s (filter state)
+	protected float m_fGustP;			// rolling gust, rad/s (filter state)
+	protected float m_fGustRoll;		// this step's rolling gust, rad/s (0: none)
+	protected float m_fTurbSigmaHigh = -1;	// gust strength higher up from the weather here, m/s (-1: not looked up yet)
+	protected float m_fTurbWind;		// the wind speed then, m/s
+	protected float m_fTurbRain;		// and the rain, 0..1
+	protected float m_fTurbAt = -100000;	// world time of the last weather look-up, ms (every 5 s)
+
+	//! A standard normal random number (Box-Muller)
+	protected static float Gauss()
+	{
+		float u = Math.Max(Math.RandomFloat01(), 0.000001);
+		float v = Math.RandomFloat01();
+		return Math.Sqrt(-2 * Math.Log(u)) * Math.Cos(2 * Math.PI * v);
+	}
+
+	//! m_fTurbulence: the gust (the air's own velocity, m/s, world axes) this step, from first-order Dryden filters along
+	//! the track, across it and up, discretised exactly (the same gusts at any frame rate). Sets m_fGustRoll
+	protected vector Turbulence(IEntity owner, vector flow, float dt)
+	{
+		float now = owner.GetWorld().GetWorldTime();
+		if (now >= m_fTurbAt + 5000 || now < m_fTurbAt)
+		{
+			m_fTurbAt = now;
+			LookUpTurbulence(owner);
+		}
+		vector pos = owner.GetOrigin();
+		float agl = pos[1] - SurfaceUnder(owner, pos);
+		float speed = flow.Length();
+		float k = Math.Max(m_fTurbulence, 0);
+		float calm = 0.1 * m_fTurbWind * (1 + 2 * m_fTurbRain) + m_fTurbSigmaHigh;
+		if (dt <= 0 || agl < 3 || speed < 20 || m_fTurbSigmaHigh < 0 || calm * k < 0.01)
+		{
+			m_vGust = vector.Zero;
+			m_fGustP = 0;
+			return vector.Zero;
+		}
+		// MIL-F-8785C: low altitude (below 1000 ft) sigma_w = 0.1 W20, sigma_u = sigma_v = sigma_w / (0.177 + 0.000823 h)^0.4,
+		// L_w = h, L_u = L_v = h / (0.177 + 0.000823 h)^1.2 (feet); above 2000 ft the same strength on every axis, L = 1750 ft;
+		// between, blended
+		float hFt = Math.Clamp(agl * 3.281, 10, 1000);
+		float q = 0.177 + 0.000823 * hFt;
+		float sigLowW = 0.1 * m_fTurbWind * (1 + 2 * m_fTurbRain);
+		float sigLowU = sigLowW / Math.Pow(q, 0.4);
+		float lwLow = hFt / 3.281;
+		float luLow = hFt / Math.Pow(q, 1.2) / 3.281;
+		float blend = Math.Clamp((agl * 3.281 - 1000) / 1000, 0, 1);
+		float sigW = sigLowW + (m_fTurbSigmaHigh - sigLowW) * blend;
+		float sigU = sigLowU + (m_fTurbSigmaHigh - sigLowU) * blend;
+		float lw = lwLow + (533 - lwLow) * blend;
+		float lu = luLow + (533 - luLow) * blend;
+		sigW *= k;
+		sigU *= k;
+		float aU = Math.Pow(2.718281828, -speed * dt / lu);
+		float aW = Math.Pow(2.718281828, -speed * dt / lw);
+		m_vGust[0] = m_vGust[0] * aU + sigU * Math.Sqrt(1 - aU * aU) * Gauss();
+		m_vGust[1] = m_vGust[1] * aU + sigU * Math.Sqrt(1 - aU * aU) * Gauss();
+		m_vGust[2] = m_vGust[2] * aW + sigW * Math.Sqrt(1 - aW * aW) * Gauss();
+		// rolling gust (MIL-F-8785C): spectrum sigma_w^2 / (V L_w) 0.8 (pi L_w / 4b)^(1/3) / (1 + (4b w / pi V)^2), so
+		// sigma_p^2 = 0.1 pi^2 sigma_w^2 (pi / 4b)^(1/3) L_w^(-2/3) / b; band V pi / 4b
+		if (m_fTurbSpan <= 0)
+		{
+			m_fTurbSpan = 1;
+			foreach (ADM_Wing wing : m_Wings)
+				m_fTurbSpan = Math.Max(m_fTurbSpan, wing.GetWingspan());
+		}
+		float b = m_fTurbSpan;
+		float sigP = sigW * Math.PI * Math.Sqrt(0.1 * Math.Pow(Math.PI / (4 * b), 1.0 / 3.0) / Math.Pow(Math.Max(lw, 1), 2.0 / 3.0) / b);
+		float aP = Math.Pow(2.718281828, -speed * dt * Math.PI / (4 * b));
+		m_fGustP = m_fGustP * aP + sigP * Math.Sqrt(1 - aP * aP) * Gauss();
+		m_fGustRoll = m_fGustP;
+		// along the track and across it (level), and up
+		vector along = Vector(flow[0], 0, flow[2]);
+		if (along.LengthSq() < 1)
+		{
+			// straight up or down: the aircraft's heading (its forward or, nose vertical, its up axis), level
+			along = owner.GetTransformAxis(2);
+			if (along[0] * along[0] + along[2] * along[2] < 0.01)
+				along = owner.GetTransformAxis(1);
+			along[1] = 0;
+			if (along.LengthSq() < 0.0001)
+				along = "1 0 0";
+		}
+		along.Normalize();
+		vector across = Vector(along[2], 0, -along[0]);
+		if (m_bTurbDebug && now >= m_fTurbDbgAt)
+		{
+			m_fTurbDbgAt = now + 2000;
+			Print(string.Format("R3D turbulence: agl %1 m, sigma u %2 w %3 m/s (high %4, wind %5, rain %6), gust %7, roll %8", agl.ToString(-1, 0), sigU.ToString(-1, 2), sigW.ToString(-1, 2), m_fTurbSigmaHigh.ToString(-1, 2), m_fTurbWind.ToString(-1, 1), m_fTurbRain.ToString(-1, 2), m_vGust, m_fGustP.ToString(-1, 3)));
+		}
+		// the ground stops air moving up and down at it: the vertical gust fades out over the last 15 m
+		return along * m_vGust[0] + across * m_vGust[1] + Vector(0, m_vGust[2] * Math.Clamp(agl / 15, 0, 1), 0);
+	}
+	protected float m_fTurbDbgAt;
+	protected bool m_bTurbDebug;	// -r3dTurbDebug: log the gusts every 2 s
+	protected float m_fTurbSpan;	// the widest wing's span, m (0: not looked up yet)
+
+	//! The weather here: wind and rain (and cloud) for the gust strength. Higher up (MIL-HDBK-1797 levels): smooth
+	//! (0.5 m/s) under full overcast, moderate (about 3) in rain, severe (6) in a storm (heavy rain, strong wind), plus a
+	//! twentieth of the wind. -r3dTurbForce <m/s>: that strength higher up and a tenth of 15 m/s near the ground (tests)
+	protected void LookUpTurbulence(IEntity owner)
+	{
+		m_fTurbSigmaHigh = 0;
+		m_fTurbWind = 0;
+		m_fTurbRain = 0;
+		m_bTurbDebug = System.IsCLIParam("r3dTurbDebug");
+		string force;
+		if (System.GetCLIParam("r3dTurbForce", force) && force.ToFloat() > 0)
+		{
+			m_fTurbSigmaHigh = force.ToFloat();
+			m_fTurbWind = 15;
+			return;
+		}
+		ChimeraWorld world = ChimeraWorld.CastFrom(owner.GetWorld());
+		if (!world)
+			return;
+		TimeAndWeatherManagerEntity tw = world.GetTimeAndWeatherManager();
+		if (!tw)
+			return;
+		m_fTurbWind = tw.GetWindSpeed();
+		float overcast = 0;
+		LocalWeatherSituation lws = new LocalWeatherSituation();
+		if (tw.TryGetCompleteLocalWeather(lws, 0, owner.GetOrigin()))
+		{
+			m_fTurbRain = Math.Clamp(lws.GetRainIntensity(), 0, 1);
+			overcast = Math.Clamp(lws.GetOvercast(), 0, 1);
+		}
+		float storm = Math.Clamp(m_fTurbRain * 1.5 - 0.5, 0, 1) * Math.Clamp(m_fTurbWind / 12, 0, 1);
+		m_fTurbSigmaHigh = 0.5 * overcast + 2 * Math.Clamp(m_fTurbRain * 2, 0, 1) + 3 * storm + 0.05 * m_fTurbWind;
+	}
 	protected static float s_fTempAt = -100000;	// world time of the last air temperature look-up, ms (every 10 s)
 
 	//! m_bAirTemperature: the air temperature at sea level now, C. The game master's override (low at 05:00, high at
