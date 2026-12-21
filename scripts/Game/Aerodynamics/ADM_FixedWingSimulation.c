@@ -33,6 +33,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	[Attribute("0.7", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Mach number where the drag rise starts")]
 	protected float m_fCriticalMach;
 
+	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Lift at high speed by the wing's aspect ratio (finite-wing compressibility, as in DATCOM: a short wing gains less than a long one), from Mach 0 on without a step, held at its Mach 0.75 value above; the gain fades out towards the wing's peak lift, which stays as it is. Off: the 2D Prandtl-Glauert factor from Mach 0.25, as before")]
+	protected bool m_bMachLift;
+
 	[Attribute(params: "0 1", defvalue: "1", category: "Fixed Wing Simulation")]
 	protected float m_fWindStrength;
 	
@@ -903,7 +906,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				
 				// at mach 0.3 (sqrt = 0.0625) compressibility effects are greater than 5% error, in the transonic-supersonic M > 0.75 (sqrt = 0.5625) regime this correction is not valid
 				// above mach 0.75 held at its 0.75 value: it used to switch off there, a 34% lift drop from one step to the next
-				if (machSqr > 0.0625)
+				if (m_bMachLift)
+					CL = MachLift(CL, m_Wings[i].GetWholeAspectRatio(), aspectRatio, machSqr, curSection);
+				else if (machSqr > 0.0625)
 					CL = CL / Math.Sqrt(1 - Math.Min(machSqr, 0.5625));
 
 				// ground effect (level sections): the ground weakens the wingtip vortices. The share of the induced drag
@@ -1178,6 +1183,27 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		if (x > 0.5)
 			return 1;
 		return -1;
+	}
+
+	//! m_bMachLift: the section's finite-wing lift coefficient cl at Mach^2 machSqr. The lift slope of a wing of aspect
+	//! ratio wholeAr goes as 2 pi A / (2 + sqrt(A^2 beta^2 + 4)), beta = sqrt(1 - M^2): f is that over its Mach 0 value,
+	//! held at Mach 0.75. The gain is full at zero lift and fades to none at the section's peak lift (ar: the factor the
+	//! curve was scaled by), so the slope grows with Mach but the peak lift and its angle stay, and the curve stays smooth
+	protected float MachLift(float cl, float wholeAr, float ar, float machSqr, ADM_WingSection s)
+	{
+		if (machSqr <= 0 || wholeAr <= 0 || ar <= 0)
+			return cl;
+		float b2 = 1 - Math.Min(machSqr, 0.5625);
+		float f = (2 + Math.Sqrt(wholeAr * wholeAr + 4)) / (2 + Math.Sqrt(wholeAr * wholeAr * b2 + 4));
+		s.FindStallAngles();
+		float stallAt = s.m_fStallAoA;
+		if (cl < 0)
+			stallAt = s.m_fStallAoANeg;
+		float peak = Math.AbsFloat(LegacyCurve.Curve(ECurveType.CurveProperty2D, stallAt, s.m_vLiftCurve)[1] * ar / (ar + 2));
+		if (peak < 0.05)
+			return cl;
+		float w = Math.Clamp(1 - Math.AbsFloat(cl) / peak, 0, 1);
+		return cl * (1 + (f - 1) * w);
 	}
 
 	protected void UpdateWingLift()
