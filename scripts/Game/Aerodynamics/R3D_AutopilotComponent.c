@@ -173,7 +173,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("190", UIWidgets.EditBox, "Rotation speed at the reference weight, km/h (heavier rotates faster by sqrt(mass / reference))", category: "Takeoff")]
 	protected float m_fRotateSpeed;
 
-	[Attribute("0", UIWidgets.CheckBox, "Speeds are airspeeds: rotation, the takeoff reject check and the speed the throttle holds use the speed through the air (ground speed plus the flight model's wind), so a headwind lifts off sooner and a tailwind later. Off: ground speed (the old behaviour)", category: "Takeoff")]
+	[Attribute("0", UIWidgets.CheckBox, "Speeds are airspeeds: rotation, the takeoff reject check and the speed the throttle holds (with its height-for-speed term) use the equivalent airspeed (ground speed plus the flight model's wind, corrected for air density), so a headwind lifts off sooner, a tailwind and a high airfield later. Off: ground speed (the old behaviour)", category: "Takeoff")]
 	protected bool m_bAirspeedSpeeds;
 
 	[Attribute("6", UIWidgets.EditBox, "Rotation attitude, degrees: held until the wheels leave the runway (below the tail strike pitch)", category: "Takeoff")]
@@ -2541,7 +2541,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		float powerErr = spdErr;
 		if (!(landing && m_bGlideCaptured))
 		{
-			float v = kmh / 3.6;
+			float v = FlownKmh(vel, kmh) / 3.6;
 			// height within the altitude deadband does not count: holding a few metres off would trim the speed off
 			float heightErr = m_fWantAltitude - pos[1];
 			float outside = Math.Max(Math.AbsFloat(heightErr) - Math.Max(m_fAltitudeDeadband, 1), 0);
@@ -3482,13 +3482,15 @@ class R3D_AutopilotComponent : ScriptComponent
 
 	//------------------------------------------------------------------------------------------------
 	//! Share of the set pitch gains to use at this speed: (m_fGainRefSpeed / speed)^2 within the limits, 1 when off
-	//! The speed the autopilot flies by, km/h: the airspeed with m_bAirspeedSpeeds (ground velocity plus the flight
-	//! model's wind), else kmh, the ground speed
+	//! The speed the autopilot flies by, km/h: with m_bAirspeedSpeeds the equivalent airspeed (the speed through the
+	//! air, ground velocity plus the flight model's wind, x sqrt(density / sea-level density): what the wing feels, so
+	//! a high airfield rotates at a higher ground speed), else kmh, the ground speed
 	float FlownKmh(vector vel, float kmh)
 	{
 		if (!m_bAirspeedSpeeds || !m_Sim)
 			return kmh;
-		return (vel + m_Sim.GetWindVector()).Length() * 3.6;
+		float sigma = ADM_InternationalStandardAtmosphere.GetValue(m_Sim.GetAltitude(), ADM_ISAProperties.Density) / 1.225;
+		return (vel + m_Sim.GetWindVector()).Length() * 3.6 * Math.Sqrt(Math.Max(sigma, 0.01));
 	}
 
 	float PitchGainScale(float kmh)
