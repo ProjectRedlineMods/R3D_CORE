@@ -83,6 +83,10 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected float m_fWingStallMargin = 30;	// main wing, pitch-up side only
 	protected bool m_bIsDestroyed = false;
 	protected R3D_AircraftMassComponent m_Mass;
+	protected vector m_vBalanceLastVel;	// ApplyLoadBalance: last step's velocity
+	protected bool m_bBalanceVelKnown;
+	protected float m_fBalanceLastAt;	// world time of that step, s
+	protected vector m_vBalanceFelt;	// smoothed specific force, m/s^2 (parked: straight up, 1 g)
 	protected ref array<float> m_aWingLift;	// share of each wing's lift left after damage (null: all of it)
 	
 	static const float SHARED_SURFACE_FADE = 0.1;	// s: a control surface not simulated here closes about two thirds of the gap to the shared angle
@@ -656,6 +660,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			UpdateWingLift();
 		if (simulates && absoluteVelocity.LengthSq() > 1)
 			ApplyLoadAndDamage(owner, flowVelocity, dynamicPressure, com, timeSlice);
+		if (simulates)
+			ApplyLoadBalance(owner, physics, com, timeSlice);
 		for (int i = 0; i < m_Wings.Count(); i++)
 		{
 			float aspectRatio = m_Wings[i].GetAspectRatio();	
@@ -979,6 +985,40 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			}
 			m_aWingLift[effect.m_iWing] = m_aWingLift[effect.m_iWing] * (1 - effect.m_fLiftLoss * amount);
 		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Simulating machine, R3D_AircraftMassComponent m_bLoadBalance: the physics engine turns the aircraft about the
+	//! prefab's centre of mass, the load has moved the real one by d. Every force but gravity (wings, engines, wheels)
+	//! acts about the real centre: add -d x those forces, worked out from what they do, mass x (acceleration - gravity),
+	//! as a force pair (no net force). Parked that is the load's weight at d, in a turn it grows with the load factor.
+	protected void ApplyLoadBalance(IEntity owner, Physics ph, vector com, float timeSlice)
+	{
+		if (!m_Mass)
+			m_Mass = R3D_AircraftMassComponent.Cast(owner.FindComponent(R3D_AircraftMassComponent));
+		vector vel = ph.GetVelocity();
+		vector last = m_vBalanceLastVel;
+		m_vBalanceLastVel = vel;
+		float now = owner.GetWorld().GetWorldTime() / 1000.0;
+		float gap = now - m_fBalanceLastAt;
+		m_fBalanceLastAt = now;
+		// a gap (asleep, skipped steps, a new owner) or a jump in velocity (teleport, reset): start the history again
+		bool jump = timeSlice > 0 && vector.Distance(vel, last) / timeSlice > 150;
+		if (!m_Mass || timeSlice <= 0 || !m_bBalanceVelKnown || gap > Math.Max(timeSlice * 3, 0.1) || jump)
+		{
+			m_bBalanceVelKnown = true;
+			m_vBalanceFelt = Vector(0, 9.81, 0);
+			return;
+		}
+		vector d = owner.VectorToParent(m_Mass.GetBalanceOffset());
+		if (d.LengthSq() < 0.000001)
+			return;
+		// what the aircraft feels (specific force), smoothed over about 0.1 s: one step's velocity change is noisy
+		vector felt = (vel - last) / timeSlice + Vector(0, 9.81, 0);
+		m_vBalanceFelt = m_vBalanceFelt + (felt - m_vBalanceFelt) * Math.Clamp(timeSlice / 0.1, 0, 1);
+		vector impulse = m_vBalanceFelt * (-ph.GetMass() * timeSlice);
+		ph.ApplyImpulseAt(com + d, impulse);
+		ph.ApplyImpulseAt(com, -impulse);
 	}
 
 	//------------------------------------------------------------------------------------------------
