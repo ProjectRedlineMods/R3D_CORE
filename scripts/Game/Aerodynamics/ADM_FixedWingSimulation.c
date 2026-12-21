@@ -112,6 +112,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected ref array<vector> m_vDebugForcePos = {};
 	protected ref array<vector> m_vDebugForces = {};
 	protected ref array<int> m_iDebugForceColor = {};
+	protected static int s_iKeepForcesCli;	// -r3dKeepForces: 0 not looked up yet, 1 no, 2 yes
 	protected bool m_bKeepForces;	// the lists above are only filled once a getter asked for them (from the next step on: the first answer is empty)
 	//#endif
 	
@@ -590,7 +591,14 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		debugText.Clear();
 		//#endif
 		bool showDebug = DiagMenu.GetBool(SCR_DebugMenuID.DEBUGUI_R3DCORE_AIRPLANES_SHOWPLANEDEBUG);
-		bool keepForces = m_bKeepForces || showDebug;
+		// -r3dKeepForces: every aircraft fills the lists from its first step (a test reading one step's forces at once)
+		if (s_iKeepForcesCli == 0)
+		{
+			s_iKeepForcesCli = 1;
+			if (System.IsCLIParam("r3dKeepForces"))
+				s_iKeepForcesCli = 2;
+		}
+		bool keepForces = m_bKeepForces || showDebug || s_iKeepForcesCli == 2;
 		vector aeroSum;	// every aerodynamic force of this step (for the load factor)
 		
 		vector com = owner.CoordToParent(physics.GetCenterOfMass());
