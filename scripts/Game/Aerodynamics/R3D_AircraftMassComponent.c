@@ -47,8 +47,14 @@ class R3D_AircraftMassComponent : ScriptComponent
 	[Attribute("0", UIWidgets.CheckBox, "An uneven load on the hardpoints pulls the heavier wing down. Needs the stores counted", category: "Weight")]
 	protected bool m_bStoreImbalance;
 
-	[Attribute("0", UIWidgets.CheckBox, "Where the load sits moves the balance point: vehicles and pallets in the cargo slots, people in the seats and (counted) stores weigh at their own positions, and the flight model adds the moment of the shifted centre of mass (the physics engine's own stays where the prefab put it). With m_vInertia, their distance from the centre also adds to the resistance to turning. Supplies, fuel and extra payload stay at the centre. Replaces m_bStoreImbalance", category: "Weight")]
+	[Attribute("0", UIWidgets.CheckBox, "Where the load sits moves the balance point: vehicles and pallets in the cargo slots, people in the seats and (counted) stores weigh at their own positions, and the flight model adds the moment of the shifted centre of mass (the physics engine's own stays where the prefab put it). With m_vInertia, their distance from the centre also adds to the resistance to turning. Supplies, fuel and extra payload sit at m_vSupplyStation and m_vFuelStation, else at the centre. Replaces m_bStoreImbalance", category: "Weight")]
 	protected bool m_bLoadBalance;
+
+	[Attribute("0 0 0", UIWidgets.EditBox, "With m_bLoadBalance: where the supplies and the extra payload sit, model coordinates (m). 0 0 0: at the centre of mass", category: "Weight")]
+	protected vector m_vSupplyStation;
+
+	[Attribute("0 0 0", UIWidgets.EditBox, "With m_bLoadBalance: where the fuel sits, model coordinates (m). 0 0 0: at the centre of mass", category: "Weight")]
+	protected vector m_vFuelStation;
 
 	[Attribute("1", UIWidgets.EditBox, "How often the weight is worked out, seconds", category: "Weight")]
 	protected float m_fInterval;
@@ -172,6 +178,11 @@ class R3D_AircraftMassComponent : ScriptComponent
 		IEntity owner = GetOwner();
 		vector com = ph.GetCenterOfMass();
 		AddLoadPositions(owner, owner, com);
+		// stations: the supplies and extra payload, the fuel (unset: they stay at the centre)
+		if (m_vSupplyStation != vector.Zero)
+			AddLoad(m_fSupplyKg + m_fExtraPayload, m_vSupplyStation - com);
+		if (m_vFuelStation != vector.Zero)
+			AddLoad(m_fFuelKg, m_vFuelStation - com);
 		if (m_Compartments && m_fKgPerPerson > 0)
 		{
 			array<BaseCompartmentSlot> slots = {};
