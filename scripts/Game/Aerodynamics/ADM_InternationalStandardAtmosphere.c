@@ -25,7 +25,42 @@ class ADM_InternationalStandardAtmosphere
 	private static ref array<float> speed_of_sound = {340.29, 320.55, 299.53, 295.07, 295.07, 298.39, 301.71, 308.30, 317.19, 325.82, 329.80, 323.72, 315.07, 306.19, 297.06, 289.40, 282.54, 275.52, 274.04, 275.17, 280.00, 289.70, 310.56, 347.22, 380.36, 409.48, 434.27, 455.64, 474.24, 490.54, 504.92, 517.66, 528.98, 539.08, 548.11, 556.21, 563.48, 570.02, 575.91, 581.22, 586.02, 590.36, 594.29, 597.85, 601.07, 604.00, 606.65, 609.06, 611.26, 613.25, 615.06, 616.71, 618.21, 619.57, 620.82, 621.95, 622.98, 623.93, 624.79, 625.57, 626.28, 626.94, 627.53, 628.08, 628.57, 629.03, 629.44, 629.82, 630.17, 630.49, 630.78, 631.04, 631.28, 631.50, 631.71, 631.89, 632.06, 632.22, 632.36, 632.49, 632.61, 632.72, 632.82, 632.91, 633.00, 633.07, 633.14, 633.21, 633.27, 633.32, 633.37, 633.42, 633.46, 633.50, 633.53, 633.57, 633.60, 633.62, 633.65, 633.67, 633.69, 633.71, 633.73, 633.75, 633.76, 633.78, 633.79, 633.80, 633.81, 633.82, 633.83, 633.84, 633.85, 633.85, 633.86, 633.87, 633.87, 633.88, 633.88, 633.88, 633.89, 633.89, 633.90, 633.90, 633.90, 633.90, 633.91, 633.91, 633.91, 633.91, 633.91, 633.92, 633.92, 633.92, 633.92, 633.92, 633.92, 633.92, 633.92, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.93, 633.94, 633.94, 633.94, 633.94, 633.94, 633.94, 633.94, 633.94, 633.94, 633.94, 633.94, 633.94, 633.94, 633.94, 633.94, 633.94, 633.94, 633.94};
    
 	// LookupAltitude is in meters
+	// kelvin the air is warmer than the standard atmosphere, at every height (SetTemperatureOffset; 0: standard)
+	protected static float s_fTempOffset;
+
+	//! The air this much warmer (or colder, negative) than standard, kelvin: at the same pressure warm air is thinner
+	//! (density x T / (T + dT)) and carries sound faster (x sqrt((T + dT) / T)). Pressure is as standard.
+	static void SetTemperatureOffset(float kelvin)
+	{
+		s_fTempOffset = Math.Clamp(kelvin, -60, 60);
+	}
+
+	static float GetTemperatureOffset()
+	{
+		return s_fTempOffset;
+	}
+
 	static float GetValue(float lookupAltitude, ADM_ISAProperties property)
+	{
+		if (s_fTempOffset != 0 && property != ADM_ISAProperties.Pressure)
+		{
+			float t = GetStandardValue(lookupAltitude, ADM_ISAProperties.Temperature);
+			float v = GetStandardValue(lookupAltitude, property);
+			if (t <= 1)
+				return v;
+			if (property == ADM_ISAProperties.Temperature)
+				return v + s_fTempOffset;
+			if (property == ADM_ISAProperties.Density)
+				return v * t / (t + s_fTempOffset);
+			if (property == ADM_ISAProperties.SpeedOfSound)
+				return v * Math.Sqrt((t + s_fTempOffset) / t);
+			return v;
+		}
+		return GetStandardValue(lookupAltitude, property);
+	}
+
+	//! The standard atmosphere's value at this height, metres
+	static float GetStandardValue(float lookupAltitude, ADM_ISAProperties property)
 	{
 		float returnValue = -999999;
 		
