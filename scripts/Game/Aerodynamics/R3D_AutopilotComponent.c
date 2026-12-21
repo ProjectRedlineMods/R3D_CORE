@@ -2549,9 +2549,8 @@ class R3D_AutopilotComponent : ScriptComponent
 				outside = -outside;
 			float lowE = Math.Clamp(outside, -ENERGY_HEIGHT_MAX, ENERGY_HEIGHT_MAX);
 			// v is an equivalent airspeed with m_bAirspeedSpeeds: the height term scales with density as v^2 does
-			float eas = EasFactor();
-			float vEnergy = Math.Sqrt(Math.Max(v * v + 2 * 9.81 * lowE * eas * eas, 1));
-			powerErr = spdErr + (vEnergy - v) * 3.6;
+			// (one expression: this function is at Enforce's 64 local variable limit)
+			powerErr = spdErr + (Math.Sqrt(Math.Max(v * v + 2 * 9.81 * lowE * EasFactor() * EasFactor(), 1)) - v) * 3.6;
 		}
 		m_fThrottleTrim = Math.Clamp(m_fThrottleTrim + powerErr * m_fThrottleTrimRate * timeSlice, m_fMinThrottle, 1);
 		float throttleTarget = Math.Clamp(m_fThrottleTrim + powerErr * m_fSpeedGain + m_fClimbWant * m_fClimbThrottle, m_fMinThrottle, 1);
