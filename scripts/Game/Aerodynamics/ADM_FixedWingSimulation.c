@@ -104,6 +104,16 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected float m_fLoadFactor = 1;	// aerodynamic load factor of the last step, g (lift along the aircraft's up axis / weight)
 	protected float m_fLoadMax = -1000;	// highest / lowest load factor of the steps since TakeLoadFactorRange
 	protected float m_fLoadMin = 1000;
+	// per wing (R3D_AircraftOverstressComponent m_bPerWing): side 0 the wing at -x, 1 at +x
+	protected float m_fBendStep[2];		// root bending of the main wing's lift this step, N m
+	protected float m_fBendAreaX;		// area x |x| of the main wing's level sections, for the 1 g bending
+	protected float m_fBendArea;
+	protected float m_fSideLoad[2];		// load factor each wing root carries, g (last step)
+	protected float m_fSideMax[2] = {-1000, -1000};
+	protected float m_fSideMin[2] = {1000, 1000};
+	protected R3D_AircraftOverstressComponent m_Frame;
+	protected bool m_bFrameLooked;
+	protected bool m_bPerWingOn;		// the frame component works per wing: the root bending is worked out
 	protected int m_iStallSection = -1;		// wing * 100 + section nearest its stall
 	protected float m_fWingStallMargin = 30;	// main wing, pitch-up side only
 	protected bool m_bIsDestroyed = false;
@@ -927,6 +937,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				
 				if (m_aWingLift)
 					CL *= m_aWingLift[i];
+				if (m_bPerWingOn && !light && IsMainLevel(i, curSection))
+					AddRootBend(curSection, sectionDynamicPressure * CL * surfaceArea * vector.Dot(liftDir, owner.GetTransformAxis(1)), surfaceArea);
 				if ((m_fDownwash > 0 || m_fWingPitchMoment != 0 || m_fFlapPitchMoment != 0) && !light)
 					SectionPitch(owner, physics, com, i, curSection, CL, sectionDynamicPressure, simulates && absoluteVelocity.LengthSq() > 1, timeSlice);
 
@@ -1074,6 +1086,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			m_fLoadFactor = vector.Dot(aeroSum, owner.GetTransformAxis(1)) / weight;
 			m_fLoadMax = Math.Max(m_fLoadMax, m_fLoadFactor);
 			m_fLoadMin = Math.Min(m_fLoadMin, m_fLoadFactor);
+			SideLoads(weight);
 		}
 
 		if (simulates)
@@ -1106,14 +1119,103 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 
 	//------------------------------------------------------------------------------------------------
 	//! Share of each wing's lift left after damage
+	//! Main wing section: its lift's bending about the wing root (the centreline), N m
+	protected void AddRootBend(ADM_WingSection s, float upLift, float area)
+	{
+		float x = s.m_vAerodynamicCenter[0];
+		int side = 0;
+		if (x > 0)
+			side = 1;
+		m_fBendStep[side] = m_fBendStep[side] + upLift * Math.AbsFloat(x);
+		m_fBendAreaX += area * Math.AbsFloat(x);
+		m_fBendArea += area;
+	}
+
+	//! End of a step: the load factor each wing root carries. Even wings: the aircraft's; one wing lifting more (rolling
+	//! while pulling, a damaged other wing): that wing's share above the mean, over the bending one wing carries at 1 g
+	//! (half the weight at the area centre of one wing)
+	protected void SideLoads(float weight)
+	{
+		float m1 = 0;
+		if (m_fBendArea > 0)
+			m1 = 0.5 * weight * m_fBendAreaX / m_fBendArea;
+		float mean = (m_fBendStep[0] + m_fBendStep[1]) / 2;
+		for (int s = 0; s < 2; s++)
+		{
+			float n = m_fLoadFactor;
+			if (m1 > 0)
+				n = m_fLoadFactor + (m_fBendStep[s] - mean) / m1;
+			m_fSideLoad[s] = n;
+			m_fSideMax[s] = Math.Max(m_fSideMax[s], n);
+			m_fSideMin[s] = Math.Min(m_fSideMin[s], n);
+			m_fBendStep[s] = 0;
+		}
+		m_fBendAreaX = 0;
+		m_fBendArea = 0;
+	}
+
+	//! Load factor the wing on one side (0: -x, 1: +x) carries, g: highest and lowest of the steps since the last call,
+	//! unsmoothed. False when no step has run since
+	bool TakeSideLoadRange(int side, out float minLoad, out float maxLoad)
+	{
+		if (m_fSideMax[side] < m_fSideMin[side])
+			return false;
+		minLoad = m_fSideMin[side];
+		maxLoad = m_fSideMax[side];
+		m_fSideMax[side] = -1000;
+		m_fSideMin[side] = 1000;
+		return true;
+	}
+
+	//! Main wing on one side: 0 the wing at -x, 1 at +x, -1 neither (tail, or a wing across the centreline)
+	protected int WingSide(int w)
+	{
+		if (m_Wings[w].GetSurfaceArea() < 0.75 * m_fMainAreaNow)
+			return -1;
+		float x = m_Wings[w].GetAerodynamicCenter()[0];
+		if (x < -0.5)
+			return 0;
+		if (x > 0.5)
+			return 1;
+		return -1;
+	}
+
 	protected void UpdateWingLift()
 	{
 		m_aWingLift = null;
+		if (!m_bFrameLooked)
+		{
+			m_bFrameLooked = true;
+			m_Frame = R3D_AircraftOverstressComponent.Cast(GetOwner().FindComponent(R3D_AircraftOverstressComponent));
+		}
+		m_bPerWingOn = m_Frame && m_Frame.IsPerWing();
+		if (m_bPerWingOn)
+		{
+			for (int w = 0; w < m_Wings.Count(); w++)
+			{
+				int side = WingSide(w);
+				if (side < 0)
+					continue;
+				float loss = m_Frame.GetWingLiftLoss(side);
+				if (loss <= 0)
+					continue;
+				if (!m_aWingLift)
+				{
+					m_aWingLift = {};
+					for (int k = 0; k < m_Wings.Count(); k++)
+						m_aWingLift.Insert(1);
+				}
+				m_aWingLift[w] = m_aWingLift[w] * (1 - loss);
+			}
+		}
 		if (!m_aDamageEffects)
 			return;
 		foreach (ADM_DamageEffect effect : m_aDamageEffects)
 		{
 			if (effect.m_iWing < 0 || effect.m_iWing >= m_Wings.Count() || effect.m_fLiftLoss <= 0)
+				continue;
+			// per wing: the frame component's own damage replaces a hit zone's lift loss on a left or right main wing
+			if (m_bPerWingOn && WingSide(effect.m_iWing) >= 0)
 				continue;
 			float amount = effect.GetAmount(m_DamageManager);
 			if (amount <= 0)
