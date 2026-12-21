@@ -173,7 +173,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("190", UIWidgets.EditBox, "Rotation speed at the reference weight, km/h (heavier rotates faster by sqrt(mass / reference))", category: "Takeoff")]
 	protected float m_fRotateSpeed;
 
-	[Attribute("0", UIWidgets.CheckBox, "Speeds are airspeeds: rotation, the takeoff reject check and the speed the throttle holds use the speed through the air (ground speed plus the flight model's wind), so a headwind lifts off sooner and a tailwind later. Off: ground speed (the old behaviour)", category: "Takeoff")]
+	[Attribute("0", UIWidgets.CheckBox, "Speeds are airspeeds: rotation, the takeoff reject check and the speed the throttle holds (with its height-for-speed term) use the equivalent airspeed (ground speed plus the flight model's wind, corrected for air density), so a headwind lifts off sooner, a tailwind and a high airfield later. Off: ground speed (the old behaviour)", category: "Takeoff")]
 	protected bool m_bAirspeedSpeeds;
 
 	[Attribute("6", UIWidgets.EditBox, "Rotation attitude, degrees: held until the wheels leave the runway (below the tail strike pitch)", category: "Takeoff")]
@@ -747,7 +747,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		SetSpeed(speedKmh);
 		m_eMode = R3D_EAutopilotMode.ORBIT;
 		m_vOrbitCentre = centre;
-		m_fOrbitRadius = Math.Max(radius, TurnRadius(m_fSpeed) * 1.1);
+		m_fOrbitRadius = Math.Max(radius, TurnRadius(m_fSpeed / EasFactor()) * 1.1);	// the turn is flown at the true speed
 		m_bOrbitRight = right;
 		m_fAltitude = altitude;
 		Replication.BumpMe();
@@ -1970,7 +1970,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		Physics ph = owner.GetPhysics();
 		if (ph)
 		{
-			ph.SetVelocity(owner.GetTransformAxis(2) * (m_fSpeed / 3.6));
+			ph.SetVelocity(owner.GetTransformAxis(2) * (m_fSpeed / 3.6 / EasFactor()));	// a true speed: m_fSpeed may be equivalent
 			ph.SetAngularVelocity(vector.Zero);
 		}
 		m_fThrottleTrim = 0.6;
@@ -2541,15 +2541,16 @@ class R3D_AutopilotComponent : ScriptComponent
 		float powerErr = spdErr;
 		if (!(landing && m_bGlideCaptured))
 		{
-			float v = kmh / 3.6;
+			float v = FlownKmh(vel, kmh) / 3.6;
 			// height within the altitude deadband does not count: holding a few metres off would trim the speed off
 			float heightErr = m_fWantAltitude - pos[1];
 			float outside = Math.Max(Math.AbsFloat(heightErr) - Math.Max(m_fAltitudeDeadband, 1), 0);
 			if (heightErr < 0)
 				outside = -outside;
 			float lowE = Math.Clamp(outside, -ENERGY_HEIGHT_MAX, ENERGY_HEIGHT_MAX);
-			float vEnergy = Math.Sqrt(Math.Max(v * v + 2 * 9.81 * lowE, 1));
-			powerErr = spdErr + (vEnergy - v) * 3.6;
+			// v is an equivalent airspeed with m_bAirspeedSpeeds: the height term scales with density as v^2 does
+			// (one expression: this function is at Enforce's 64 local variable limit)
+			powerErr = spdErr + (Math.Sqrt(Math.Max(v * v + 2 * 9.81 * lowE * EasFactor() * EasFactor(), 1)) - v) * 3.6;
 		}
 		m_fThrottleTrim = Math.Clamp(m_fThrottleTrim + powerErr * m_fThrottleTrimRate * timeSlice, m_fMinThrottle, 1);
 		float throttleTarget = Math.Clamp(m_fThrottleTrim + powerErr * m_fSpeedGain + m_fClimbWant * m_fClimbThrottle, m_fMinThrottle, 1);
@@ -3482,13 +3483,23 @@ class R3D_AutopilotComponent : ScriptComponent
 
 	//------------------------------------------------------------------------------------------------
 	//! Share of the set pitch gains to use at this speed: (m_fGainRefSpeed / speed)^2 within the limits, 1 when off
-	//! The speed the autopilot flies by, km/h: the airspeed with m_bAirspeedSpeeds (ground velocity plus the flight
-	//! model's wind), else kmh, the ground speed
+	//! The speed the autopilot flies by, km/h: with m_bAirspeedSpeeds the equivalent airspeed (the speed through the
+	//! air, ground velocity plus the flight model's wind, x sqrt(density / sea-level density): what the wing feels, so
+	//! a high airfield rotates at a higher ground speed), else kmh, the ground speed
 	float FlownKmh(vector vel, float kmh)
 	{
 		if (!m_bAirspeedSpeeds || !m_Sim)
 			return kmh;
-		return (vel + m_Sim.GetWindVector()).Length() * 3.6;
+		return (vel + m_Sim.GetWindVector()).Length() * 3.6 * EasFactor();
+	}
+
+	//! Equivalent over true airspeed, sqrt(density / sea-level density), with m_bAirspeedSpeeds; else 1 (speeds are ground speeds)
+	float EasFactor()
+	{
+		if (!m_bAirspeedSpeeds || !m_Sim)
+			return 1;
+		float sigma = ADM_InternationalStandardAtmosphere.GetValue(m_Sim.GetAltitude(), ADM_ISAProperties.Density) / 1.225;
+		return Math.Sqrt(Math.Max(sigma, 0.01));
 	}
 
 	float PitchGainScale(float kmh)
@@ -3852,7 +3863,7 @@ class R3D_AutopilotComponent : ScriptComponent
 				m_iRouteIndex = m_aRoute.Count() - 1;
 				m_eMode = R3D_EAutopilotMode.ORBIT;
 				m_vOrbitCentre = last;
-				m_fOrbitRadius = Math.Max(m_fArriveRadius * 2, TurnRadius(m_fSpeed) * 1.2);
+				m_fOrbitRadius = Math.Max(m_fArriveRadius * 2, TurnRadius(m_fSpeed / EasFactor()) * 1.2);
 				m_bOrbitRight = true;
 				m_fAltitude = last[1];
 			}

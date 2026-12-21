@@ -50,7 +50,10 @@ class ADM_WingSection
 	float m_fStallAoANeg = -15;
 	protected bool m_bStallFound;
 
-	//! Finds the stall angles from the lift curve, once
+	//! Finds the stall angles from the lift curve, once: the first peak on each side. A curve that rises again past the
+	//! stall (flat-plate lift near 45 deg, for deep-stall recovery) keeps its stall at the first peak: the search stops
+	//! once the lift has fallen well below the best so far (10%, at least 0.05; only past CL 0.4, so a small wiggle near
+	//! zero lift does not end the search).
 	void FindStallAngles()
 	{
 		if (m_bStallFound || !m_vLiftCurve || m_vLiftCurve.IsEmpty())
@@ -65,6 +68,8 @@ class ADM_WingSection
 				best = cl;
 				m_fStallAoA = a;
 			}
+			else if (best > 0.4 && cl < best - Math.Max(0.05, best * 0.1))
+				break;
 		}
 		best = 1e9;
 		for (float b = 0; b >= -45; b -= 0.5)
@@ -75,6 +80,8 @@ class ADM_WingSection
 				best = cln;
 				m_fStallAoANeg = b;
 			}
+			else if (best < -0.4 && cln > best + Math.Max(0.05, -best * 0.1))
+				break;
 		}
 	}
 
