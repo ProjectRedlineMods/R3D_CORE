@@ -51,6 +51,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	[Attribute("0.6", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Propeller slipstream over the wing: the share of the fully grown slipstream's extra dynamic pressure (thrust / disc area) that the sections behind a propeller feel (ADM_WingSection m_iSlipstreamEngine). It fades in from 10 to 30 m/s (no lift standing still)")]
 	protected float m_fSlipstreamFactor;
 
+	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "The slipstream also turns the flow: the blown share of a section meets air sped up along the propeller axis, so it sees a smaller angle of attack (the wing behind a propeller at full power at low speed stalls later; the extra pressure is m_fSlipstreamFactor's). Off: pressure only (the old behaviour)")]
+	protected bool m_bSlipstreamFlow;
+
 	[Attribute("0", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Downwash: the main wing bends the air behind it down, so the tailplane meets it at a smaller angle, by 2 CL / (pi x aspect ratio) of the main wing (radians). 1: the textbook amount, 0: off (aircraft tuned without it). The tail then steadies the pitch less, as on a real aircraft: retrim the tail incidence")]
 	protected float m_fDownwash;
 
@@ -289,6 +292,18 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	float GetWingStallMargin()
 	{
 		return m_fWingStallMargin;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! m_bSlipstreamFlow: the section's flow with the slipstream's axial speed-up blended in by the blown share. The
+	//! slipstream's extra dynamic pressure p (already faded) speeds the axial flow from u to sqrt(u^2 + 2 p / rho).
+	protected void BlowFlow(IEntity owner, float share, float p, float density, inout vector flow, inout vector flowLocal)
+	{
+		if (p <= 0 || density <= 0 || flowLocal[2] <= 0)
+			return;
+		// faded in over the first 10 m/s of axial flow, so the flow turns smoothly as it builds
+		flowLocal[2] = flowLocal[2] + Math.Clamp(share, 0, 1) * Math.Clamp(flowLocal[2] / 10, 0, 1) * (Math.Sqrt(flowLocal[2] * flowLocal[2] + 2 * p / density) - flowLocal[2]);
+		flow = owner.VectorToParent(flowLocal);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -791,9 +806,13 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				vector sectionFlowVelocity = physics.GetVelocityAt(flowAt) + wind;
 				vector sectionFlowVelocityLocal = owner.VectorToLocal(sectionFlowVelocity);
 				float sectionDynamicPressure = 1/2 * density * sectionFlowVelocity.LengthSq(); // [Pa]
-				// the blown share of the span feels the slipstream's pressure too (its change of flow angle is left out)
+				// the blown share of the span feels the slipstream's pressure too, and with m_bSlipstreamFlow its turn of the flow
 				if (slipPressure && curSection.m_iSlipstreamEngine != 0 && curSection.m_fSlipstreamShare > 0)
+				{
 					sectionDynamicPressure += curSection.m_fSlipstreamShare * slipPressure.Get(curSection.m_iSlipstreamEngine);
+					if (m_bSlipstreamFlow)
+						BlowFlow(owner, curSection.m_fSlipstreamShare, slipPressure.Get(curSection.m_iSlipstreamEngine), density, sectionFlowVelocity, sectionFlowVelocityLocal);
+				}
 				
 				vector dragDir = sectionFlowVelocity.Normalized();
 				vector liftDir = dragDir * vSpan;
