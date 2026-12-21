@@ -33,6 +33,14 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	[Attribute("0.7", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Mach number where the drag rise starts")]
 	protected float m_fCriticalMach;
 
+	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Air temperature: the air's density and speed of sound follow the day's temperature (warm afternoons thin the air: longer takeoffs, less engine power). From the game master's temperature override when it is on (its low at 05:00, its high at 15:00), otherwise 15 C +- 5 C over the day. Set on one aircraft it applies to all (one atmosphere). Off: the standard atmosphere")]
+	protected bool m_bAirTemperature;
+
+	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Ground effect from the ground under each wing section (a banked wing near the ground, a wing over a slope or a drop), not only under the aircraft's centre. Looked up only within a wingspan of the ground")]
+	protected bool m_bWingGround;
+	protected int m_iWingGroundOf = -1;	// m_bWingGround: the wing m_fWingGroundH was looked up for this step
+	protected float m_fWingGroundH;		// its centre's height over the ground, m
+
 	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Lift at high speed by the wing's aspect ratio (finite-wing compressibility, as in DATCOM: a short wing gains less than a long one), from Mach 0 on without a step, held at its Mach 0.75 value above; the gain fades out towards the wing's peak lift, which stays as it is. Off: the 2D Prandtl-Glauert factor from Mach 0.25, as before")]
 	protected bool m_bMachLift;
 
@@ -770,6 +778,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		foreach (ADM_Wing w : m_Wings)
 			mainArea = Math.Max(mainArea, w.GetSurfaceArea());
 		BeginPitchStep(mainArea, flowVelocityLocal[2] > 5);
+		m_iWingGroundOf = -1;
 
 		float speedOfSound = ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.SpeedOfSound);
 		float machSqr = flowVelocity.LengthSq() / speedOfSound / speedOfSound;
@@ -921,6 +930,19 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 					float left = 1;
 					float spanB = m_Wings[i].GetWingspan();
 					float heightH = Math.Max(aerocenter[1] - groundY, 0.5);
+					// per wing: the ground under the wing's centre each step, under each section once that is within 1.5 spans
+					// (a wing over a cliff edge with the fuselage over the drop)
+					if (m_bWingGround)
+					{
+						if (m_iWingGroundOf != i)
+						{
+							m_iWingGroundOf = i;
+							vector wc = owner.CoordToParent(m_Wings[i].GetAerodynamicCenter());
+							m_fWingGroundH = wc[1] - SurfaceUnder(owner, wc);
+						}
+						if (m_fWingGroundH < spanB * 1.5)
+							heightH = Math.Max(aerocenter[1] - SurfaceUnder(owner, aerocenter), 0.5);
+					}
 					if (m_fGroundEffect > 0 && heightH < spanB)
 					{
 						float hb = 16 * heightH / spanB;
@@ -1185,6 +1207,16 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		return -1;
 	}
 
+	//! m_bWingGround: the ground (or the sea) right under a point
+	protected float SurfaceUnder(IEntity owner, vector at)
+	{
+		BaseWorld w = owner.GetWorld();
+		float y = w.GetSurfaceY(at[0], at[2]);
+		if (w.IsOcean())
+			y = Math.Max(y, w.GetOceanBaseHeight());
+		return y;
+	}
+
 	//! m_bMachLift: the section's finite-wing lift coefficient cl at Mach^2 machSqr. The lift slope of a wing of aspect
 	//! ratio wholeAr goes as 2 pi A / (2 + sqrt(A^2 beta^2 + 4)), beta = sqrt(1 - M^2): f is that over its Mach 0 value,
 	//! held at Mach 0.75. The gain is full at zero lift and fades to none at the section's peak lift (ar: the factor the
@@ -1402,14 +1434,59 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		float now = world.GetWorldTime();
 		if (now != s_fWindAt || world != s_WindWorld)
 		{
+			// a new world: the standard atmosphere again until an aircraft that follows the temperature looks it up
+			if (world != s_WindWorld)
+			{
+				ADM_InternationalStandardAtmosphere.SetTemperatureOffset(0);
+				s_fTempAt = -100000;
+			}
 			s_WindWorld = world;
 			s_vWind = LookUpWind();
 			s_fWindAt = now;
+		}
+		// every 10 s by whichever aircraft follows the temperature (the same time of day and settings on every machine)
+		if (m_bAirTemperature && (now >= s_fTempAt + 10000 || now < s_fTempAt))
+		{
+			s_fTempAt = now;
+			ADM_InternationalStandardAtmosphere.SetTemperatureOffset(LookUpTemperature() - 15);
 		}
 		return s_vWind * m_fWindStrength;
 	}
 	protected static vector s_vWind;
 	protected static float s_fWindAt = -1;
+	protected static float s_fTempAt = -100000;	// world time of the last air temperature look-up, ms (every 10 s)
+
+	//! m_bAirTemperature: the air temperature at sea level now, C. The game master's override (low at 05:00, high at
+	//! 15:00, a cosine between) when on, otherwise 10 to 20 C the same way
+	protected static float LookUpTemperature()
+	{
+		ChimeraWorld world = ChimeraWorld.CastFrom(GetGame().GetWorld());
+		if (!world)
+			return 15;
+		TimeAndWeatherManagerEntity tw = world.GetTimeAndWeatherManager();
+		if (!tw)
+			return 15;
+		float lo = 10;
+		float hi = 20;
+		if (tw.GetOverrideTemperature())
+		{
+			lo = tw.GetTemperatureAirMinOverride();
+			hi = Math.Max(tw.GetTemperatureAirMaxOverride(), lo);
+		}
+		float h = tw.GetTimeOfTheDay();
+		// warmest at 15:00, coolest at 05:00: rising over 10 h, falling over 14
+		float k;
+		if (h >= 5 && h < 15)
+			k = 0.5 - 0.5 * Math.Cos((h - 5) / 10 * Math.PI);
+		else
+		{
+			float since = h - 15;
+			if (since < 0)
+				since += 24;
+			k = 0.5 + 0.5 * Math.Cos(since / 14 * Math.PI);
+		}
+		return lo + (hi - lo) * k;
+	}
 	protected static BaseWorld s_WindWorld;
 
 	//------------------------------------------------------------------------------------------------
