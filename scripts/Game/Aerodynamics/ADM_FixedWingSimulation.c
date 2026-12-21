@@ -51,6 +51,25 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	[Attribute("0.6", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Propeller slipstream over the wing: the share of the fully grown slipstream's extra dynamic pressure (thrust / disc area) that the sections behind a propeller feel (ADM_WingSection m_iSlipstreamEngine). It fades in from 10 to 30 m/s (no lift standing still)")]
 	protected float m_fSlipstreamFactor;
 
+	[Attribute("0", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Downwash: the main wing bends the air behind it down, so the tailplane meets it at a smaller angle, by 2 CL / (pi x aspect ratio) of the main wing (radians). 1: the textbook amount, 0: off (aircraft tuned without it). The tail then steadies the pitch less, as on a real aircraft: retrim the tail incidence")]
+	protected float m_fDownwash;
+
+	[Attribute("0", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Pitching moment of the main wing's own camber at zero lift, Cm0 about each section's aerodynamic centre (negative: nose down, typical -0.03 to -0.1). 0: none (aircraft tuned without it)")]
+	protected float m_fWingPitchMoment;
+
+	[Attribute("0", UIWidgets.EditBox, category: "Fixed Wing Simulation", desc: "Extra pitching moment coefficient of a fully lowered flap on its section (negative: nose down, typical -0.1 to -0.3), in proportion to the flap's deflection. 0: none")]
+	protected float m_fFlapPitchMoment;
+
+	// pitch stability state: the main wing's lift coefficient of the last step (for the downwash), where it sits
+	protected float m_fMainWingCL;
+	protected float m_fMainLiftSum;
+	protected float m_fMainQSSum;
+	protected float m_fMainAreaNow;
+	protected float m_fMainWingZ = 1e9;
+	protected float m_fMainWingAR;
+	protected vector m_vPitchTorqueSum;	// the pitching moments applied last step (world, N m), for GetAeroMomentAbout
+	protected vector m_vPitchTorqueNow;
+
 	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Measure each wing section's angle of attack against its own surface (the flow across the section's normal), not against the aircraft's up axis. An upright section (a fin) then answers to sideslip, as a fin does; off, it takes the aircraft's pitch for its angle of attack, so a single fin pushes sideways whenever the nose is raised (two mirrored fins cancel). Level sections are unchanged apart from dihedral, which now adds its roll response to sideslip. Off: as before (aircraft tuned around it). Fins need a symmetric lift curve with this on")]
 	protected bool m_bSectionAoA;
 	
@@ -272,6 +291,90 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		return m_fWingStallMargin;
 	}
 
+	//------------------------------------------------------------------------------------------------
+	//! Pitch stability, start of a step: last step's main wing lift coefficient, the main wing's place (once)
+	protected void BeginPitchStep(float mainArea, bool forward)
+	{
+		m_fMainAreaNow = mainArea;
+		// no flow over the main wing (or the air from behind): no downwash on the tail
+		m_fMainWingCL = 0;
+		if (m_fMainQSSum > 1 && forward)
+			m_fMainWingCL = m_fMainLiftSum / m_fMainQSSum;
+		m_fMainLiftSum = 0;
+		m_fMainQSSum = 0;
+		m_vPitchTorqueSum = m_vPitchTorqueNow;
+		m_vPitchTorqueNow = vector.Zero;
+		if (m_fMainWingZ < 1e8 || !m_Wings)
+			return;
+		// the main wing's place: its level sections' centres, by area; its aspect ratio: the largest wing's
+		float z = 0;
+		float area = 0;
+		foreach (ADM_Wing w : m_Wings)
+		{
+			if (w.GetSurfaceArea() < 0.75 * mainArea)
+				continue;
+			if (w.GetSurfaceArea() >= mainArea)
+				m_fMainWingAR = w.GetWholeAspectRatio();
+			foreach (ADM_WingSection ws : w.m_Sections)
+			{
+				if (!IsLevel(ws))
+					continue;
+				z += ws.m_vAerodynamicCenter[2] * ws.m_fSurfaceArea;
+				area += ws.m_fSurfaceArea;
+			}
+		}
+		if (area > 0)
+			m_fMainWingZ = z / area;
+	}
+
+	//! A level section (not a fin): its span within about 45 deg of horizontal, whatever its sweep
+	protected bool IsLevel(ADM_WingSection s)
+	{
+		return Math.AbsFloat(s.m_vSpan.Normalized()[1]) < 0.7;
+	}
+
+	//! Main wing: a level section of a wing of at least 3/4 of the largest one's area
+	protected bool IsMainLevel(int i, ADM_WingSection s)
+	{
+		return m_Wings[i].GetSurfaceArea() >= 0.75 * m_fMainAreaNow && IsLevel(s);
+	}
+
+	//! m_fDownwash: degrees off a tailplane section's angle of attack (a level section of a smaller wing behind the main wing)
+	protected float DownwashDeg(int i, ADM_WingSection s)
+	{
+		if (m_Wings[i].GetSurfaceArea() >= 0.75 * m_fMainAreaNow || !IsLevel(s))
+			return 0;
+		if (s.m_vAerodynamicCenter[2] >= m_fMainWingZ || m_fMainWingAR <= 0)
+			return 0;
+		return m_fDownwash * 2 * m_fMainWingCL / (Math.PI * m_fMainWingAR) * Math.RAD2DEG;
+	}
+
+	//! A main wing section: its lift counted for the downwash, its pitching moment (camber and flap) applied as a pure torque
+	protected void SectionPitch(IEntity owner, Physics physics, vector com, int i, ADM_WingSection s, float cl, float q, bool apply, float timeSlice)
+	{
+		if (!IsMainLevel(i, s))
+			return;
+		m_fMainLiftSum += cl * q * s.m_fSurfaceArea;
+		m_fMainQSSum += q * s.m_fSurfaceArea;
+		if (!apply || (m_fWingPitchMoment == 0 && m_fFlapPitchMoment == 0))
+			return;
+		float cm = m_fWingPitchMoment;
+		if (m_fFlapPitchMoment != 0 && s.m_ControlSurfaces)
+		{
+			foreach (ADM_ControlSurface cs : s.m_ControlSurfaces)
+			{
+				if (ADM_ControlSurfaceFlap.Cast(cs) && cs.m_fMaxAngle > 0)
+					cm += m_fFlapPitchMoment * Math.Clamp(cs.GetAngle() / cs.m_fMaxAngle, 0, 1);
+			}
+		}
+		// nose-up moment cm q S c; a force pair 1 m apart along the body (up at the nose side)
+		float moment = cm * q * s.m_fSurfaceArea * Math.AbsFloat(s.m_Chord);
+		m_vPitchTorqueNow += owner.GetTransformAxis(2) * owner.GetTransformAxis(1) * moment;
+		vector up = owner.GetTransformAxis(1) * (moment * timeSlice);
+		physics.ApplyImpulseAt(com + owner.GetTransformAxis(2), up);
+		physics.ApplyImpulseAt(com, -up);
+	}
+
 	//! Moment of all aerodynamic forces of the last step (wing sections, fuselage, gear; not thrust) about a world
 	//! point, N m in world axes. For tests and diagnostics; machine simulating the aircraft.
 	//! Diagnostics: the aero forces of the last simulated frame, in order (per wing section its lift then its drag, then the
@@ -305,7 +408,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		vector sum;
 		for (int i = 0; i < m_vDebugForces.Count() && i < m_vDebugForcePos.Count(); i++)
 			sum += (m_vDebugForcePos[i] - point) * m_vDebugForces[i];
-		return sum;
+		return sum + m_vPitchTorqueSum;	// the wing's own pitching moments: a pure torque, the same about any point
 	}
 
 	//! Load factor of the last simulated step, g: the aerodynamic forces (wing sections, fuselage, gear; not thrust)
@@ -635,6 +738,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		float mainArea = 0;
 		foreach (ADM_Wing w : m_Wings)
 			mainArea = Math.Max(mainArea, w.GetSurfaceArea());
+		BeginPitchStep(mainArea, flowVelocityLocal[2] > 5);
 
 		float speedOfSound = ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.SpeedOfSound);
 		float machSqr = flowVelocity.LengthSq() / speedOfSound / speedOfSound;
@@ -700,6 +804,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 					angleOfAttack = Math.Atan2(-vector.Dot(sectionFlowVelocityLocal, curSection.m_vFlowNormal), sectionFlowVelocityLocal[2])*Math.RAD2DEG + curSection.GetIncidence();
 				else
 					angleOfAttack = Math.Atan2(-sectionFlowVelocityLocal[1], sectionFlowVelocityLocal[2])*Math.RAD2DEG + curSection.GetIncidence();
+				if (m_fDownwash > 0)
+					angleOfAttack -= DownwashDeg(i, curSection);
 
 				float CL = 0;
 				float CD = 0;
@@ -796,6 +902,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				
 				if (m_aWingLift)
 					CL *= m_aWingLift[i];
+				if ((m_fDownwash > 0 || m_fWingPitchMoment != 0 || m_fFlapPitchMoment != 0) && !light)
+					SectionPitch(owner, physics, com, i, curSection, CL, sectionDynamicPressure, simulates && absoluteVelocity.LengthSq() > 1, timeSlice);
 
 				vector vLift = liftDir * sectionDynamicPressure * CL * surfaceArea; // [N]
 				vector vDrag = -dragDir * (sectionDynamicPressure * CD * surfaceArea); // [N]
