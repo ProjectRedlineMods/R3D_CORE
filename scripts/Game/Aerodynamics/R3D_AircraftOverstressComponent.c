@@ -56,6 +56,22 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 	protected float m_fNextSend;		// world time, s: changes are sent at most every 0.25 s
 	protected float m_fHullSeen = 1;	// the airframe's health last frame (a rise is a repair)
 
+	[Attribute("0", UIWidgets.CheckBox, "Wing flex signals for the wing animation, only on the machine of a player aboard (pilot or crew): WingFlexL (the wing at model -x) and WingFlexR (+x), each the load that wing carries in g (1 in level flight, about 0 parked), through a spring so the wing swings and settles like a flexing wing. The prefab's animation turns weight-painted wing bones from them. Needs m_fGLimit set", category: "Wing flex")]
+	protected bool m_bWingFlex;
+
+	[Attribute("2", UIWidgets.EditBox, "Wing flex: the wing's own swing frequency, Hz (a long thin wing swings slower)", category: "Wing flex")]
+	protected float m_fWingFlexHz;
+
+	[Attribute("0.15", UIWidgets.EditBox, "Wing flex: damping of the swing, share of critical (0.1: rings a few times, 1: no overshoot)", category: "Wing flex")]
+	protected float m_fWingFlexDamping;
+
+	protected int m_iFlexSignal[2] = {-1, -1};
+	protected float m_fFlex[2] = {1, 1};		// the flex signals' values, g
+	protected float m_fFlexRate[2];			// and how fast they change, g/s
+	protected bool m_bFlexAboard;
+	protected bool m_bFlexCleared = true;
+	protected float m_fFlexAboardAt = -1;	// world time of the last aboard check, s
+
 	protected ADM_FixedWingSimulation m_Sim;
 	protected SCR_DamageManagerComponent m_Damage;
 	protected SignalsManagerComponent m_Signals;
@@ -85,6 +101,11 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 			m_iLoadSignal = m_Signals.AddOrFindSignal("LoadFactor", 1);
 			m_iWarnSignal = m_Signals.AddOrFindSignal("OverstressWarning", 0);
 			m_iOverSignal = m_Signals.AddOrFindSignal("Overstress", 0);
+			if (m_bWingFlex)
+			{
+				m_iFlexSignal[0] = m_Signals.AddOrFindSignal("WingFlexL", 1);
+				m_iFlexSignal[1] = m_Signals.AddOrFindSignal("WingFlexR", 1);
+			}
 		}
 		if (m_Sim)
 			SetEventMask(owner, EntityEvent.FRAME);
@@ -246,7 +267,12 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 			RepairedCheck();
 		Physics ph = owner.GetPhysics();
 		if (!ph || !ph.IsActive())
+		{
+			// asleep (parked): the wings rest at their parked load, unmoving
+			if (m_bWingFlex && m_Signals)
+				RestWingFlex(owner, m_fLoad);
 			return;
+		}
 
 		if (m_Damage && m_Damage.GetState() == EDamageState.DESTROYED)
 		{
@@ -298,6 +324,8 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 			m_Signals.SetSignalValue(m_iWarnSignal, BoolToFloat(warning));
 			m_Signals.SetSignalValue(m_iOverSignal, BoolToFloat(over));
 		}
+		if (m_bWingFlex && m_Signals)
+			UpdateWingFlex(owner, timeSlice);
 		if (warning && m_bPilotHint)
 			HintPilot(owner, over, over && !m_bOver);
 		if (over && !m_bOver)
@@ -356,6 +384,54 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 		}
 	}
 
+	//------------------------------------------------------------------------------------------------
+	//! m_bWingFlex: only for a player aboard this aircraft on this machine (pilot or crew; checked twice a second)
+	protected bool LocalPlayerAboard(IEntity owner)
+	{
+		float now = owner.GetWorld().GetWorldTime() / 1000.0;
+		if (m_fFlexAboardAt >= 0 && now >= m_fFlexAboardAt && now - m_fFlexAboardAt < 0.5)
+			return m_bFlexAboard;
+		m_fFlexAboardAt = now;
+		m_bFlexAboard = false;
+		IEntity me = SCR_PlayerController.GetLocalControlledEntity();
+		if (!me)
+			return false;
+		SCR_CompartmentAccessComponent acc = SCR_CompartmentAccessComponent.Cast(me.FindComponent(SCR_CompartmentAccessComponent));
+		m_bFlexAboard = acc && acc.GetVehicle() && acc.GetVehicle().GetRootParent() == owner.GetRootParent();
+		return m_bFlexAboard;
+	}
+
+	//! m_bWingFlex: each wing's load (per wing, or the aircraft's) through a spring of m_fWingFlexHz, m_fWingFlexDamping;
+	//! worked out in implicit steps of at most 1/120 s, so it swings the same at any frame rate
+	protected void UpdateWingFlex(IEntity owner, float timeSlice)
+	{
+		if (!LocalPlayerAboard(owner))
+		{
+			ResetWingFlex();
+			return;
+		}
+		m_bFlexCleared = false;
+		float w = 2 * Math.PI * Math.Clamp(m_fWingFlexHz, 0.2, 10);
+		float z = Math.Clamp(m_fWingFlexDamping, 0, 2);
+		float dt = Math.Min(timeSlice, 0.25);
+		int steps = Math.Clamp(Math.Ceil(dt * 120), 1, 30);
+		float h = dt / steps;
+		// implicit (backward Euler) steps: stable at any step and stiffness
+		float den = 1 + 2 * z * w * h + h * h * w * w;
+		for (int s = 0; s < 2; s++)
+		{
+			float target = m_fLoad;
+			if (m_bPerWing)
+				target = m_fSideLoadSmooth[s];
+			for (int k = 0; k < steps; k++)
+			{
+				m_fFlexRate[s] = (m_fFlexRate[s] + h * w * w * (target - m_fFlex[s])) / den;
+				m_fFlex[s] = m_fFlex[s] + m_fFlexRate[s] * h;
+			}
+			m_Signals.SetSignalValue(m_iFlexSignal[s], m_fFlex[s]);
+		}
+	}
+
 	protected void ClearSignals()
 	{
 		if (!m_Signals)
@@ -363,6 +439,40 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 		m_Signals.SetSignalValue(m_iLoadSignal, 0);
 		m_Signals.SetSignalValue(m_iWarnSignal, 0);
 		m_Signals.SetSignalValue(m_iOverSignal, 0);
+		ResetWingFlex();
+	}
+
+	//! Wing flex back to the model's own shape (1 g), as everyone else sees it
+	protected void ResetWingFlex()
+	{
+		if (!m_bWingFlex || !m_Signals || m_bFlexCleared)
+			return;
+		m_bFlexCleared = true;
+		for (int c = 0; c < 2; c++)
+		{
+			m_fFlex[c] = 1;
+			m_fFlexRate[c] = 0;
+			m_Signals.SetSignalValue(m_iFlexSignal[c], 1);
+		}
+	}
+
+	//! Wing flex held still at a load (an aircraft asleep), for a player aboard
+	protected void RestWingFlex(IEntity owner, float load)
+	{
+		if (!LocalPlayerAboard(owner))
+		{
+			ResetWingFlex();
+			return;
+		}
+		m_bFlexCleared = false;
+		for (int c = 0; c < 2; c++)
+		{
+			if (m_fFlex[c] == load && m_fFlexRate[c] == 0)
+				continue;
+			m_fFlex[c] = load;
+			m_fFlexRate[c] = 0;
+			m_Signals.SetSignalValue(m_iFlexSignal[c], load);
+		}
 	}
 
 	protected static float BoolToFloat(bool b)
