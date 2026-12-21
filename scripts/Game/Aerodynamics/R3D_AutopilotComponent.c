@@ -2400,6 +2400,10 @@ class R3D_AutopilotComponent : ScriptComponent
 		if (!(landing && m_bGlideCaptured) && altErr * m_fClimbWant < 0 && Math.AbsFloat(altErr) > band)
 			slew = Math.Max(slew, m_fClimbSlew * 3);
 		m_fClimbWant = Slew(m_fClimbWant, climbTarget, slew * timeSlice);
+		// within the climb and descent the loop may ask for: after an upset in a steep dive the wanted climb was the dive's
+		// own (-126 m/s) and eased back from there so slowly that the A-10 flew on down into the sea at 800 km/h
+		if (!(landing && m_bGlideCaptured) && !aim)
+			m_fClimbWant = Math.Clamp(m_fClimbWant, -MaxDescent(), m_fMaxClimb);
 		// in a bank the lift tilts: more pitch for the load factor 1 / cos(bank), so the turn holds its height
 		float bankRad = Math.Min(Math.AbsFloat(roll), 70) * Math.DEG2RAD;
 		float bankComp = (1 / Math.Cos(bankRad) - 1) * m_fBankPitch;
@@ -2494,7 +2498,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		if (m_bUpset && !stalled)
 		{
 			m_fPitchWant = pitch;	// no attitude demand while it rolls level
-			m_fClimbWant = vs;
+			m_fClimbWant = Math.Clamp(vs, -MaxDescent(), m_fMaxClimb);
 		}
 		float pitchErr = m_fPitchWant - pitch;
 		// stick smoothing: a first-order lag on what the attitude asks for, so the surfaces move like a pilot's hands,
