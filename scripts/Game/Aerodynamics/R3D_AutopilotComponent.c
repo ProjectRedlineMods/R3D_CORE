@@ -173,6 +173,9 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("190", UIWidgets.EditBox, "Rotation speed at the reference weight, km/h (heavier rotates faster by sqrt(mass / reference))", category: "Takeoff")]
 	protected float m_fRotateSpeed;
 
+	[Attribute("0", UIWidgets.CheckBox, "Speeds are airspeeds: rotation, the takeoff reject check and the speed the throttle holds use the speed through the air (ground speed plus the flight model's wind), so a headwind lifts off sooner and a tailwind later. Off: ground speed (the old behaviour)", category: "Takeoff")]
+	protected bool m_bAirspeedSpeeds;
+
 	[Attribute("6", UIWidgets.EditBox, "Rotation attitude, degrees: held until the wheels leave the runway (below the tail strike pitch)", category: "Takeoff")]
 	protected float m_fRotatePitch;
 
@@ -2531,7 +2534,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			m_fAileron = 0;
 
 		// speed -> throttle, with a slow trim term and the power a climb needs, moved at m_fThrottleSlew
-		float spdErr = wantKmh - kmh;
+		float spdErr = wantKmh - FlownKmh(vel, kmh);
 		// the power sets the total energy: height still to gain counts as speed still to gain (the speed a dive
 		// back up to the wanted height would cost). Without it, the speed a sinking aircraft picks up cut the power
 		// to idle and it sank further. Not on the glide path, where the landing manages its own speed.
@@ -3285,14 +3288,14 @@ class R3D_AutopilotComponent : ScriptComponent
 			}
 			case R3D_ETakeoffPhase.ROLL:
 			{
-				if (kmh >= vr)
+				if (FlownKmh(vel, kmh) >= vr)
 				{
 					SetTakeoffPhase(R3D_ETakeoffPhase.ROTATE, now);
 					m_fPitchWant = pitch;
 					m_fInitialClimbTrim = 0.35;	// a firm pull to start the nose up; the rest is learnt
 				}
 				// too slow for the runway left: stop
-				else if (s > m_fRwyLength * m_fRejectShare && kmh < vr * 0.8)
+				else if (s > m_fRwyLength * m_fRejectShare && FlownKmh(vel, kmh) < vr * 0.8)
 				{
 					Print(string.Format("R3D_AutopilotComponent: takeoff rejected at %1 km/h, %2 m down the runway", kmh, s), LogLevel.WARNING);
 					SetTakeoffPhase(R3D_ETakeoffPhase.REJECTED, now);
@@ -3479,6 +3482,15 @@ class R3D_AutopilotComponent : ScriptComponent
 
 	//------------------------------------------------------------------------------------------------
 	//! Share of the set pitch gains to use at this speed: (m_fGainRefSpeed / speed)^2 within the limits, 1 when off
+	//! The speed the autopilot flies by, km/h: the airspeed with m_bAirspeedSpeeds (ground velocity plus the flight
+	//! model's wind), else kmh, the ground speed
+	float FlownKmh(vector vel, float kmh)
+	{
+		if (!m_bAirspeedSpeeds || !m_Sim)
+			return kmh;
+		return (vel + m_Sim.GetWindVector()).Length() * 3.6;
+	}
+
 	float PitchGainScale(float kmh)
 	{
 		if (m_fGainRefSpeed <= 0)
