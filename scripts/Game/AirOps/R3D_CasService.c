@@ -314,6 +314,8 @@ class R3D_CasService
 		string key = faction.GetFactionKey();
 		R3D_CasSortie flight = m_Flights.Get(key);
 		R3D_AirMissionEntity active = ActiveMission(key);
+		if (!active && flight && flight.m_Mission && flight.m_fPilotBy >= 0)
+			CancelUnflown(key, flight);	// settle it before anything new is paid for
 		float left;
 		if (flight)
 			left = flight.m_fReadyAt - Now();

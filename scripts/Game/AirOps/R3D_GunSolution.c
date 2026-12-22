@@ -51,19 +51,35 @@ class R3D_GunSolution
 		return p;
 	}
 
-	//! The same path to the first terrain it meets, such as a ridge before the target. False: none within 8 s.
+	//! The same path to the first ground or object it meets, such as a ridge or a house before the target. The first
+	//! 60 m are not traced: that is the aircraft itself. False: nothing within 8 s.
 	static bool TerrainImpact(BaseWorld world, vector p, vector v, float drag, out vector hit)
 	{
 		const float DT = 0.02;
+		vector start = p;
+		TraceParam trace = new TraceParam();
+		trace.Flags = TraceFlags.WORLD | TraceFlags.ENTS | TraceFlags.OCEAN;
+		trace.LayerMask = EPhysicsLayerPresets.Projectile;
 		for (float t = 0; t < 8; t += DT)
 		{
 			vector a = Vector(0, -9.81, 0) - v * (drag * v.Length());
-			p = p + v * DT + a * (0.5 * DT * DT);
-			if (p[1] <= world.GetSurfaceY(p[0], p[2]))
+			vector next = p + v * DT + a * (0.5 * DT * DT);
+			if (vector.DistanceSq(p, start) > 3600)
 			{
-				hit = p;
-				return true;
+				trace.Start = p;
+				trace.End = next;
+				float part = world.TraceMove(trace, null);
+				float above = p[1] - world.GetSurfaceY(p[0], p[2]);
+				float below = world.GetSurfaceY(next[0], next[2]) - next[1];
+				if (part >= 1 && below >= 0)
+					part = Math.Clamp(above / Math.Max(above + below, 0.0001), 0, 1);	// the ground, had the trace missed it
+				if (part < 1 || below >= 0)
+				{
+					hit = p + (next - p) * part;
+					return true;
+				}
 			}
+			p = next;
 			v = v + a * DT;
 		}
 		return false;

@@ -563,13 +563,16 @@ class R3D_AirAction_Attack : R3D_AirAction
 		bool inWindow = !m_bGuardHold && !smokeHold && onTarget && slant > 0 && slant <= m_fFireMax;
 		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
 		{
-			bool fire = inWindow && slant >= m_fFireMin;
+			// After a missile attempt the rack may still be on its way back to the gun: no burst has begun then.
+			bool ready = GroupReady(run, m_iWeaponGroup);
+			if (!ready)
+				m_fBurstUntil = 0;
+			bool fire = ready && inWindow && slant >= m_fFireMin;
 			if (fire && m_fBurstUntil == 0)
 				m_fBurstUntil = run.Now() + m_fMinBurst;
 			if (!fire && run.Now() < m_fBurstUntil && !m_bGuardHold && !smokeHold && slant >= m_fFireMin)
 				fire = true;
-			// After a missile attempt the rack may still be on its way back to the gun.
-			Trigger(run, fire && GroupReady(run, m_iWeaponGroup));
+			Trigger(run, fire);
 		}
 		else
 		{
