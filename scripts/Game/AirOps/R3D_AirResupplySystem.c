@@ -1095,7 +1095,7 @@ class R3D_AirResupplyFlight
 		vector pos = m_Aircraft.GetOrigin();
 		vector dir = m_LandRwy.GetDir();
 		array<vector> way = {};
-		if (!m_Af.FindTaxiPath(pos, dir, m_sDumpNode, way))
+		if (!m_Af.FindTaxiPath(pos, dir, m_sDumpNode, way, m_AP.GetSpan()))
 			return false;
 		vector thr = m_LandRwy.m_vThreshold;
 		thr[1] = 0;
@@ -1159,7 +1159,7 @@ class R3D_AirResupplyFlight
 		fwd[1] = 0;
 		fwd.Normalize();
 		array<vector> path = {};
-		if (!m_Af.FindTaxiPath(pos, fwd, node, path))
+		if (!m_Af.FindTaxiPath(pos, fwd, node, path, m_AP.GetSpan()))
 			return false;
 		while (path.Count() > 1)
 		{
@@ -1169,6 +1169,7 @@ class R3D_AirResupplyFlight
 				break;
 			path.RemoveOrdered(0);
 		}
+		m_AP.RoundTaxiCorners(m_Af, path);
 		m_AP.EngageTaxi(path);
 		return true;
 	}
@@ -1186,8 +1187,8 @@ class R3D_AirResupplyFlight
 		array<vector> ahead = {};
 		array<vector> behind = {};
 		m_iFarSide = 0;
-		bool okAhead = m_Af.FindTaxiPath(dump, fwd, m_sLineupNode, ahead);
-		if (!m_Af.FindTaxiPath(dump, -fwd, m_sLineupNode, behind))
+		bool okAhead = m_Af.FindTaxiPath(dump, fwd, m_sLineupNode, ahead, m_AP.GetSpan());
+		if (!m_Af.FindTaxiPath(dump, -fwd, m_sLineupNode, behind, m_AP.GetSpan()))
 			return false;
 		vector exitDir = FirstLeg(dump, behind);
 		if (exitDir == vector.Zero || vector.Dot(exitDir, fwd) > -0.3)
@@ -1252,8 +1253,9 @@ class R3D_AirResupplyFlight
 		ArcPath(c, pos, m_fTurnSide, r, 90, path);
 		vector back = path[path.Count() - 1];
 		array<vector> rest = {};
-		if (!m_Af.FindTaxiPath(back, m_vTurnEndDir, m_sLineupNode, rest))
+		if (!m_Af.FindTaxiPath(back, m_vTurnEndDir, m_sLineupNode, rest, m_AP.GetSpan()))
 			return false;
+		m_AP.RoundTaxiCornersFrom(m_Af, back, rest);
 		foreach (vector q : rest)
 			path.Insert(q);
 		m_AP.EngageTaxi(path);

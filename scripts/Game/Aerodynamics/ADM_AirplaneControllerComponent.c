@@ -292,6 +292,25 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		Replication.BumpMe();
 	}
 
+	//! Authority: every engine switched off, the way a pilot does it once parked (the power stays on, for the ramp)
+	void StopEngines()
+	{
+		if (m_RplComponent && m_RplComponent.IsProxy())
+			return;
+		foreach (ADM_EngineComponent engine : m_Engines)
+		{
+			if (engine.GetEngineStatus())
+				engine.Rpc_Owner_SetEngineStatus(false);
+		}
+		m_bIsEngineOn = false;
+		if (IsEngineOn())
+			ForceStopEngine();
+		SignalsManagerComponent sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		if (sigs)
+			sigs.SetSignalValue(sigs.AddOrFindMPSignal("AircraftIsEngineOn", 0, 30, 0, SignalCompressionFunc.Bool), false);
+		Replication.BumpMe();
+	}
+
 	//! Authority: an engine stopped by itself (out of fuel, failed). The aircraft's own "engines on" flag and signal follow
 	//! the engines, so the start action works again after refuelling. The vanilla wheeled engine is left running: with it
 	//! off the wheels are held on full brake, which is not wanted on an aircraft still rolling or flying.

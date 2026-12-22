@@ -113,6 +113,12 @@ class R3D_AirfieldSpot
 
 	[Attribute("", UIWidgets.EditBox, "RUNWAY_HOLD: the runway (name) it lines up on")]
 	string m_sRunway;
+
+	[Attribute("-1", UIWidgets.EditBox, "Nose heading when parked, degrees (-1: as it arrives). The aircraft comes in along the apron and turns onto it, so the way out is ahead of it")]
+	float m_fHeading;
+
+	[Attribute("16", UIWidgets.EditBox, "With a heading: free tarmac behind the spot for that turn, metres (the turn's radius plus 4)")]
+	float m_fTurnRoom;
 }
 
 //! One airfield: its runways, taxi network and named spots. One .conf per airfield, listed in R3D_Airfields.conf.
@@ -135,6 +141,21 @@ class R3D_AirfieldPavedLane
 	[Attribute("20", UIWidgets.EditBox, "Paved width, metres")]
 	float m_fWidth;
 }
+
+//! A taxiway between two linked nodes that only aircraft up to a wing span fit through (buildings, trees beside it)
+[BaseContainerProps()]
+class R3D_AirfieldTaxiLimit
+{
+	[Attribute("", UIWidgets.EditBox, "One end (taxi node)")]
+	string m_sA;
+
+	[Attribute("", UIWidgets.EditBox, "Other end (taxi node)")]
+	string m_sB;
+
+	[Attribute("20", UIWidgets.EditBox, "Widest wing span that fits, metres")]
+	float m_fMaxSpan;
+}
+
 [BaseContainerProps(configRoot: true)]
 class R3D_AirfieldData
 {
@@ -156,6 +177,9 @@ class R3D_AirfieldData
 	[Attribute("300", UIWidgets.EditBox, "Circuit height above the runway, metres")]
 	float m_fPatternHeight;
 
+	//! Metres on a runway count this many times over in the choice of a taxi route, so it keeps to the taxiways
+	static const float RUNWAY_COST = 2;
+
 	//! A taxi joins the network at the nearest node or one at most this much further away (one ahead of the nose)
 	static const float JOIN_SLACK = 160;
 
@@ -166,6 +190,9 @@ class R3D_AirfieldData
 
 	[Attribute(desc: "Paved lanes (taxilanes, turnoffs): centreline segments with their width")]
 	ref array<ref R3D_AirfieldPavedLane> m_aLanes;
+
+	[Attribute(desc: "Taxiways too narrow for wide aircraft: a link not listed here fits every aircraft")]
+	ref array<ref R3D_AirfieldTaxiLimit> m_aTaxiLimits;
 
 	void AddPavedArea(notnull array<vector> outline)
 	{
@@ -227,6 +254,16 @@ class R3D_AirfieldData
 				return false;
 		}
 		return true;
+	}
+
+	//! The same with room for the wheels: also this far to either side of the line
+	bool IsPavedStrip(vector a, vector b, float halfWidth)
+	{
+		vector d = b - a;
+		d[1] = 0;
+		d.Normalize();
+		vector side = Vector(d[2], 0, -d[0]) * halfWidth;
+		return IsPavedLine(a, b) && IsPavedLine(a + side, b + side) && IsPavedLine(a - side, b - side);
 	}
 
 	static bool InsideXZ(vector p, notnull array<vector> poly)
@@ -291,7 +328,7 @@ class R3D_AirfieldData
 	//! through the network to the target node. False when the turnoff is not set, lies behind or closer than minAhead
 	//! metres, or the way on from it leads back along the runway. tooClose: it is
 	//! closer than that, or just passed.
-	bool FindTurnoffPath(notnull R3D_AirfieldRunway runway, string turnoff, vector pos, float minAhead, string targetNode, notnull array<vector> path, out bool tooClose)
+	bool FindTurnoffPath(notnull R3D_AirfieldRunway runway, string turnoff, vector pos, float minAhead, string targetNode, notnull array<vector> path, out bool tooClose, float span = 0)
 	{
 		path.Clear();
 		tooClose = false;
@@ -317,7 +354,7 @@ class R3D_AirfieldData
 			return false;
 		}
 		vector dir = runway.GetDir();
-		if (!FindTaxiPath(exitPos, dir, targetNode, path))
+		if (!FindTaxiPath(exitPos, dir, targetNode, path, span))
 			return false;
 		vector leg = path[0] - exitPos;
 		leg[1] = 0;
@@ -329,6 +366,285 @@ class R3D_AirfieldData
 				return false;
 			}
 			path.InsertAt(exitPos, 0);
+		}
+		return true;
+	}
+
+	//! Taxi path off the runway after a landing, by whichever turnoff ahead gives the shortest way to the target node:
+	//! any node on the runway from minAhead metres on, with a link off it that the wing span fits and that is not a turn
+	//! back, and from there no way that uses the runway again. False: no turnoff ahead leads there. exitNode: the one
+	//! taken; the path starts on it.
+	bool FindExitPath(notnull R3D_AirfieldRunway runway, vector pos, float minAhead, string targetNode, float span, notnull array<vector> path, out string exitNode)
+	{
+		path.Clear();
+		int target = FindNode(targetNode);
+		if (target < 0 || runway.Contains(m_aTaxiNodes[target].m_vPosition))
+			return false;
+		int count = m_aTaxiNodes.Count();
+		array<bool> onRunway = {};
+		array<float> dist = {};
+		array<int> next = {};
+		array<bool> done = {};
+		foreach (R3D_AirfieldTaxiNode n : m_aTaxiNodes)
+		{
+			onRunway.Insert(runway.Contains(n.m_vPosition));
+			dist.Insert(1e12);
+			next.Insert(-1);
+			done.Insert(false);
+		}
+		dist[target] = 0;
+		for (int step = 0; step < count; step++)
+		{
+			int best = -1;
+			for (int c = 0; c < count; c++)
+			{
+				if (!done[c] && (best < 0 || dist[c] < dist[best]))
+					best = c;
+			}
+			if (best < 0 || dist[best] >= 1e12)
+				break;
+			done[best] = true;
+			for (int o = 0; o < count; o++)
+			{
+				if (done[o] || onRunway[o] || !Linked(best, o) || !LinkFits(best, o, span))
+					continue;
+				float d = dist[best] + vector.DistanceXZ(m_aTaxiNodes[best].m_vPosition, m_aTaxiNodes[o].m_vPosition);
+				if (d < dist[o])
+				{
+					dist[o] = d;
+					next[o] = best;
+				}
+			}
+		}
+		vector dir = runway.GetDir();
+		float posAlong, right;
+		runway.ToRunway(pos, posAlong, right);
+		int exit = -1;
+		int off = -1;
+		float bestCost = 1e12;
+		for (int e = 0; e < count; e++)
+		{
+			if (!onRunway[e])
+				continue;
+			float along;
+			runway.ToRunway(m_aTaxiNodes[e].m_vPosition, along, right);
+			if (along - posAlong < minAhead)
+				continue;
+			for (int f = 0; f < count; f++)
+			{
+				if (onRunway[f] || dist[f] >= 1e12 || !Linked(e, f) || !LinkFits(e, f, span))
+					continue;
+				vector leg = m_aTaxiNodes[f].m_vPosition - m_aTaxiNodes[e].m_vPosition;
+				leg[1] = 0;
+				float cost = along - posAlong + leg.Length() + dist[f];
+				if (cost >= bestCost || vector.Dot(leg.Normalized(), dir) < -0.5)
+					continue;
+				bestCost = cost;
+				exit = e;
+				off = f;
+			}
+		}
+		if (exit < 0)
+			return false;
+		exitNode = m_aTaxiNodes[exit].m_sName;
+		vector p = m_aTaxiNodes[exit].m_vPosition;
+		p[1] = 0;
+		path.Insert(p);
+		while (off >= 0 && path.Count() <= count)
+		{
+			p = m_aTaxiNodes[off].m_vPosition;
+			p[1] = 0;
+			path.Insert(p);
+			off = next[off];
+		}
+		return true;
+	}
+
+	bool IsOnRunway(vector pos)
+	{
+		if (!m_aRunways)
+			return false;
+		foreach (R3D_AirfieldRunway r : m_aRunways)
+		{
+			if (r.Contains(pos))
+				return true;
+		}
+		return false;
+	}
+
+	//! The runway direction to take off in from here: the one whose line-up spot is the shortest taxi away, metres along
+	//! a runway counted RUNWAY_COST times (no driving down the whole runway to turn round at its end). Null: none.
+	R3D_AirfieldRunway FindTakeoffRunway(vector pos, vector forward, float span)
+	{
+		if (!m_aRunways || !m_aSpots)
+			return null;
+		R3D_AirfieldRunway best;
+		float bestCost = 1e12;
+		foreach (R3D_AirfieldRunway r : m_aRunways)
+		{
+			if (!r.m_bTakeoff)
+				continue;
+			R3D_AirfieldSpot hold = FindSpotOfType(R3D_EAirfieldSpot.RUNWAY_HOLD, r.m_sName);
+			array<vector> path = {};
+			if (!hold || !FindTaxiPath(pos, forward, hold.m_sNode, path, span))
+				continue;
+			float cost = 0;
+			vector at = pos;
+			foreach (vector p : path)
+			{
+				float d = vector.DistanceXZ(at, p);
+				if (IsOnRunway(at) && IsOnRunway(p))
+					d *= RUNWAY_COST;
+				cost += d;
+				at = p;
+			}
+			if (cost < bestCost)
+			{
+				bestCost = cost;
+				best = r;
+			}
+		}
+		return best;
+	}
+
+	//! The parking spot with a set nose heading on this node; null if there is none
+	R3D_AirfieldSpot FindHeadingSpot(string node)
+	{
+		if (!m_aSpots)
+			return null;
+		foreach (R3D_AirfieldSpot s : m_aSpots)
+		{
+			if (s.m_sNode == node && s.m_fHeading >= 0)
+				return s;
+		}
+		return null;
+	}
+
+	//! Standing still with the way out to the side: the point straight ahead at which to turn to target, as far on as the
+	//! tarmac and maxRadius allow. False: no room for such a turn.
+	bool FindTurnOut(vector pos, vector nose, vector target, float maxRadius, float halfWidth, out vector corner)
+	{
+		vector from = pos;
+		from[1] = 0;
+		vector to = target;
+		to[1] = 0;
+		vector d1 = nose;
+		d1[1] = 0;
+		d1.Normalize();
+		for (float r = maxRadius; r >= ROUND_MIN; r -= 1)
+		{
+			corner = from + d1 * r;
+			vector d2 = to - corner;
+			float l2 = d2.Length();
+			d2.Normalize();
+			float turn = Math.Acos(Math.Clamp(vector.Dot(d1, d2), -1, 1));
+			float tangent = r * Math.Tan(turn * 0.5);
+			if (turn * Math.RAD2DEG > 140 || tangent > l2)
+				continue;
+			// moving the corner changes the turn a little, and with it where the corner belongs
+			for (int i = 0; i < 6; i++)
+			{
+				corner = from + d1 * tangent;
+				d2 = to - corner;
+				l2 = d2.Length();
+				d2.Normalize();
+				turn = Math.Acos(Math.Clamp(vector.Dot(d1, d2), -1, 1));
+				tangent = r * Math.Tan(Math.Min(turn, 2.6) * 0.5);
+			}
+			if (turn * Math.RAD2DEG > 140 || tangent > l2)
+				continue;
+			array<vector> arc = {};
+			if (Arc(corner, d1, d2, turn, r, halfWidth, arc) && IsPavedStrip(corner + d2 * tangent, to, halfWidth))
+				return true;
+		}
+		return false;
+	}
+
+	static const float ROUND_MAX = 45;		//!< largest corner radius
+	static const float ROUND_MIN = 8;		//!< below this a corner stays a corner
+	static const float ROUND_STEP = 4;		//!< metres between the points of a rounded corner
+
+	//! Each corner of a taxi path turned into the widest arc whose wheels (halfWidth either side of the path) stay on the
+	//! tarmac, so the aircraft rolls round it instead of slowing down to turn. Corners with no room stay as they are.
+	//! keepFirst: leave the first corner (the aircraft turns round on the spot into the first leg)
+	void RoundCorners(vector from, notnull array<vector> path, float halfWidth, bool keepFirst = false)
+	{
+		if (!HasPavedAreas() || path.Count() < 2)
+			return;
+		array<vector> result = {};
+		vector a = from;
+		a[1] = 0;
+		for (int i = 0; i < path.Count() - 1; i++)
+		{
+			vector b = path[i];
+			vector c = path[i + 1];
+			b[1] = 0;
+			c[1] = 0;
+			vector d1 = b - a;
+			vector d2 = c - b;
+			float l1 = d1.Length();
+			float l2 = d2.Length();
+			d1.Normalize();
+			d2.Normalize();
+			float turn = Math.Acos(Math.Clamp(vector.Dot(d1, d2), -1, 1));
+			float deg = turn * Math.RAD2DEG;
+			bool rounded;
+			if (deg > 10 && deg < 150 && (i > 0 || !keepFirst) && (l1 > 8 || l2 > 8))	// (short legs: an arc already)
+			{
+				// (the leg to the next corner is shared with it; the last one is left a stretch to straighten up on)
+				float share = 0.5;
+				if (i == path.Count() - 2)
+					share = 0.85;
+				float half = Math.Tan(turn * 0.5);
+				for (float r = Math.Min(ROUND_MAX, Math.Min(l1, l2 * share) / half); r >= ROUND_MIN; r -= 1)
+				{
+					array<vector> arc = {};
+					if (!Arc(b, d1, d2, turn, r, halfWidth, arc))
+						continue;
+					foreach (vector q : arc)
+						result.Insert(q);
+					a = arc[arc.Count() - 1];
+					rounded = true;
+					break;
+				}
+			}
+			if (!rounded)
+			{
+				result.Insert(b);
+				a = b;
+			}
+		}
+		vector end = path[path.Count() - 1];
+		end[1] = 0;
+		result.Insert(end);
+		path.Copy(result);
+	}
+
+	//! The arc of radius r that joins the leg into corner b (direction d1) to the one out of it (d2); false if it, or
+	//! halfWidth metres either side of it, leaves the tarmac
+	protected bool Arc(vector b, vector d1, vector d2, float turn, float r, float halfWidth, notnull array<vector> arc)
+	{
+		vector inward = Vector(d1[2], 0, -d1[0]);	// to the right of d1 ...
+		if (vector.Dot(inward, d2) < 0)
+			inward = -inward;	// ... or to the left: the side it turns to
+		vector start = b - d1 * (r * Math.Tan(turn * 0.5));
+		vector centre = start + inward * r;
+		int steps = Math.Max(2, Math.Ceil(r * turn / ROUND_STEP));
+		for (int i = 0; i <= steps; i++)
+		{
+			float ang = turn * i / steps;
+			vector spoke = d1 * Math.Sin(ang) - inward * Math.Cos(ang);
+			if (!IsPaved(centre + spoke * r) || !IsPaved(centre + spoke * (r + halfWidth)) || !IsPaved(centre + spoke * (r - halfWidth)))
+				return false;
+			arc.Insert(centre + spoke * r);
+			// and between the points
+			for (int k = 1; k < 4 && i < steps; k++)
+			{
+				ang = turn * (i + k * 0.25) / steps;
+				spoke = d1 * Math.Sin(ang) - inward * Math.Cos(ang);
+				if (!IsPaved(centre + spoke * (r + halfWidth)) || !IsPaved(centre + spoke * (r - halfWidth)))
+					return false;
+			}
 		}
 		return true;
 	}
@@ -381,7 +697,7 @@ class R3D_AirfieldData
 	//! Taxi path that joins the network at a node ahead of the nose, reached straight over paved ground, and does not
 	//! double back there: the shortest such way (an aircraft that has just turned back on the runway, with the nearest
 	//! nodes behind it). False: there is none.
-	bool FindTaxiPathFacing(vector from, vector forward, string targetNode, notnull array<vector> path)
+	bool FindTaxiPathFacing(vector from, vector forward, string targetNode, notnull array<vector> path, float span = 0)
 	{
 		path.Clear();
 		if (!m_aTaxiNodes || !HasPavedAreas())
@@ -398,10 +714,10 @@ class R3D_AirfieldData
 			join[1] = 0;
 			vector leg = join - here;
 			float length = leg.Length();
-			if (length < 10 || vector.Dot(leg.Normalized(), fwd) < 0.7 || !IsPavedLine(here, join))
+			if (length < 10 || vector.Dot(leg.Normalized(), fwd) < 0.7 || !IsPavedLine(here, join) || !JoinFits(here, join, span))
 				continue;
 			array<vector> way = {};
-			if (n.m_sName != targetNode && !FindTaxiPath(join, leg, targetNode, way))
+			if (n.m_sName != targetNode && !FindTaxiPath(join, leg, targetNode, way, span))
 				continue;
 			vector last = join;
 			bool back;
@@ -433,7 +749,7 @@ class R3D_AirfieldData
 	//------------------------------------------------------------------------------------------------
 	//! Taxi path to a node that starts ahead of the nose and does not come back past where the aircraft stands: the long
 	//! way round, for an aircraft on the network (within 15 m of a node) that has no room to turn. False: no such way.
-	bool FindTaxiPathAhead(vector from, vector forward, string targetNode, notnull array<vector> path)
+	bool FindTaxiPathAhead(vector from, vector forward, string targetNode, notnull array<vector> path, float span = 0)
 	{
 		path.Clear();
 		if (!m_aTaxiNodes)
@@ -458,14 +774,14 @@ class R3D_AirfieldData
 		float best = 1e12;
 		foreach (int o, R3D_AirfieldTaxiNode next : m_aTaxiNodes)
 		{
-			if (o == at || !Linked(at, o))
+			if (o == at || !Linked(at, o) || !LinkFits(at, o, span))
 				continue;
 			vector leg = next.m_vPosition - here;
 			leg[1] = 0;
 			if (leg.Length() < 1 || vector.Dot(leg.Normalized(), fwd) < 0.3)
 				continue;
 			array<vector> way = {};
-			if (next.m_sName != targetNode && !FindTaxiPath(next.m_vPosition, leg, targetNode, way))
+			if (next.m_sName != targetNode && !FindTaxiPath(next.m_vPosition, leg, targetNode, way, span, m_aTaxiNodes[at].m_sName))
 				continue;
 			float length = leg.Length();
 			vector last = next.m_vPosition;
@@ -497,7 +813,9 @@ class R3D_AirfieldData
 	//! Taxi path from a position to a node: the nearby node to join at (one ahead of the nose costs less than one
 	//! behind it, which would need a turn on the spot), then the shortest way through the network. The path is a list
 	//! of points (height 0) ending on the target node; the aircraft's own position is not in it.
-	bool FindTaxiPath(vector from, vector forward, string targetNode, notnull array<vector> path)
+	//! span: the aircraft's wing span, for the taxiways with a limit (0: no limit applies)
+	//! avoid: a node the way may not come through (unless it is the target)
+	bool FindTaxiPath(vector from, vector forward, string targetNode, notnull array<vector> path, float span = 0, string avoid = "")
 	{
 		path.Clear();
 		int target = FindNode(targetNode);
@@ -516,6 +834,12 @@ class R3D_AirfieldData
 			done.Insert(false);
 		}
 		dist[target] = 0;
+		array<bool> onRunway = {};
+		foreach (R3D_AirfieldTaxiNode rn : m_aTaxiNodes)
+			onRunway.Insert(IsOnRunway(rn.m_vPosition));
+		int avoided = -1;
+		if (!avoid.IsEmpty() && avoid != targetNode)
+			avoided = FindNode(avoid);
 		for (int step = 0; step < count; step++)
 		{
 			int best = -1;
@@ -529,9 +853,12 @@ class R3D_AirfieldData
 			done[best] = true;
 			for (int o = 0; o < count; o++)
 			{
-				if (done[o] || !Linked(best, o))
+				if (done[o] || o == avoided || !Linked(best, o) || !LinkFits(best, o, span))
 					continue;
-				float d = dist[best] + vector.DistanceXZ(m_aTaxiNodes[best].m_vPosition, m_aTaxiNodes[o].m_vPosition);
+				float d = vector.DistanceXZ(m_aTaxiNodes[best].m_vPosition, m_aTaxiNodes[o].m_vPosition);
+				if (onRunway[best] && onRunway[o])
+					d *= RUNWAY_COST;
+				d += dist[best];
 				if (d < dist[o])
 				{
 					dist[o] = d;
@@ -564,6 +891,16 @@ class R3D_AirfieldData
 			if (pavedLeg[pn])
 				nearestPaved = Math.Min(nearestPaved, vector.DistanceXZ(m_aTaxiNodes[pn].m_vPosition, from));
 		}
+		// standing at a node: no straight join along a taxiway from it that is too narrow
+		int at0 = -1;
+		if (nearestAny < 15)
+		{
+			for (int an = 0; an < count; an++)
+			{
+				if (vector.DistanceXZ(m_aTaxiNodes[an].m_vPosition, from) <= nearestAny)
+					at0 = an;
+			}
+		}
 		int start = -1;
 		float startCost = 1e12;
 		for (int pass = 0; pass < 2 && start < 0; pass++)
@@ -572,11 +909,14 @@ class R3D_AirfieldData
 			continue;
 		// the aircraft stands on a part of the network with no way to the target (its own nodes are much nearer than
 		// any that lead there): no path, rather than a leg off the tarmac across to the other network
-		if (pass == 1 && nearest > nearestAny + JOIN_SLACK)
+		// ... nor, on an airfield with taxiways this aircraft is too wide for, any leg over the grass round them
+		if (pass == 1 && span > 0 && m_aTaxiLimits && !m_aTaxiLimits.IsEmpty() && IsPaved(from))
+			break;
+		if (pass == 1 && (nearest > nearestAny + JOIN_SLACK || (at0 >= 0 && dist[at0] >= 1e12)))
 			break;
 		for (int s = 0; s < count; s++)
 		{
-			if (dist[s] >= 1e12)
+			if (dist[s] >= 1e12 || (at0 >= 0 && at0 != s && Linked(at0, s) && !LinkFits(at0, s, span)) || !JoinFits(from, m_aTaxiNodes[s].m_vPosition, span))
 				continue;
 			vector to = m_aTaxiNodes[s].m_vPosition - from;
 			to[1] = 0;
@@ -655,6 +995,45 @@ class R3D_AirfieldData
 		R3D_AirfieldTaxiNode na = m_aTaxiNodes[a];
 		R3D_AirfieldTaxiNode nb = m_aTaxiNodes[b];
 		return (na.m_aLinks && na.m_aLinks.Contains(nb.m_sName)) || (nb.m_aLinks && nb.m_aLinks.Contains(na.m_sName));
+	}
+
+	//! An aircraft of this wing span fits the taxiway between two linked nodes (0: not asked)
+	//! A straight leg does not run along a taxiway too narrow for this wing span
+	protected bool JoinFits(vector a, vector b, float span)
+	{
+		if (span <= 0 || !m_aTaxiLimits)
+			return true;
+		int steps = Math.Ceil(vector.DistanceXZ(a, b) / 5);
+		foreach (R3D_AirfieldTaxiLimit l : m_aTaxiLimits)
+		{
+			if (span <= l.m_fMaxSpan || FindNode(l.m_sA) < 0 || FindNode(l.m_sB) < 0)
+				continue;
+			vector la = GetNodePosition(l.m_sA);
+			vector lb = GetNodePosition(l.m_sB);
+			for (int i = 0; i <= steps; i++)
+			{
+				vector p = a;
+				if (steps > 0)
+					p = a + (b - a) * (i * 1.0 / steps);
+				if (vector.DistanceXZ(p, la) > 25 && vector.DistanceXZ(p, lb) > 25 && DistanceToSegmentXZ(p, la, lb) < 8)
+					return false;
+			}
+		}
+		return true;
+	}
+
+	protected bool LinkFits(int a, int b, float span)
+	{
+		if (span <= 0 || !m_aTaxiLimits)
+			return true;
+		string na = m_aTaxiNodes[a].m_sName;
+		string nb = m_aTaxiNodes[b].m_sName;
+		foreach (R3D_AirfieldTaxiLimit l : m_aTaxiLimits)
+		{
+			if (span > l.m_fMaxSpan && ((l.m_sA == na && l.m_sB == nb) || (l.m_sA == nb && l.m_sB == na)))
+				return false;
+		}
+		return true;
 	}
 }
 
@@ -889,6 +1268,8 @@ class R3D_AirfieldExport
 			s += "   m_sNode " + Q(sp.m_sNode) + "\n";
 			if (!sp.m_sRunway.IsEmpty())
 				s += "   m_sRunway " + Q(sp.m_sRunway) + "\n";
+			if (sp.m_fHeading >= 0)
+				s += "   m_fHeading " + N(sp.m_fHeading) + "\n   m_fTurnRoom " + N(sp.m_fTurnRoom) + "\n";
 			s += "  }\n";
 		}
 		s += " }\n";
@@ -910,6 +1291,13 @@ class R3D_AirfieldExport
 			s += " m_aLanes {\n";
 			foreach (R3D_AirfieldPavedLane ln : a.m_aLanes)
 				s += "  R3D_AirfieldPavedLane {\n   m_vA " + V(ln.m_vA) + "\n   m_vB " + V(ln.m_vB) + "\n   m_fWidth " + N(ln.m_fWidth) + "\n  }\n";
+			s += " }\n";
+		}
+		if (a.m_aTaxiLimits && !a.m_aTaxiLimits.IsEmpty())
+		{
+			s += " m_aTaxiLimits {\n";
+			foreach (R3D_AirfieldTaxiLimit tl : a.m_aTaxiLimits)
+				s += "  R3D_AirfieldTaxiLimit {\n   m_sA \"" + tl.m_sA + "\"\n   m_sB \"" + tl.m_sB + "\"\n   m_fMaxSpan " + N(tl.m_fMaxSpan) + "\n  }\n";
 			s += " }\n";
 		}
 		s += "}\n";
