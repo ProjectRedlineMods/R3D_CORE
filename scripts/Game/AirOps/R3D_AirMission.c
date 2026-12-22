@@ -1437,18 +1437,13 @@ class R3D_AirMissionRun
 		}
 	}
 
-	//! The air resupply catalog entry for the prefab (crew, ramp), else a default one
+	//! The air resupply catalog entry for the prefab (crew, ramp), or for the prefab it is a variant of (a paint
+	//! scheme), else a default one
 	protected R3D_AirResupplyAircraft FindDef(ResourceName prefab)
 	{
-		array<ref R3D_AirResupplyAircraft> all = R3D_AirResupplyCatalog.GetAll();
-		if (all)
-		{
-			foreach (R3D_AirResupplyAircraft a : all)
-			{
-				if (a.m_sPrefab == prefab)
-					return a;
-			}
-		}
+		R3D_AirResupplyAircraft found = R3D_AirResupplyCatalog.FindForPrefab(prefab);
+		if (found)
+			return found;
 		R3D_AirResupplyAircraft def = new R3D_AirResupplyAircraft();
 		def.m_sPrefab = prefab;
 		def.m_sDisplayName = FilePath.StripExtension(FilePath.StripPath(prefab));
