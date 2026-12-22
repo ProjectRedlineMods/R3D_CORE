@@ -202,6 +202,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 	override void Stop(R3D_AirMissionRun run)
 	{
 		UnwatchLaunch();
+		UnwatchBurst();
 		if (run.GetAircraft() && run.GetInput())
 			ReleaseWeapons(run);
 		m_fBurstUntil = 0;
@@ -720,6 +721,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 
 	void ~R3D_AirAction_Attack()
 	{
+		UnwatchBurst();
 		if (R3D_StoresFire.s_OnStoreLaunched)
 			R3D_StoresFire.s_OnStoreLaunched.Remove(OnMissileLaunched);
 	}
@@ -840,7 +842,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 			vector impact = R3D_GunSolution.PredictImpact(mp, aircraft.GetPhysics().GetVelocity() + md * m_fGunSpeed, m_fGunDrag, m_vAim[1], tof);
 			m_bGunAimed = tof > 0 && !System.IsCLIParam("r3dCasNoGunsight");
 			// for the friendly smoke: on the real terrain, and off the attack line too
-			m_bHitKnown = m_fSmokeRadius > 0 && R3D_GunSolution.TerrainImpact(aircraft.GetWorld(), mp, aircraft.GetPhysics().GetVelocity() + md * m_fGunSpeed, m_fGunDrag, m_vHit);
+			m_bHitKnown = m_fSmokeRadius > 0 && LandingPoint(aircraft, m_vHit);
 			if (m_Impacts)
 				m_Impacts.m_vPredictNow = impact;
 			m_vMissDbg = impact - m_vAim;
@@ -892,12 +894,58 @@ class R3D_AirAction_Attack : R3D_AirAction
 		return err.Length();
 	}
 
+	//! Where a round fired now first meets the ground or an object
+	protected bool LandingPoint(IEntity aircraft, out vector hit)
+	{
+		vector mp, md;
+		if (!aircraft || !aircraft.GetPhysics() || !R3D_GunSolution.Muzzle(aircraft, mp, md))
+			return false;
+		return R3D_GunSolution.TerrainImpact(aircraft.GetWorld(), mp, aircraft.GetPhysics().GetVelocity() + md * m_fGunSpeed, m_fGunDrag, hit);
+	}
+
+	protected R3D_AirMissionRun m_BurstRun;	// a burst with friendly smoke about, checked on every frame
+
+	protected void WatchBurst(R3D_AirMissionRun run)
+	{
+		UnwatchBurst();
+		if (!m_bRadio || m_fSmokeRadius <= 0 || m_eWeapon != R3D_EAirAttackWeapon.TRIGGER_HELD || MissileSelected())
+			return;
+		m_BurstRun = run;
+		GetGame().GetCallqueue().CallLater(CheckBurst, 0, true);
+	}
+
+	protected void UnwatchBurst()
+	{
+		m_BurstRun = null;
+		if (GetGame() && GetGame().GetCallqueue())
+			GetGame().GetCallqueue().Remove(CheckBurst);
+	}
+
+	//! The mission updates four times a second and the trigger stays held in between, while the nose moves on.
+	protected void CheckBurst()
+	{
+		if (!m_BurstRun || !m_BurstRun.GetInput() || !m_BurstRun.GetInput().IsAutopilotFiring())
+		{
+			UnwatchBurst();
+			return;
+		}
+		vector hit;
+		if (LandingPoint(m_BurstRun.GetAircraft(), hit) && !ProtectedBySmoke(hit, SMOKE_MARGIN))
+			return;
+		m_fBurstUntil = 0;
+		Trigger(m_BurstRun, false);
+	}
+
 	protected void Trigger(R3D_AirMissionRun run, bool held)
 	{
 		ADM_AirplaneInput input = run.GetInput();
 		if (!input || input.IsAutopilotFiring() == held)
 			return;
 		input.SetAutopilotFire(held);
+		if (held)
+			WatchBurst(run);
+		else
+			UnwatchBurst();
 		if (m_Impacts)
 			m_Impacts.m_bFiring = held;
 		if (held)
