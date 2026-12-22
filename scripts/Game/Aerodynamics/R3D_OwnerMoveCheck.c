@@ -19,6 +19,7 @@ class R3D_OwnerMoveCheck
 	static const float CLOCK_DRIFT = 0.02;		// how fast that reference follows a sender's clock that runs fast
 	static const float DRIFT_STEP = 64;			// ms of that taken at once: a float of some hours in ms holds no fractions
 	static const float SETTLE_TIME = 5000;		// ms after an owner's first update in which the reference is still being found:
+	static const int SETTLE_UPDATES = 20;		// ... or this many updates, if they take longer
 	static const float SETTLE_SLACK = 8000;		// ... the first may have been held up, by up to this many ms
 	static const float SPEED_MARGIN = 1.2;
 	static const float ACCELERATION = 60;		// m/s2 it may have gained and lost again between two updates
@@ -45,6 +46,7 @@ class R3D_OwnerMoveCheck
 	protected float m_fDrift;			// ms the reference is still to follow
 	protected float m_fFirstBase;		// ms, what the owner's first update showed
 	protected float m_fSettledAt;		// ms, server's time from which the reference is taken as found
+	protected int m_iSettle;			// updates still to come before it is
 	protected bool m_bNewOwner = true;	// nothing accepted from this owner yet
 	protected float m_fUsed;			// m of SLACK in use
 	protected float m_fTokens = UPDATE_BURST;
@@ -71,7 +73,7 @@ class R3D_OwnerMoveCheck
 		m_bNewOwner = true;
 	}
 
-	//! The server has told the owner to move it there (game master): the owner's updates may jump to it once
+	//! The server has told the owner to move it there (game master): the owner's updates may jump to it for JUMP_TIME
 	void AllowJump(vector pos, float now, float radius = JUMP_RADIUS)
 	{
 		m_fJumpRadius = radius;
@@ -86,6 +88,11 @@ class R3D_OwnerMoveCheck
 	{
 		if (now > m_fJumpUntil)
 			AllowJump(pos, now, PUT_BACK_RADIUS);
+	}
+
+	protected bool IsSettling(float now)
+	{
+		return now < m_fSettledAt || m_iSettle > 0;
 	}
 
 	//! False for a component that is not a number, or infinite, or beyond any use
@@ -149,7 +156,7 @@ class R3D_OwnerMoveCheck
 		{
 			time = (stamp - m_fStamp) * 0.001;
 			float earliest = m_fClockBase - CLOCK_SLACK;
-			if (now < m_fSettledAt)
+			if (IsSettling(now))
 				earliest = m_fFirstBase - SETTLE_SLACK;
 			if (sample < earliest)
 				time = Math.Min(time, since);
@@ -165,20 +172,20 @@ class R3D_OwnerMoveCheck
 		{
 			if (now > m_fJumpUntil || vector.Distance(pos, m_vJump) > m_fJumpRadius + speed * SPEED_MARGIN * (now - m_fJumpAt) * 0.001)
 				return Refuse(string.Format("%1 m in %2 s", Math.Round(moved), time));
-			m_fJumpUntil = -1;
+			// stays allowed until JUMP_TIME is over: several put-backs may be on their way, and an update that happens to
+			// be near the place says nothing about whether the move has reached the owner
 			used = 0;
 		}
-		else if (now <= m_fJumpUntil && vector.Distance(pos, m_vJump) < PUT_BACK_RADIUS)
-			m_fJumpUntil = -1;	// it is there, without a jump worth the name
 
 		if (newClock)
 		{
 			m_fClockBase = sample;
 			m_fFirstBase = sample;
 			m_fSettledAt = now + SETTLE_TIME;
+			m_iSettle = SETTLE_UPDATES;
 			m_fDrift = 0;
 		}
-		else if (now < m_fSettledAt)
+		else if (IsSettling(now))
 			m_fClockBase = Math.Max(Math.Min(sample, m_fClockBase), m_fFirstBase - SETTLE_SLACK);
 		else if (sample < m_fClockBase)
 		{
@@ -197,6 +204,8 @@ class R3D_OwnerMoveCheck
 		m_fAt = now;
 		m_fUsed = Math.Min(used, SLACK);
 		m_bNewOwner = false;
+		if (m_iSettle > 0)
+			m_iSettle--;
 		return R3D_EMoveCheck.ACCEPT;
 	}
 }

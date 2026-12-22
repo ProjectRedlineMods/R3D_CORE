@@ -456,7 +456,7 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	protected vector m_vGoodVel;
 
 	static const float PUT_BACK_AFTER = 500;	// ms of refused updates
-	static const float PUT_BACK_EVERY = 1000;	// ms
+	static const float PUT_BACK_EVERY = 2000;	// ms
 
 	//! The server has it: a client that takes it over is checked from here, and would be put back here
 	protected void RestartCheck(IEntity owner, Physics physics)
