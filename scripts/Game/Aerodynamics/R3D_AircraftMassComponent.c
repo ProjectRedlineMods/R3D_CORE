@@ -56,6 +56,9 @@ class R3D_AircraftMassComponent : ScriptComponent
 	[Attribute("0 0 0", UIWidgets.EditBox, "With m_bLoadBalance: where the fuel sits, model coordinates (m). 0 0 0: at the centre of mass", category: "Weight")]
 	protected vector m_vFuelStation;
 
+	[Attribute("0", UIWidgets.CheckBox, "With m_bLoadBalance and no m_vFuelStation: the fuel weighs at the main wing's area centre (from the flight model's wing sections: the wing and centre tanks), so the balance moves as it burns", category: "Weight")]
+	protected bool m_bFuelAtWing;
+
 	[Attribute("1", UIWidgets.EditBox, "How often the weight is worked out, seconds", category: "Weight")]
 	protected float m_fInterval;
 
@@ -148,11 +151,15 @@ class R3D_AircraftMassComponent : ScriptComponent
 		m_vBalanceOffset = vector.Zero;
 		if (m_bLoadBalance && mass > 0)
 			m_vBalanceOffset = m_vLoadMoment / mass;
-		bool moved = m_bLoadBalance && (vector.Distance(m_vLoadMoment, m_vInertiaMoment) > 50 || vector.Distance(m_vLoadSquares, m_vInertiaSquares) > 200);
+		// moved: the balance by 1 cm or more, or the placed loads' spread by 1% of the turning resistance (fuel burning
+		// off no longer resets the inertia every few seconds)
+		float smallest = Math.Min(m_vInertia[0], Math.Min(m_vInertia[1], m_vInertia[2]));
+		float spread = Math.Max(smallest * (mass / Math.Max(m_fInertiaMass, 1)) * 0.01, 200);
+		bool moved = m_bLoadBalance && (vector.Distance(m_vLoadMoment, m_vInertiaMoment) > Math.Max(0.01 * mass, 50) || vector.Distance(m_vLoadSquares, m_vInertiaSquares) > spread);
 		if (m_fInertiaMass > 0 && m_vInertia[0] > 0 && m_vInertia[1] > 0 && m_vInertia[2] > 0 && (Math.AbsFloat(mass - m_fInertiaSetFor) > 50 || moved))
 		{
 			m_fInertiaSetFor = mass;
-			if (moved)
+			if (moved && System.IsCLIParam("r3dMassDebug"))
 				Print("R3D_AircraftMassComponent: load moved, " + DebugState(), LogLevel.NORMAL);
 			m_vInertiaMoment = m_vLoadMoment;
 			m_vInertiaSquares = m_vLoadSquares;
@@ -183,6 +190,20 @@ class R3D_AircraftMassComponent : ScriptComponent
 			AddLoad(m_fSupplyKg + m_fExtraPayload, m_vSupplyStation - com);
 		if (m_vFuelStation != vector.Zero)
 			AddLoad(m_fFuelKg, m_vFuelStation - com);
+		else if (m_bFuelAtWing)
+		{
+			ADM_FixedWingSimulation sim = ADM_FixedWingSimulation.Cast(owner.FindComponent(ADM_FixedWingSimulation));
+			// spread over the span: half at each side's root-mean-square distance out (keeps its share of the turning
+			// resistance about the roll and yaw axes)
+			vector wing;
+			float spanX;
+			if (sim && sim.GetMainWingCentre(wing, spanX))
+			{
+				vector side = Vector(spanX, 0, 0);
+				AddLoad(m_fFuelKg * 0.5, wing + side - com);
+				AddLoad(m_fFuelKg * 0.5, wing - side - com);
+			}
+		}
 		if (m_Compartments && m_fKgPerPerson > 0)
 		{
 			array<BaseCompartmentSlot> slots = {};
