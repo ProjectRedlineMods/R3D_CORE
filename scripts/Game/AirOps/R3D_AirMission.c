@@ -134,6 +134,66 @@ class R3D_AirAction_SetRamp : R3D_AirAction
 	}
 }
 
+//! Parked: engines off, or on again (waits until they idle)
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
+class R3D_AirAction_Engines : R3D_AirAction
+{
+	[Attribute("0", UIWidgets.CheckBox, "On (else off)")]
+	bool m_bOn;
+
+	protected static const float START_TIME = 240;	// longest spool-up it waits for, seconds (An-12B: 120)
+	protected float m_fGiveUp;
+
+	override void Begin(R3D_AirMissionRun run)
+	{
+		m_fGiveUp = run.Now() + START_TIME;
+		ADM_AirplaneControllerComponent c = GetController(run);
+		if (!c || !run.OnGround())
+		{
+			run.Fail("Engines: not on the ground");
+			m_fGiveUp = 0;
+			return;
+		}
+		if (!m_bOn)
+		{
+			c.StopEngines();
+			return;
+		}
+		c.StartEngines();
+		if (!c.IsAnyEngineOn())
+		{
+			run.Fail("Engines: none starts (no fuel, or failed)");
+			m_fGiveUp = 0;
+		}
+	}
+
+	override bool Update(R3D_AirMissionRun run)
+	{
+		ADM_AirplaneControllerComponent c = GetController(run);
+		if (!c || !m_bOn || c.AreEnginesAtIdle())
+			return true;
+		if (run.Now() < m_fGiveUp)
+			return false;
+		if (m_fGiveUp > 0)
+			run.Fail("Engines: not running after the start time");
+		return true;
+	}
+
+	protected ADM_AirplaneControllerComponent GetController(R3D_AirMissionRun run)
+	{
+		if (!run.GetAircraft())
+			return null;
+		return ADM_AirplaneControllerComponent.Cast(run.GetAircraft().FindComponent(ADM_AirplaneControllerComponent));
+	}
+
+	override string Describe()
+	{
+		if (m_bOn)
+			return "Engines on";
+		return "Engines off";
+	}
+}
+
 //! Circle the waypoint for a time
 [BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
 class R3D_AirAction_Orbit : R3D_AirAction
@@ -303,10 +363,12 @@ class R3D_AirAction_Land : R3D_AirAction
 	protected int m_iTries;
 
 	protected float m_fGiveUp;
+	protected bool m_bTaxiQueued;
 
 	override void Begin(R3D_AirMissionRun run)
 	{
 		m_fGiveUp = run.Now() + m_fTimeout;
+		m_bTaxiQueued = false;
 		R3D_AirfieldRunway r = R3D_AirMissionEntity.FindRunway(m_sAirfield, m_sRunway);
 		if (!r || !run.GetAutopilot())
 		{
@@ -316,7 +378,24 @@ class R3D_AirAction_Land : R3D_AirAction
 		}
 		m_Runway = r;
 		m_iTries = 0;
-		run.GetAutopilot().EngageLandingRunway(r);
+		Engage(run);
+	}
+
+	//! The landing, with a taxi that is the mission's next action queued behind it: the aircraft rolls on off the runway
+	//! instead of stopping on it first
+	protected void Engage(R3D_AirMissionRun run)
+	{
+		R3D_AutopilotComponent ap = run.GetAutopilot();
+		ap.EngageLandingRunway(m_Runway);
+		m_bTaxiQueued = false;
+		R3D_AirAction_Taxi taxi = R3D_AirAction_Taxi.Cast(run.GetNextAction());
+		if (!taxi || taxi.m_sAirfield != m_sAirfield || ap.GetMode() != R3D_EAutopilotMode.LAND)
+			return;
+		R3D_AirfieldData af = R3D_AirMissionEntity.FindAirfield(m_sAirfield);
+		if (!af || af.FindNode(taxi.GetNode(af)) < 0)
+			return;
+		ap.SetTaxiAfterLanding(af, taxi.GetNode(af));
+		m_bTaxiQueued = true;
 	}
 
 	override bool Update(R3D_AirMissionRun run)
@@ -324,8 +403,14 @@ class R3D_AirAction_Land : R3D_AirAction
 		R3D_AutopilotComponent ap = run.GetAutopilot();
 		if (!ap)
 			return true;
+		if (m_bTaxiQueued && ap.GetMode() == R3D_EAutopilotMode.TAXI)
+		{
+			run.m_bTaxiFromLanding = true;	// for the taxi action, next: it is under way
+			return true;
+		}
 		if (run.Now() > m_fGiveUp)
 		{
+			ap.SetTaxiAfterLanding(null, "");
 			if (m_fGiveUp > 0)
 				run.Fail("Land: not down after " + m_fTimeout + " s");
 			return true;
@@ -339,7 +424,7 @@ class R3D_AirAction_Land : R3D_AirAction
 		{
 			m_iTries++;
 			run.Log("landing called off, trying again");
-			ap.EngageLandingRunway(m_Runway);
+			Engage(run);
 			return false;
 		}
 		run.Fail("Land: called off on " + m_sAirfield + " " + m_sRunway);
@@ -383,14 +468,26 @@ class R3D_AirAction_Taxi : R3D_AirAction
 	protected float m_fGiveUp;
 	protected float m_fBegun;
 
+	//! The taxi node it goes to (m_sNode may be a spot's name: the supply dump, a parking place)
+	string GetNode(notnull R3D_AirfieldData af)
+	{
+		if (af.FindNode(m_sNode) < 0 && af.FindSpot(m_sNode))
+			return af.FindSpot(m_sNode).m_sNode;
+		return m_sNode;
+	}
+
 	override void Begin(R3D_AirMissionRun run)
 	{
 		m_fBegun = run.Now();
 		m_fGiveUp = m_fBegun + 600;
+		bool rolling = run.m_bTaxiFromLanding;
+		run.m_bTaxiFromLanding = false;
+		if (rolling && run.GetAutopilot() && run.GetAutopilot().GetMode() == R3D_EAutopilotMode.TAXI)
+			return;	// the landing before it rolled straight on into this taxi
 		R3D_AirfieldData af = R3D_AirMissionEntity.FindAirfield(m_sAirfield);
 		string node = m_sNode;
-		if (af && af.FindNode(node) < 0 && af.FindSpot(node))
-			node = af.FindSpot(node).m_sNode;	// a spot name (the supply dump, a parking place): its taxi node
+		if (af)
+			node = GetNode(af);
 		if (!run.OnGround())
 		{
 			run.Fail("Taxi: not on the ground");
@@ -411,7 +508,13 @@ class R3D_AirAction_Taxi : R3D_AirAction
 			return true;
 		if (run.Now() < m_fBegun + 2)
 			return false;	// the remaining distance is filled in on the autopilot's next frames
-		return ap.GetMode() != R3D_EAutopilotMode.TAXI || ap.GetTaxiRemaining() < 3;
+		if (ap.IsTurningBackOnRunway())
+			return false;	// the turn at the runway's end: the taxi itself comes after it
+		if (ap.GetMode() != R3D_EAutopilotMode.TAXI)
+			return true;
+		// still taxiing: the autopilot hands back once it has stopped at the node (on a server whose client flies the
+		// aircraft, when that client reports it)
+		return false;
 	}
 
 	override string Describe()
@@ -427,7 +530,7 @@ class R3D_AirAction_Takeoff : R3D_AirAction
 	[Attribute("Arland", UIWidgets.EditBox, "Airfield name")]
 	string m_sAirfield;
 
-	[Attribute("", UIWidgets.EditBox, "Runway name (empty: the first)")]
+	[Attribute("", UIWidgets.EditBox, "Runway name (empty: the direction whose takeoff point is the shortest taxi away)")]
 	string m_sRunway;
 
 	protected float m_fGiveUp;
@@ -442,7 +545,17 @@ class R3D_AirAction_Takeoff : R3D_AirAction
 			m_fGiveUp = 0;	// still flying (a landing was called off): nothing to take off from
 			return;
 		}
-		R3D_AirfieldRunway r = R3D_AirMissionEntity.FindRunway(m_sAirfield, m_sRunway);
+		R3D_AirfieldRunway r;
+		if (m_sRunway.IsEmpty() && run.GetAutopilot() && run.GetAircraft())
+		{
+			R3D_AirfieldData field = R3D_AirMissionEntity.FindAirfield(m_sAirfield);
+			if (field)
+				r = field.FindTakeoffRunway(run.GetAircraft().GetOrigin(), run.GetAircraft().GetTransformAxis(2), run.GetAutopilot().GetSpan());
+			if (r)
+				run.Log("nearest takeoff point: runway " + r.m_sName);
+		}
+		if (!r)
+			r = R3D_AirMissionEntity.FindRunway(m_sAirfield, m_sRunway);
 		if (!r || !run.GetAutopilot())
 		{
 			run.Fail("no runway " + m_sAirfield + " " + m_sRunway);
@@ -455,11 +568,18 @@ class R3D_AirAction_Takeoff : R3D_AirAction
 		if (af)
 			hold = af.FindSpotOfType(R3D_EAirfieldSpot.RUNWAY_HOLD, r.m_sName);
 		IEntity a = run.GetAircraft();
-		bool onRunway = a && vector.DistanceXZ(a.GetOrigin(), r.GetThreshold(null)) < 150;
+		bool onRunway = a && r.Contains(a.GetOrigin()) && vector.DistanceXZ(a.GetOrigin(), r.GetThreshold(null)) < 150;
 		if (!onRunway && hold && run.GetAutopilot().EngageTaxiTo(af, hold.m_sNode))
 		{
 			run.GetAutopilot().SetTakeoffAfterTaxi(r);
 			run.Log("taxi to " + hold.m_sNode + ", then take off from " + r.m_sName);
+			return;
+		}
+		if (!a || !r.Contains(a.GetOrigin()))
+		{
+			run.Fail("Takeoff: no taxi way to runway " + m_sAirfield + " " + r.m_sName);
+			run.Finish("no way to the runway", true);
+			m_fGiveUp = 0;
 			return;
 		}
 		run.GetAutopilot().EngageTakeoffRunway(r);
@@ -1114,6 +1234,7 @@ class R3D_AirMissionRun
 	protected bool m_bFlying;		// on the leg to m_iIndex
 	protected vector m_vLegDir;
 	ref array<string> m_aFailed = {};
+	bool m_bTaxiFromLanding;	//!< the landing just done is already taxiing on to the next action's node
 	bool m_bAirborneAfterFail;	//!< actions that could not do their job (the log has why)
 	protected bool m_bOver;
 	protected R3D_AirAction_Attack m_RadioAttack;
@@ -1126,6 +1247,15 @@ class R3D_AirMissionRun
 	R3D_AirMissionEntity GetMission() { return m_Mission; }
 	IEntity GetAircraft() { return m_Aircraft; }
 	R3D_AutopilotComponent GetAutopilot() { return m_AP; }
+
+	//! The action after the one now running at this waypoint; null if it is the last one
+	R3D_AirAction GetNextAction()
+	{
+		R3D_AirWaypoint wp = m_Mission.GetWaypoint(m_iIndex);
+		if (!wp || !wp.m_aActions || !wp.m_aActions.IsIndexValid(m_iAction + 1))
+			return null;
+		return wp.m_aActions[m_iAction + 1];
+	}
 	ADM_AirplaneInput GetInput() { return m_Input; }
 	R3D_ParatroopDropComponent GetDrop() { return m_Drop; }
 	R3D_ToggleAircraftRampAction GetRamp() { return m_Ramp; }
