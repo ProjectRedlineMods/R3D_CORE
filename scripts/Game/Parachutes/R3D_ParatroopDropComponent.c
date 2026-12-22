@@ -698,9 +698,9 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		if (light)
 			light.SetEnabled(on);
 		if (on)
-			lamp.SetFlags(EntityFlags.VISIBLE, false);
+			lamp.SetFlags(EntityFlags.VISIBLE, true);
 		else
-			lamp.ClearFlags(EntityFlags.VISIBLE, false);
+			lamp.ClearFlags(EntityFlags.VISIBLE, true);
 	}
 
 	protected void MakeLamps()
