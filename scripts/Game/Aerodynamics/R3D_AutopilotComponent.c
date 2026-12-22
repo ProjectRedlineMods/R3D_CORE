@@ -2610,6 +2610,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		else
 			m_fAimRudderTrim = 0;
 		UpdateAimBrakes(aimDive, kmh, wantKmh, timeSlice);
+		PitchProbe(owner, ph, landing, timeSlice);
 		m_Input.SetPilotControls(m_fAileron * m_iRollRightSign, m_fElevator * m_iPullSign, rudder);
 		m_Input.SetPilotThrust(m_fThrottle);
 		m_Input.SetPilotSteer(0);
@@ -3516,6 +3517,63 @@ class R3D_AutopilotComponent : ScriptComponent
 	}
 
 	protected bool m_bStallLatched;	// stall recovery on (released 1 deg inside the stall)
+
+	// -r3dPitchProbe <s> (tests): pitch response measurement, see PitchProbe
+	protected float m_fProbeAt = -2;	// world time to start, s (-2: not read yet, -1: none)
+	protected float m_fProbeStart = -1;	// world time it started, s
+	protected float m_fProbeElevator;	// the elevator then (held, plus the pulse)
+
+	//! -r3dPitchProbe <s>: from that world time, the first moment flying level and clear of the ground (not landing),
+	//! the elevator is held where it is for 8 s, with +0.1 for the first 0.5 s (a pulse); each step logs time, angle of
+	//! attack, pitch rate, normal-force coefficient (body axis), elevator and speed (R3D PROBE lines),
+	//! for fitting static margin and the short-period frequency and damping offline. Then the autopilot carries on
+	protected void PitchProbe(IEntity owner, Physics ph, bool landing, float timeSlice)
+	{
+		if (m_fProbeAt == -2)
+		{
+			m_fProbeAt = -1;
+			string v;
+			if (System.GetCLIParam("r3dPitchProbe", v) && v.ToFloat() > 0)
+				m_fProbeAt = v.ToFloat();
+		}
+		if (m_fProbeAt < 0 || !m_Sim || !ph)
+			return;
+		float now = owner.GetWorld().GetWorldTime() / 1000.0;
+		if (m_fProbeStart < 0)
+		{
+			vector v0 = ph.GetVelocity();
+			if (now < m_fProbeAt || landing || !m_bFlying || m_fWheelAGL < 150 || Math.AbsFloat(v0[1]) > 4 || Math.AbsFloat(owner.GetYawPitchRoll()[2]) > 5)
+				return;
+			m_fProbeStart = now;
+			m_fProbeElevator = m_fElevator;
+			Print(string.Format("R3D PROBE start: elevator %1, mass %2 kg", m_fElevator, ph.GetMass()), LogLevel.NORMAL);
+		}
+		float t = now - m_fProbeStart;
+		// ends early when the autopilot has to act: landing, or near the stall
+		if (t > 8 || landing || m_fStallMargin < 2)
+		{
+			Print("R3D PROBE end", LogLevel.NORMAL);
+			m_fProbeAt = -1;
+			return;
+		}
+		m_fElevator = m_fProbeElevator;
+		if (t < 0.5)
+			m_fElevator = m_fProbeElevator + 0.1;
+		float area, chord;
+		if (!m_Sim.GetMainWingRef(area, chord))
+			return;
+		vector flow = ph.GetVelocity() + m_Sim.GetWindVector();
+		vector fl = owner.VectorToLocal(flow);
+		float speed = flow.Length();
+		if (speed < 20)
+			return;
+		float aoa = Math.Atan2(-fl[1], fl[2]) * Math.RAD2DEG;
+		float rho = ADM_InternationalStandardAtmosphere.GetValue(m_Sim.GetAltitude(), ADM_ISAProperties.Density);
+		float qdyn = 0.5 * rho * speed * speed;
+		float cl = m_Sim.GetLoadFactor() * ph.GetMass() * 9.81 / (qdyn * area);
+		float rate = vector.Dot(ph.GetAngularVelocity(), owner.GetTransformAxis(0)) * Math.RAD2DEG;
+		Print(string.Format("R3D PROBE %1 aoa %2 q %3 cl %4 elev %5 v %6 c %7", t.ToString(-1, 3), aoa.ToString(-1, 3), rate.ToString(-1, 3), cl.ToString(-1, 4), m_fElevator.ToString(-1, 3), speed.ToString(-1, 1), chord.ToString(-1, 2)), LogLevel.NORMAL);
+	}
 
 	float PitchGainScale(float kmh)
 	{

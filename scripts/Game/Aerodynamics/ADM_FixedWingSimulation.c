@@ -1336,6 +1336,29 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		return true;
 	}
 
+	//! The main wing's area (both halves) and mean chord (area over span), m^2 and m. False before the wings are known
+	bool GetMainWingRef(out float area, out float chord)
+	{
+		if (!m_Wings)
+			return false;
+		float big = 0;
+		foreach (ADM_Wing wing : m_Wings)
+			big = Math.Max(big, wing.GetSurfaceArea());
+		area = 0;
+		float span = 0;
+		foreach (ADM_Wing wing2 : m_Wings)
+		{
+			if (wing2.GetSurfaceArea() < 0.75 * big || Math.AbsFloat(wing2.GetAerodynamicCenter()[0]) < 0.5)
+				continue;
+			area += wing2.GetSurfaceArea();
+			span += wing2.GetWingspan();
+		}
+		if (area <= 0 || span <= 0)
+			return false;
+		chord = area / span;
+		return true;
+	}
+
 	//! m_bWingGround: the ground (or the sea) right under a point
 	protected float SurfaceUnder(IEntity owner, vector at)
 	{
