@@ -372,5 +372,17 @@ class R3D_StoresFire
 
 		// The weapon argument stays null: passing the store entity there crashes the game (1.9)
 		move.Launch(direction, parentVelocity, speedCoef, projectile, gunner, store, null, null);
+
+		// The launcher must remain the collision parent, but it can also get credited for an AI pilot's shot.
+		// Only replace that fallback on the server. Client replays have no gunner.
+		if (!gunner || !store)
+			return;
+		Instigator credit = move.GetInstigator();
+		if (credit && credit.GetInstigatorType() == InstigatorType.INSTIGATOR_OTHER && credit.GetInstigatorEntity() == store)
+		{
+			Instigator pilot = Instigator.CreateInstigator(gunner);
+			if (pilot && pilot.GetInstigatorType() == InstigatorType.INSTIGATOR_AI)
+				move.SetInstigator(pilot);
+		}
 	}
 }

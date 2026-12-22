@@ -51,11 +51,12 @@ and the leg into Land is within 60 degrees of the runway heading.
 | Land | land on an airfield runway (tried twice if called off) | stopped on the runway |
 | Taxi | taxi to an airfield taxi node or spot (e.g. Supply dump) | arrived |
 | Takeoff | taxi to the runway's line-up spot, take off (rejected: mission ends) | climbing out |
+| Attack | passes on the waypoint or a target found near it, with the selected weapon group | passes flown, no target or ammunition left, or timed out |
 | Notify | message to a faction's players | at once |
 | Despawn | remove aircraft and crew, end | - |
 
-New actions: subclass `R3D_AirAction` (Begin, Update returning true when done, Describe, Check,
-WantsStraightRun). P6 adds the attack action here.
+New actions: subclass `R3D_AirAction` (Begin, Update returning true when done, Stop when the flight ends
+during the action, Describe, Check, WantsStraightRun).
 
 ## Starting
 
@@ -63,12 +64,65 @@ WantsStraightRun). P6 adds the attack action here.
 (returns "" or why not). `GetRun()` gives the flight: aircraft, autopilot, waypoint index, `IsOver()`.
 A mission removes its aircraft after the last waypoint (`m_bDespawnAtEnd`), on Despawn, or at `m_fMaxSeconds`.
 
+### Calling in CAS as a player
+
+Equip a backpack radio and select **Close air support** on the radio wheel or the map wheel.
+The caller must be a US Lieutenant or higher. A team radio alone does not qualify. The R3D A-10
+add-on must be loaded.
+
+1. Enter a **six-digit grid**, easting first. Both `013 022` and `013022` select the same 100 m
+   square. The map wheel fills the field from the cursor. The server uses the center of the square.
+2. Choose **Area**, **Troops**, **Vehicles / convoy** or **Building**. Use **Fly over to identify**
+   to make a first pass without firing. The pilot searches the square on approach and leaves if
+   there is no matching target. A vehicle first located in the square can be tracked as it moves
+   up to 150 m from the center. For buildings, choose the square carefully. An intact building may
+   have no faction, so the pilot cannot determine its occupants' intentions.
+3. Select the **attack heading** and **egress heading** separately. Each is the direction of travel.
+   Choose gun only or allow AGM-65s against vehicles for Area and Vehicles / convoy. Choose one to
+   three attack passes or repeat until recall, ammunition depletion, fuel reserve (10%) or the sortie
+   limit (16 passes or two hours). Select **Request support**.
+4. If warned about friendlies, review the grid and use **Approve danger close** only if you intend
+   to waive the normal friendly hold. The hold is 150 m with the gun and 300 m with missiles enabled.
+   The initial check includes another 150 m for moving targets. Approval expires after 20 seconds.
+   Changing the request requires a new check.
+5. To identify friendlies with smoke, select **Close to throw smoke**, throw a smoke grenade using
+   the normal controls, then reopen the radio and request support again. The form saves the settings
+   for 90 seconds. In the warning, pick the **Friendly smoke** color and select **Identify friendly smoke**.
+   The server checks for a matching activated canister within 20 m of a friendly. Confirm the
+   identification before approving. The pilot keeps a 50 m hold around that friendly mark even after
+   approval. It covers the target and where the rounds are predicted to land, so a burst that drifts
+   towards the mark stops. Smoke never designates a target.
+6. Reopen the menu to see flight status and cooldown. The caller can select **Recall A-10**. If the
+   caller disconnects, dies, changes sides or no longer qualifies, any player who could request the
+   flight can recall it. A flight whose caller stays disconnected for two minutes returns by itself.
+   The friendly CAS map marker clears on recall or departure. Closing the menu leaves a flight running.
+
+Conflict defaults to **500 supplies** from the nearest friendly base that can pay the full cost and a
+**five-minute faction cooldown** from launch. Only one radio flight can be active at a time, including
+the return leg. A failed launch, including one where no pilot could be seated, refunds the cost and starts no
+cooldown. Recall does not refund. The server ignores requests sent faster than about one per second. Scenarios without a supply economy
+skip the debit. Override the defaults in the server profile's `R3D_CAS.json` with
+`{"supplies": 500, "cooldownSeconds": 300}`.
+
+### Placed radios and scripted player requests
+
+For a placed radio or interaction point, add `R3D_RequestAirMissionAction` to its user actions and
+set the action's mission name to the name of a placed `MANUAL` mission. The server checks the
+requesting character's player ID and faction. Scripts with the caller's character can use
+`mission.RequestMission(user)`. A server request handler that already validated the player
+can pass its own server-resolved ID to `mission.StartMission(playerId)`.
+
+The flight credits its gun and store damage to that player by ID, including after a respawn.
+A plain `StartMission()` or automatic flight has no requesting player. For a Scenario Framework
+action, enable **Player request** only when the activating object is the requesting character.
+An event that passes a radio or trigger as its object should use the user action above instead.
+
 ## Templates
 
 - `R3D_AirMission_DropRun.et`: entity on the drop zone, heading = run direction. Entry 9 km out, run-in with
   flaps, ramp and red light, drop cargo and paradrop at the zone, close up, leave, despawn. Loads an airdrop pallet.
 - `R3D_AirMission_CAS.et`: entity on the target, heading = attack direction. Entry, orbit at the IP, pass over
-  the target (placeholder Wait where P6 puts the attack), egress, despawn. Set the aircraft (A-10 / Su-25).
+  the target with the Attack action, egress, despawn. Set the aircraft (A-10 / Su-25).
 
 Both start MANUAL. Network: everything runs on the server; the aircraft replicates as usual, the mission
 entity itself sends nothing.

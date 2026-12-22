@@ -33,6 +33,10 @@ class R3D_AirAction
 		return true;
 	}
 
+	//! The flight ended while this action was running (aircraft lost, time limit, removed): let go of anything held.
+	//! The aircraft may already be gone.
+	void Stop(R3D_AirMissionRun run);
+
 	//! Short text for the waypoint label in the World Editor
 	string Describe()
 	{
@@ -650,7 +654,8 @@ class R3D_AirMissionEntity : GenericEntity
 	}
 
 	//! Server: start the mission (once at a time). "" when started, else why not.
-	string StartMission()
+	//! Pass the requesting player's server-resolved ID for CAS credit. Automatic flights have no caller.
+	string StartMission(int callerPlayerId = 0)
 	{
 		if (!Replication.IsServer())
 			return "Only the server starts air missions";
@@ -659,13 +664,27 @@ class R3D_AirMissionEntity : GenericEntity
 		if (!m_aWaypoints || m_aWaypoints.IsEmpty())
 			return "No waypoints";
 		m_Run = new R3D_AirMissionRun();
-		string why = m_Run.Start(this);
+		string why = m_Run.Start(this, callerPlayerId);
 		if (!why.IsEmpty())
 		{
 			m_Run.Finish(why, true);
 			m_Run = null;
 		}
 		return why;
+	}
+
+	//! For a radio or user action, resolve the actual requester on the server before the flight starts.
+	string RequestMission(IEntity user)
+	{
+		if (!Replication.IsServer() || !user)
+			return "No requesting player";
+		int id = GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(user);
+		if (id <= 0)
+			return "No requesting player";
+		Faction faction = SCR_FactionManager.SGetFaction(user);
+		if (!m_sFaction.IsEmpty() && (!faction || faction.GetFactionKey() != m_sFaction))
+			return "This mission belongs to another faction";
+		return StartMission(id);
 	}
 
 	R3D_AirMissionRun GetRun()
@@ -1091,11 +1110,15 @@ class R3D_AirMissionRun
 	protected ref array<IEntity> m_aTroops = {};
 	protected int m_iIndex;
 	protected int m_iAction = -1;
+	protected ref R3D_AirAction m_Active;	// begun and not finished yet
 	protected bool m_bFlying;		// on the leg to m_iIndex
 	protected vector m_vLegDir;
 	ref array<string> m_aFailed = {};
 	bool m_bAirborneAfterFail;	//!< actions that could not do their job (the log has why)
 	protected bool m_bOver;
+	protected R3D_AirAction_Attack m_RadioAttack;
+	protected FuelManagerComponent m_RadioFuel;
+	protected bool m_bEgressRequested;
 	protected float m_fStartedAt;
 	float m_fSpeedKmh;
 	IEntity m_Dropped;
@@ -1108,7 +1131,34 @@ class R3D_AirMissionRun
 	R3D_ToggleAircraftRampAction GetRamp() { return m_Ramp; }
 	R3D_AirResupplyAircraft GetDef() { return m_Def; }
 	int GetIndex() { return m_iIndex; }
+	bool IsFlyingLeg() { return m_bFlying; }
 	bool IsOver() { return m_bOver; }
+
+	//! The radio CAS template has its attack on WP 1, egress on WP 2 and exit on WP 3.
+	bool IsEgressing()
+	{
+		return m_RadioAttack && (m_bEgressRequested || m_iIndex >= 2);
+	}
+
+	//! Cancel from any phase. Release the trigger now and let AIM level the wings and pull out before turning.
+	bool RequestEgress()
+	{
+		if (!m_RadioAttack || m_bOver || !m_Aircraft || !m_AP || IsEgressing())
+			return false;
+		m_bEgressRequested = true;
+		m_RadioAttack.AbortRadio(this);
+		if (m_AP.GetMode() == R3D_EAutopilotMode.AIM && !m_AP.IsAimPullingOut())
+			m_AP.SetAimPoint(m_Aircraft.GetOrigin());	// passed point triggers AIM's normal pull-out
+		Log("CAS: breaking off for egress");
+		return true;
+	}
+
+	//! Seating is only a request to the character: this is whether someone really has the controls.
+	bool HasPilot()
+	{
+		Vehicle aircraft = Vehicle.Cast(m_Aircraft);
+		return aircraft && aircraft.GetPilot();
+	}
 
 	float Now()
 	{
@@ -1137,11 +1187,14 @@ class R3D_AirMissionRun
 
 	void Log(string s)
 	{
-		Print(string.Format("R3D_AirMission %1: %2", m_Mission.GetName(), s), LogLevel.NORMAL);
+		string name = "(removed)";
+		if (m_Mission)
+			name = m_Mission.GetName();
+		Print(string.Format("R3D_AirMission %1: %2", name, s), LogLevel.NORMAL);
 	}
 
 	//------------------------------------------------------------------------------------------------
-	string Start(R3D_AirMissionEntity mission)
+	string Start(R3D_AirMissionEntity mission, int callerPlayerId = 0)
 	{
 		m_Mission = mission;
 		m_fSpeedKmh = mission.m_fSpeedKmh;
@@ -1175,6 +1228,29 @@ class R3D_AirMissionRun
 		m_Ramp = FindRamp(m_Def.m_sRampSignal);
 		SeatCrew();
 		m_AP.SetNoBoarding(true);
+		if (mission.CountWaypoints() >= 4 && mission.GetWaypoint(1).m_aActions)
+		{
+			foreach (R3D_AirAction action : mission.GetWaypoint(1).m_aActions)
+			{
+				R3D_AirAction_Attack attack = R3D_AirAction_Attack.Cast(action);
+				if (attack && attack.IsRadio())
+				{
+					m_RadioAttack = attack;
+					m_RadioFuel = FuelManagerComponent.Cast(m_Aircraft.FindComponent(FuelManagerComponent));
+					break;
+				}
+			}
+		}
+		// A requested flight is paid for: refuse it here, so the request is refunded, sooner than launch it unflyable.
+		if (m_RadioAttack && !m_Input)
+			return "The aircraft has no flight controls";
+		if (m_RadioAttack && m_aCrew.IsEmpty())
+			return "No pilot available for the aircraft";
+		if (callerPlayerId > 0 && GetGame().GetPlayerManager().IsPlayerConnected(callerPlayerId))
+		{
+			m_iCallerPlayerId = callerPlayerId;
+			R3D_StoresFire.s_OnStoreLaunched.Insert(OnMissionStore);
+		}
 		if (!mission.m_sCargoPrefab.IsEmpty())
 			LoadCargo(mission.m_sCargoPrefab);
 		if (!mission.m_sTroopGroup.IsEmpty())
@@ -1188,6 +1264,42 @@ class R3D_AirMissionRun
 		Log(string.Format("started: %1 at %2, heading %3, %4 waypoints", m_Def.m_sDisplayName, p, Math.Round(yaw), mission.CountWaypoints()));
 		GetGame().GetCallqueue().CallLater(Tick, 250, true);
 		return "";
+	}
+
+	protected int m_iCallerPlayerId;
+
+	protected void OnMissionStore(IEntity aircraft, IEntity projectile, IEntity store)
+	{
+		// A ripple can still be releasing rounds after the autopilot lets go of the trigger.
+		if (aircraft && aircraft == m_Aircraft)
+			CreditCaller(projectile);
+	}
+
+	//! Server gun rounds carry the actual pilot as instigator. Proximity alone cannot establish ownership.
+	void CreditGunRound(IEntity projectile, ShellMoveComponent shell)
+	{
+		if (m_iCallerPlayerId <= 0 || !shell.GetInstigator())
+			return;
+		Vehicle aircraft = Vehicle.Cast(m_Aircraft);
+		IEntity shooter = shell.GetInstigator().GetInstigatorEntity();
+		if (aircraft && shooter && shooter == aircraft.GetPilot())
+			CreditCaller(projectile);
+	}
+
+	protected void CreditCaller(IEntity projectile)
+	{
+		if (!projectile || m_bOver || !GetGame().GetPlayerManager().IsPlayerConnected(m_iCallerPlayerId))
+			return;
+		// Movement and collision triggers can carry separate damage credit. Update both by ID so a
+		// respawn does not transfer credit to the pilot or leave it on the caller's previous character.
+		array<Managed> components = {};
+		projectile.FindComponents(BaseProjectileComponent, components);
+		foreach (Managed entry : components)
+		{
+			BaseProjectileComponent part = BaseProjectileComponent.Cast(entry);
+			if (part && part.GetInstigator())
+				part.GetInstigator().SetInstigatorByPlayerID(m_iCallerPlayerId);
+		}
 	}
 
 	//! The air resupply catalog entry for the prefab (crew, ramp), else a default one
@@ -1239,6 +1351,25 @@ class R3D_AirMissionRun
 			Finish("time limit", true);
 			return;
 		}
+		if (m_RadioAttack && m_iIndex < 2)
+		{
+			if (!m_bEgressRequested && m_RadioFuel && m_RadioFuel.GetTotalMaxFuel() > 0 && m_RadioFuel.GetTotalFuel() <= 0.1 * m_RadioFuel.GetTotalMaxFuel())
+			{
+				Log("CAS: fuel at reserve");
+				RequestEgress();
+			}
+			if (m_bEgressRequested)
+			{
+				if (m_AP.GetMode() != R3D_EAutopilotMode.AIM)
+				{
+					m_iIndex = 2;
+					m_iAction = -1;
+					m_Active = null;	// AbortRadio already released it
+					FlyLeg(m_Aircraft.GetOrigin());
+				}
+				return;
+			}
+		}
 		if (m_bFlying)
 		{
 			// arrived: passed the line through the waypoint square to the leg (the autopilot turns for the next point
@@ -1267,6 +1398,7 @@ class R3D_AirMissionRun
 			}
 			if (m_bOver)
 				return;
+			m_Active = null;
 			m_iAction++;
 			if (m_iAction >= count)
 				break;
@@ -1274,6 +1406,7 @@ class R3D_AirMissionRun
 			if (next)
 			{
 				Log(string.Format("WP %1: %2", m_iIndex, next.Describe()));
+				m_Active = next;
 				next.Begin(this);
 			}
 		}
@@ -1289,12 +1422,18 @@ class R3D_AirMissionRun
 				Finish("route flown (aircraft left circling the last point)", false);
 			return;
 		}
+		vector from = m_Aircraft.GetOrigin();
+		if (m_iIndex > 0 && !(m_RadioAttack && m_iIndex == 2))
+			from = GetWaypointPos(m_iIndex - 1);
+		FlyLeg(from);
+	}
+
+	//! Arrival uses the actual leg direction, including when breaking off far from the initial point.
+	protected void FlyLeg(vector from)
+	{
 		m_fSpeedKmh = m_Mission.LegSpeed(m_iIndex, m_fSpeedKmh);
 		// the leg to this point and on to the next one, so the autopilot flies through the point instead of circling it
 		vector p = GetWaypointPos(m_iIndex);
-		vector from = m_Aircraft.GetOrigin();
-		if (m_iIndex > 0)
-			from = GetWaypointPos(m_iIndex - 1);
 		m_vLegDir = p - from;
 		m_vLegDir[1] = 0;
 		m_vLegDir.Normalize();
@@ -1313,6 +1452,13 @@ class R3D_AirMissionRun
 		if (m_bOver)
 			return;
 		m_bOver = true;
+		if (m_Active)
+			m_Active.Stop(this);
+		m_Active = null;
+		if (m_RadioAttack)
+			m_RadioAttack.EndRadio();
+		if (m_iCallerPlayerId > 0)
+			R3D_StoresFire.s_OnStoreLaunched.Remove(OnMissionStore);
 		GetGame().GetCallqueue().Remove(Tick);
 		if (m_Mission)
 			Log("over: " + why);
