@@ -1270,9 +1270,22 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		{
 			if (WingSide(w) < 0 || !wing.m_Sections)
 				continue;
-			foreach (ADM_WingSection s : wing.m_Sections)
+			int n = wing.m_Sections.Count();
+			foreach (int k, ADM_WingSection s : wing.m_Sections)
 			{
 				vector ac = s.m_vAerodynamicCenter;
+				// sweep: the aerodynamic centre line's slope through this section (from its neighbours), so a point out
+				// along a swept section is judged against the chord there
+				int k0 = Math.Max(k - 1, 0);
+				int k1 = Math.Min(k + 1, n - 1);
+				vector a0 = wing.m_Sections[k0].m_vAerodynamicCenter;
+				vector a1 = wing.m_Sections[k1].m_vAerodynamicCenter;
+				if (Math.AbsFloat(a1[0] - a0[0]) > 0.1)
+				{
+					float slope = (a1[2] - a0[2]) / (a1[0] - a0[0]);
+					ac[2] = ac[2] + slope * (local[0] - ac[0]);
+					ac[1] = ac[1] + (a1[1] - a0[1]) / (a1[0] - a0[0]) * (local[0] - ac[0]);
+				}
 				// across: half the section's span either side; along: leading edge (m_ACPosition of the chord ahead) to
 				// trailing edge, 0.3 m margin
 				if (Math.AbsFloat(local[0] - ac[0]) > 0.5 * Math.AbsFloat(s.m_Span) + 0.3)
