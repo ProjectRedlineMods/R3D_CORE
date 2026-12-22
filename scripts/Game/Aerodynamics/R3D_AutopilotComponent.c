@@ -535,6 +535,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected string m_sGoAroundReason;
 	protected float m_fPredictedStop;
 	protected bool m_bInFlare;
+	protected bool m_bMarginLogged;	// the approach's stall-margin speed was logged (once a landing)
 	protected bool m_bFlareIdle;	// the power came off early in this flare and stays off
 	protected float m_fFlareFrac;		// 1 at the flare height, 0 on the runway
 	protected float m_fFlareEntryPitch;	// pitch when the flare began
@@ -835,6 +836,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected void StartLandingLocal()
 	{
 		m_bFlareIdle = false;
+		m_bMarginLogged = false;
 		m_iLandingSeqSeen = m_iLandingSeq;
 		m_iGoArounds = 0;
 		m_bLandingAborted = false;
@@ -2753,7 +2755,8 @@ class R3D_AutopilotComponent : ScriptComponent
 				reason = string.Format("%1 m past the threshold still %2 m up", Math.Round(s), Math.Round(m_fWheelAGL));
 			else if (m_bGlideCaptured && !m_bInFlare && s > -4000 && m_fGlideAlt - pos[1] > Math.Max(25, (m_fGlideAlt - m_vRwyThreshold[1]) * 0.3))
 				reason = string.Format("unstable approach: %1 m below the glide path", Math.Round(m_fGlideAlt - pos[1]));
-			else if (m_bGlideCaptured && !m_bInFlare && s > -4000 && m_Sim && m_Sim.GetStallMargin() < 1.5)
+			// (in turbulence only a low margin that lasts, or a stalled wing: a gust's short dip is no reason to go around)
+			else if (m_bGlideCaptured && !m_bInFlare && s > -4000 && m_Sim && m_Sim.GetStallMargin() < 1.5 && (ApproachGust() < 1 || !m_bStallProtection || m_fStallLowFor > 0.5 || m_Sim.GetWingStallMargin() <= 0))
 				reason = string.Format("unstable approach: stall margin %1 deg at %2 km/h", Math.Round(m_Sim.GetStallMargin() * 10) / 10, Math.Round(kmh));
 			else if (s > -1500)
 			{
@@ -2822,6 +2825,12 @@ class R3D_AutopilotComponent : ScriptComponent
 		if (!m_bInFlare || !m_bFlareKeepSpeed)
 			m_fMarginSpeed = Slew(m_fMarginSpeed, Math.Min(marginShort * 15, 60), 5 * timeSlice);
 		wantKmh = m_fApproachSpeed * WeightFactor() + m_fMarginSpeed + GustSpeedAdd();
+		// a big stall-margin allowance flies the whole approach fast and lands long: say what asks for it, once a landing
+		if (m_fMarginSpeed > 20 && !m_bMarginLogged && m_Sim)
+		{
+			m_bMarginLogged = true;
+			Print(string.Format("R3D_AutopilotComponent: approach %1 km/h faster for the stall margin (%2 deg, wanted %3; wing %4 deg)", Math.Round(m_fMarginSpeed), Math.Round(m_Sim.GetStallMargin() * 10) / 10, m_fApproachMargin, Math.Round(m_Sim.GetWingStallMargin() * 10) / 10), LogLevel.NORMAL);
+		}
 		float pathClimb = -groundSpeed * tanG;
 		glideClimb = Math.Clamp(pathClimb + (m_fGlideAlt - pos[1]) * 0.15, -MaxDescent(), 3);
 		// a steady drift off the centreline (engine torque, a crosswind): move the aim the other way, slowly
@@ -2838,8 +2847,21 @@ class R3D_AutopilotComponent : ScriptComponent
 			// to the landing attitude at the same time (EOnFrame)
 			float frac = Math.Clamp(m_fWheelAGL / Math.Max(FlareHeight(), 1), 0, 1);
 			m_fFlareFrac = frac;
-			// runway getting tight (a heavy or fast aircraft floating): put it on firmly instead of floating, up to 1 m/s more
-			float tight = Math.Clamp((m_fPredictedStop - (m_fRwyLength - m_fStopMargin - 200)) / 200, 0, 1);
+			// runway getting tight (a heavy or fast aircraft floating): put it on firmly instead of floating, up to 1 m/s more.
+			// The stop is predicted again each step here: below the decision height it was no longer, so a float down a
+			// short runway (632 m at Chernarus NE) went on with the stop worked out on short final, and the aircraft
+			// rolled off the end. Floating 100 m past the aim point with the stop past the runway's end, less half the stop
+			// margin, the power comes off too
+			m_fPredictedStop = PredictStop(s, groundSpeed);
+			// (the firmer touchdown only once past the aim point: before it the fresh prediction is still the float to come)
+			float tight = 0;
+			if (s > LandingAimPoint())
+				tight = Math.Clamp((m_fPredictedStop - (m_fRwyLength - m_fStopMargin - 200)) / 200, 0, 1);
+			if (m_fPredictedStop > m_fRwyLength - 0.5 * m_fStopMargin && s > LandingAimPoint() + 100 && !m_bFlareIdle)
+			{
+				m_bFlareIdle = true;
+				Print(string.Format("R3D_AutopilotComponent: flare: power off, the stop would need %1 m of the %2 m runway", Math.Round(m_fPredictedStop), Math.Round(m_fRwyLength)), LogLevel.NORMAL);
+			}
 			float tdSink = TouchdownSink() + tight;
 			glideClimb = -(tdSink + (-pathClimb - tdSink) * frac);
 			// with the speed kept, a gust that stops the sink above the height where the power comes off would leave it
@@ -3517,6 +3539,18 @@ class R3D_AutopilotComponent : ScriptComponent
 	}
 
 	protected bool m_bStallLatched;	// stall recovery on (released 1 deg inside the stall)
+	protected float m_fApproachGust;	// the vertical gust strength last seen 20 m or more above the ground, m/s
+
+	//! The vertical gust strength on the approach, m/s: held through the last 20 m (the gusts fade out below 15 m), so the speed allowance
+	//! and the go-around check stay put as the wheels come down
+	protected float ApproachGust()
+	{
+		if (!m_Sim)
+			return 0;
+		if (m_fWheelAGL >= 20 || m_fWheelAGL < 0)
+			m_fApproachGust = m_Sim.GetGustSigma();
+		return m_fApproachGust;
+	}
 	protected float m_fStallMarginSmooth;	// the wing stall margin through 0.5 s, deg
 	protected float m_fStallMarginAt = -1;	// when that was last updated, world s (-1: never)
 	protected float m_fStallLowFor;	// how long the margin has been inside the warning margin, s
@@ -3524,9 +3558,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	//! Turbulence of 1 m/s or more: the extra speed a pilot carries on the approach, half the gust strength (a quarter of the gust peaks), km/h
 	protected float GustSpeedAdd()
 	{
-		if (!m_Sim)
-			return 0;
-		float sigma = m_Sim.GetGustSigma();
+		float sigma = ApproachGust();
 		if (sigma < 1)
 			return 0;	// light air: the approach as it was
 		return Math.Clamp(sigma * 0.5 * 3.6, 0, 20);
