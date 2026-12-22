@@ -1153,6 +1153,13 @@ class R3D_AirMissionRun
 		return true;
 	}
 
+	//! Seating is only a request to the character: this is whether someone really has the controls.
+	bool HasPilot()
+	{
+		Vehicle aircraft = Vehicle.Cast(m_Aircraft);
+		return aircraft && aircraft.GetPilot();
+	}
+
 	float Now()
 	{
 		return GetGame().GetWorld().GetWorldTime() / 1000.0;

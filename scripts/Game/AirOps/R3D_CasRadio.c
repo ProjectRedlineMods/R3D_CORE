@@ -43,6 +43,24 @@ class R3D_CasGrid
 	}
 }
 
+//! One request per second on average, with a small burst. Anything beyond that is dropped before any work is done.
+class R3D_CasRequestLimit
+{
+	static const float BURST = 5;
+	protected float m_fLeft = BURST;
+	protected float m_fAt;
+
+	bool Take(float now)
+	{
+		m_fLeft = Math.Clamp(m_fLeft + now - m_fAt, 0, BURST);
+		m_fAt = now;
+		if (m_fLeft < 1)
+			return false;
+		m_fLeft -= 1;
+		return true;
+	}
+}
+
 modded class SCR_PlayerController
 {
 	protected ref R3D_CasOrder m_R3DCasPending;
@@ -51,9 +69,7 @@ modded class SCR_PlayerController
 	protected vector m_vR3DCasZone;
 	protected int m_iR3DCasZoneTries;
 	// Server: requests this player may still send. The form sends one at a time, at most every few seconds.
-	protected static const float R3D_CAS_BURST = 5;
-	protected float m_fR3DCasTokens = R3D_CAS_BURST;
-	protected float m_fR3DCasTokensAt;
+	protected ref R3D_CasRequestLimit m_R3DCasLimit;
 
 	// Send the point only to friendly controllers. A local marker never enters the global marker list.
 	void R3D_CasZone(bool show, vector point = vector.Zero)
@@ -70,7 +86,12 @@ modded class SCR_PlayerController
 		GetGame().GetCallqueue().Remove(R3D_ShowCasZone);
 		SCR_MapMarkerManagerComponent mgr = SCR_MapMarkerManagerComponent.GetInstance();
 		if (m_R3DCasZone && mgr)
+		{
+			// Off the visible part of the map it sits in another list, which RemoveStaticMarker does not look at.
+			m_R3DCasZone.SetBlocked(false);
+			mgr.SetStaticMarkerDisabled(m_R3DCasZone, false);
 			mgr.RemoveStaticMarker(m_R3DCasZone);
+		}
 		m_R3DCasZone = null;
 		if (!show)
 			return;
@@ -79,19 +100,20 @@ modded class SCR_PlayerController
 		R3D_ShowCasZone();
 	}
 
-	//! The server sends the point once. A player who just joined may not have the map or their faction yet: try again.
+	//! The server sends the point once. A player who just joined or changed sides may not have
+	//! the map or their new faction yet: try again.
 	protected void R3D_ShowCasZone()
 	{
 		SCR_MapMarkerManagerComponent mgr = SCR_MapMarkerManagerComponent.GetInstance();
 		Faction faction = R3D_CasAccess.PlayerFaction(GetPlayerId());
-		if (!faction || !mgr || !mgr.GetMarkerConfig())
+		if (!faction || faction.GetFactionKey() != "US" || !mgr || !mgr.GetMarkerConfig())
 		{
 			m_iR3DCasZoneTries--;
 			if (m_iR3DCasZoneTries > 0)
 				GetGame().GetCallqueue().CallLater(R3D_ShowCasZone, 2000);
 			return;
 		}
-		if (faction.GetFactionKey() != "US" || !mgr.GetMarkerConfig().GetMarkerEntryConfigByType(SCR_EMapMarkerType.PLACED_CUSTOM))
+		if (!mgr.GetMarkerConfig().GetMarkerEntryConfigByType(SCR_EMapMarkerType.PLACED_CUSTOM))
 			return;
 		int index = GetGame().GetFactionManager().GetFactionIndex(faction);
 		if (index < 0 || index > 30)
@@ -123,22 +145,12 @@ modded class SCR_PlayerController
 			Rpc(RpcAsk_R3DCas, op, point, request.m_iTarget, request.m_iHeading, request.m_iEgress, request.m_iPasses, options, request.m_iSmoke);
 	}
 
-	//! One request per second on average, with a small burst. Anything beyond that is dropped before any work is done.
-	protected bool R3D_TakeCasToken()
-	{
-		float now = R3D_CasService.Now();
-		m_fR3DCasTokens = Math.Clamp(m_fR3DCasTokens + now - m_fR3DCasTokensAt, 0, R3D_CAS_BURST);
-		m_fR3DCasTokensAt = now;
-		if (m_fR3DCasTokens < 1)
-			return false;
-		m_fR3DCasTokens -= 1;
-		return true;
-	}
-
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_R3DCas(int op, vector point, int target, int heading, int egress, int passes, int options, int smoke)
 	{
-		if (!R3D_TakeCasToken())
+		if (!m_R3DCasLimit)
+			m_R3DCasLimit = new R3D_CasRequestLimit();
+		if (!m_R3DCasLimit.Take(R3D_CasService.Now()))
 			return;
 		R3D_CasOrder order = new R3D_CasOrder();
 		order.m_vPoint = point;

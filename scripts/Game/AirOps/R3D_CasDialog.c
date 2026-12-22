@@ -88,7 +88,7 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 		m_Smoke = Choice("Friendly smoke", "#R3D-CAS_Smoke", {"#R3D-CAS_SmokeNone", "#R3D-CAS_SmokeGreen", "#R3D-CAS_SmokeRed", "#R3D-CAS_SmokeViolet", "#R3D-CAS_SmokeYellow", "#R3D-CAS_SmokeWhite"});
 		if (m_Smoke)
 			m_Smoke.SetVisible(false, false);
-		if (!m_Grid || !m_Target || !m_Heading || !m_Egress || !m_Flyover || !m_Weapons || !m_Passes || !m_Smoke || !m_PC)
+		if (!m_Grid || !m_Target || !m_Heading || !m_Egress || !m_Flyover || !m_Weapons || !m_Passes || !m_Smoke || !m_PC || !FindButton("confirm") || !FindButton("cancel"))
 		{
 			// Nothing here can work without its controls: only the message and the close button stay.
 			if (m_Form)
@@ -98,6 +98,8 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 				send.SetVisible(false, false);
 			SetMessage("#R3D-CAS_Unavailable");
 			Print("R3D_CAS: the radio form could not be built", LogLevel.WARNING);
+			if (!FindButton("cancel"))
+				GetGame().GetCallqueue().CallLater(Close, 0);	// no way out of it otherwise
 			return;
 		}
 		m_bBuilt = true;

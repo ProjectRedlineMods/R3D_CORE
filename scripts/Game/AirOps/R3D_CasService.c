@@ -73,6 +73,8 @@ class R3D_CasSortie
 	string m_sGrid;
 	bool m_bOnStation;
 	float m_fCallerGone = -1;	// when the caller was first seen disconnected
+	SCR_CampaignMilitaryBaseComponent m_Funding;	// the base that paid
+	float m_fPilotBy = -1;	// the pilot must be seated by then; -1: seen aboard
 	R3D_AirAction_Attack m_Attack;
 	protected ref array<SCR_PlayerController> m_Recipients = {};
 
@@ -149,6 +151,7 @@ class R3D_CasService
 	static const string SETTINGS = "$profile:R3D_CAS.json";
 	static const float SEARCH = 150; // Maximum travel of a vehicle identified in the square.
 	static const float MARK_HOLD = 50;
+	static const float SEAT_TIME = 6; // Seconds a new flight's pilot has to take the seat.
 	static const float CALLER_GRACE = 120; // Seconds a flight stays after its caller disconnects.
 	protected int m_iCost = 500;
 	protected int m_iCooldown = 300;
@@ -210,6 +213,8 @@ class R3D_CasService
 			if (ActiveMission(key))
 			{
 				R3D_AirMissionRun run = flight.m_Mission.GetRun();
+				if (!WatchPilot(key, flight, run))
+					continue;
 				WatchCaller(key, flight, run);
 				if (run.IsEgressing())
 					flight.SyncZone();
@@ -234,6 +239,28 @@ class R3D_CasService
 		}
 		if (watching)
 			GetGame().GetCallqueue().CallLater(WatchFlights, 2000);
+	}
+
+	//! A flight whose pilot never got aboard is called off: supplies back, no cooldown. False when it was.
+	protected bool WatchPilot(string key, R3D_CasSortie flight, R3D_AirMissionRun run)
+	{
+		if (flight.m_fPilotBy < 0)
+			return true;
+		if (run.HasPilot())
+		{
+			flight.m_fPilotBy = -1;
+			return true;
+		}
+		if (Now() < flight.m_fPilotBy)
+			return true;
+		flight.SyncZone();
+		run.Finish("no pilot aboard", true);
+		SCR_EntityHelper.DeleteEntityAndChildren(flight.m_Mission);
+		flight.m_Mission = null;
+		flight.m_fReadyAt = 0;
+		R3D_CasAccess.Refund(flight.m_Funding, m_iCost);
+		Broadcast(key, "CAS cancelled, no pilot available");
+		return false;
 	}
 
 	//! A flight without its caller goes home after a while, so the faction can call another. Until then any other
@@ -389,6 +416,8 @@ class R3D_CasService
 		flight.m_Mission = mission;
 		flight.m_Attack = attack;
 		flight.m_iCaller = id;
+		flight.m_Funding = funding;
+		flight.m_fPilotBy = Now() + SEAT_TIME;
 		flight.m_fReadyAt = Now() + m_iCooldown;
 		flight.m_sGrid = R3D_CasGrid.Label(order.m_vPoint);
 		GetGame().GetCallqueue().Remove(WatchFlights);

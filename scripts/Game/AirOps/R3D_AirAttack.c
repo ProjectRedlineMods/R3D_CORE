@@ -116,6 +116,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 	protected R3D_EAirAttackPhase m_ePhase;
 	protected int m_iReturnRouteLastIndex;
 	protected int m_iMissilesFired;
+	protected int m_iMissilesBefore;	// m_iMissilesFired when this pass began
 	protected int m_iMissileGroup = -2;	// -2 not looked up yet, -1 none
 	protected bool m_bMissilePass;
 	protected int m_iMissileStep;		// 0 waiting for the lock, 1 group selected, 2 trigger pressed, 3 done
@@ -146,7 +147,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 	protected bool m_bFlownOver;
 	protected vector m_vSmoke;
 	protected float m_fSmokeRadius;
-	protected vector m_vHit;		// NoseMiss: where a round fired now comes down (valid when it returned >= 0)
+	protected vector m_vHit;		// NoseMiss: where a round fired now comes down
+	protected bool m_bHitKnown;		// m_vHit is worked out (nose below the horizon, the rounds reach the ground)
 	static const float SMOKE_MARGIN = 15;	// allowance for the spread of a burst around its predicted impact, metres
 
 	//! Radio options belong to this sortie only. Placed missions keep their configured guard.
@@ -430,6 +432,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 		if (m_bRadio && m_Target)
 			m_vAim = GroundAim(run.GetAircraft().GetWorld(), TargetPoint(m_Target) + m_vSpread);
 		m_bMissilePass = MissileTarget(run);
+		m_iMissilesBefore = m_iMissilesFired;
 		m_iMissileStep = 0;
 		m_fMissileAt = 0;
 		m_bFiredThisPass = false;
@@ -552,7 +555,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 		}
 		// The friendly smoke is protected from the rounds, not only from the aim point: stop a burst that is walking
 		// towards it, minimum burst or not.
-		bool smokeHold = m_bRadio && m_fSmokeRadius > 0 && (miss < 0 || ProtectedBySmoke(m_vHit, SMOKE_MARGIN));
+		bool smokeHold = m_bRadio && m_fSmokeRadius > 0 && (!m_bHitKnown || ProtectedBySmoke(m_vHit, SMOKE_MARGIN));
 		bool inWindow = !m_bGuardHold && !smokeHold && onTarget && slant > 0 && slant <= m_fFireMax;
 		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
 		{
@@ -780,6 +783,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 		vector o = aircraft.GetOrigin();
 		vector nose = aircraft.GetTransformAxis(2);
 		m_bGunAimed = false;
+		m_bHitKnown = false;
 		if (nose[1] > -0.05)
 			return -1;
 		vector hit = o + nose * ((m_vAim[1] - o[1]) / nose[1]);
@@ -791,6 +795,9 @@ class R3D_AirAction_Attack : R3D_AirAction
 			float tof;
 			vector impact = R3D_GunSolution.PredictImpact(mp, aircraft.GetPhysics().GetVelocity() + md * m_fGunSpeed, m_fGunDrag, m_vAim[1], tof);
 			m_bGunAimed = tof > 0 && !System.IsCLIParam("r3dCasNoGunsight");
+			// the landing point itself holds off the attack line too; only steering needs the path near the target
+			m_vHit = impact;
+			m_bHitKnown = tof > 0;
 			if (m_Impacts)
 				m_Impacts.m_vPredictNow = impact;
 			m_vMissDbg = impact - m_vAim;
@@ -823,7 +830,11 @@ class R3D_AirAction_Attack : R3D_AirAction
 			else
 				m_bGunAimed = false;	// no fresh solution: the nose line instead
 		}
-		m_vHit = hit;
+		if (m_eWeapon != R3D_EAirAttackWeapon.TRIGGER_HELD)
+		{
+			m_vHit = hit;
+			m_bHitKnown = true;
+		}
 		vector err = m_vAim - hit;
 		if (m_bGunAimed)
 			err = err + m_vPassCorr;	// the walked-on aim point
@@ -1097,6 +1108,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 		{
 			m_bMissilePass = MissileTarget(run);
 			m_fMissileAt = 0;
+			if (m_iMissilesFired == m_iMissilesBefore)
+				m_iMissileStep = 0;	// the attempt on the target before ended without a launch
 		}
 		if (m_Target)
 			run.Log("CAS: target located on approach");
