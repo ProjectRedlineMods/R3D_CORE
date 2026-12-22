@@ -1302,6 +1302,40 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		return false;
 	}
 
+	//! The main wing's area centre, model space: the area-weighted aerodynamic centres of the main wing sections (both
+	//! sides), and their root-mean-square distance out from the centreline (spanX: a load spread over the span weighs
+	//! like halves at +-spanX). False before the wings are known
+	bool GetMainWingCentre(out vector centre, out float spanX)
+	{
+		if (!m_Wings)
+			return false;
+		float big = 0;
+		foreach (ADM_Wing wing : m_Wings)
+			big = Math.Max(big, wing.GetSurfaceArea());
+		if (big <= 0)
+			return false;
+		vector sum = vector.Zero;
+		float area = 0;
+		float sqX = 0;
+		foreach (ADM_Wing wing2 : m_Wings)
+		{
+			// the main wing halves: the biggest wings, out to one side (not a tailplane or fin)
+			if (wing2.GetSurfaceArea() < 0.75 * big || Math.AbsFloat(wing2.GetAerodynamicCenter()[0]) < 0.5 || !wing2.m_Sections)
+				continue;
+			foreach (ADM_WingSection s : wing2.m_Sections)
+			{
+				sum += s.m_vAerodynamicCenter * s.m_fSurfaceArea;
+				area += s.m_fSurfaceArea;
+				sqX += s.m_vAerodynamicCenter[0] * s.m_vAerodynamicCenter[0] * s.m_fSurfaceArea;
+			}
+		}
+		if (area <= 0)
+			return false;
+		centre = sum / area;
+		spanX = Math.Sqrt(Math.Max(sqX / area - centre[0] * centre[0], 0));
+		return true;
+	}
+
 	//! m_bWingGround: the ground (or the sea) right under a point
 	protected float SurfaceUnder(IEntity owner, vector at)
 	{
