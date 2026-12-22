@@ -47,6 +47,9 @@ class R3D_JumpLightFixture
 
 	[Attribute("0 0 0", UIWidgets.Coords, "Green lamp, in the aircraft's frame")]
 	vector m_vGreen;
+
+	[Attribute("0", desc: "The way both lamps face, degrees from the aircraft's nose, clockwise from above (a Spot lamp shines this way)")]
+	float m_fYaw;
 }
 
 enum R3D_EJumpLight
@@ -695,26 +698,26 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		if (light)
 			light.SetEnabled(on);
 		if (on)
-			lamp.SetFlags(EntityFlags.VISIBLE, false);
+			lamp.SetFlags(EntityFlags.VISIBLE, true);
 		else
-			lamp.ClearFlags(EntityFlags.VISIBLE, false);
+			lamp.ClearFlags(EntityFlags.VISIBLE, true);
 	}
 
 	protected void MakeLamps()
 	{
 		foreach (R3D_JumpLightFixture fixture : m_aJumpLights)
 		{
-			IEntity red = MakeLamp(m_RedLamp, fixture.m_vRed);
+			IEntity red = MakeLamp(m_RedLamp, fixture.m_vRed, fixture.m_fYaw);
 			if (red)
 				m_aRedLamps.Insert(red);
-			IEntity green = MakeLamp(m_GreenLamp, fixture.m_vGreen);
+			IEntity green = MakeLamp(m_GreenLamp, fixture.m_vGreen, fixture.m_fYaw);
 			if (green)
 				m_aGreenLamps.Insert(green);
 		}
 	}
 
 	//! A local lamp (not replicated: each machine makes its own) riding on the aircraft
-	protected IEntity MakeLamp(ResourceName prefab, vector offset)
+	protected IEntity MakeLamp(ResourceName prefab, vector offset, float yaw)
 	{
 		if (prefab.IsEmpty())
 			return null;
@@ -731,7 +734,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			return null;
 		owner.AddChild(lamp, -1, EAddChildFlags.AUTO_TRANSFORM);
 		vector local[4];
-		Math3D.MatrixIdentity4(local);
+		Math3D.AnglesToMatrix(Vector(yaw, 0, 0), local);
 		local[3] = offset;
 		lamp.SetLocalTransform(local);
 		return lamp;
