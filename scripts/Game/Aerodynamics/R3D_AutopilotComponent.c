@@ -2934,6 +2934,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		vector dir, right;
 		RunwayAxes(dir, right);
 		vector aim = m_vRwyThreshold + dir * (s + Math.Max(60, kmh / 3.6 * 3));
+		aim[1] = owner.GetOrigin()[1];	// level with the aircraft: only the direction along the ground counts
 		vector aimLocal = owner.CoordToLocal(aim);
 		float e = Math.Atan2(aimLocal[0], aimLocal[2]) * Math.RAD2DEG;
 		// a steady pull to one side (it settles leaning on one main leg, so that side brakes harder: 14 to 42 m off the
@@ -3061,6 +3062,9 @@ class R3D_AutopilotComponent : ScriptComponent
 		// at least a good part of the turning circle: a large aircraft that starts turning at the corner swings wide of it
 		float look = Math.Clamp(speed * 2.5, Math.Clamp(m_fGroundTurnRadius * 0.6, 8, 14), 20);
 		vector aim = PathAhead(onPath, look);
+		// level with the aircraft: the path's points have height 0, which on high ground (Chernarus NW Airfield, 340 m) lies
+		// behind the nose of an aircraft standing a degree or two nose up or down, and it held full steering lock
+		aim[1] = owner.GetOrigin()[1];
 		vector aimLocal = owner.CoordToLocal(aim);
 		float alpha = Math.Atan2(aimLocal[0], aimLocal[2]);	// right of the nose: positive
 		float dist = Math.Max(Math.Sqrt(aimLocal[0] * aimLocal[0] + aimLocal[2] * aimLocal[2]), 1);
@@ -3334,6 +3338,7 @@ class R3D_AutopilotComponent : ScriptComponent
 
 		// steer at a point on the centreline ahead
 		vector aim = m_vRwyThreshold + dir * (s + Math.Max(60, kmh / 3.6 * 3));
+		aim[1] = owner.GetOrigin()[1];	// level with the aircraft: only the direction along the ground counts
 		vector aimLocal = owner.CoordToLocal(aim);
 		float e = Math.Atan2(aimLocal[0], aimLocal[2]) * Math.RAD2DEG;
 		float steerLim = 1;
