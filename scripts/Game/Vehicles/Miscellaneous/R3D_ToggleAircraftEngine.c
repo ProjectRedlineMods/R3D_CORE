@@ -27,7 +27,7 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 		foreach(ADM_EngineComponent engine : m_AirplaneController.GetEngines())
 		{
 			if (idx < 0 || engine.GetIndex() == idx)
-				myEngineOn = engine.GetEngineStatus();
+				myEngineOn |= engine.GetEngineStatus();
 		}
 		
 		if (myEngineOn)
@@ -45,18 +45,24 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 	
 	override bool CanBePerformedScript(IEntity user)
 	{
+		// one switch for every engine (idx -1) still works for the good ones when another has failed
+		bool usable;
+		string why;
 		foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
 		{
-			if ((idx < 0 || engine.GetIndex() == idx) && !engine.GetEngineStatus() && engine.IsFailed())
-			{
-				SetCannotPerformReason("Engine damaged");
-				return false;
-			}
-			if ((idx < 0 || engine.GetIndex() == idx) && !engine.GetEngineStatus() && !engine.HasFuel())
-			{
-				SetCannotPerformReason("No fuel");
-				return false;
-			}
+			if (idx >= 0 && engine.GetIndex() != idx)
+				continue;
+			if (engine.GetEngineStatus() || (!engine.IsFailed() && engine.HasFuel()))
+				usable = true;
+			else if (engine.IsFailed())
+				why = "Engine damaged";
+			else if (why.IsEmpty())
+				why = "No fuel";
+		}
+		if (!usable && !why.IsEmpty())
+		{
+			SetCannotPerformReason(why);
+			return false;
 		}
 		return m_AirplaneController.GetAPUStatus();
 	}
