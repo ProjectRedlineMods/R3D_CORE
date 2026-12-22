@@ -733,6 +733,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		if (!owner) return;
 
 		Physics physics = owner.GetPhysics();
+		m_fGustSigma = 0;	// set again below, by this step's gusts
 		if (!physics || !m_AirplaneController || !m_AirplaneController.GetAirplaneInput() || !physics.IsActive())
 			return;
 		
@@ -797,6 +798,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		{
 			m_vGust = vector.Zero;	// starts calm when it simulates again
 			m_fGustP = 0;
+			m_fGustSigma = 0;
 		}
 		vector flowVelocity = absoluteVelocity + wind;
 		vector flowVelocityLocal = owner.VectorToLocal(flowVelocity);
@@ -1616,6 +1618,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		float speed = flow.Length();
 		float k = Math.Max(m_fTurbulence, 0);
 		float calm = 0.1 * m_fTurbWind * (1 + 2 * m_fTurbRain) + m_fTurbSigmaHigh;
+		m_fGustSigma = 0;
 		if (dt <= 0 || agl < 3 || speed < 20 || m_fTurbSigmaHigh < 0 || calm * k < 0.01)
 		{
 			m_vGust = vector.Zero;
@@ -1638,6 +1641,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		float lu = luLow + (533 - luLow) * blend;
 		sigW *= k;
 		sigU *= k;
+		m_fGustSigma = sigW * Math.Clamp(agl / 15, 0, 1);	// as applied: the vertical gust fades out near the ground
 		float aU = Math.Pow(2.718281828, -speed * dt / lu);
 		float aW = Math.Pow(2.718281828, -speed * dt / lw);
 		m_vGust[0] = m_vGust[0] * aU + sigU * Math.Sqrt(1 - aU * aU) * Gauss();
@@ -1679,6 +1683,14 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		return along * m_vGust[0] + across * m_vGust[1] + Vector(0, m_vGust[2] * Math.Clamp(agl / 15, 0, 1), 0);
 	}
 	protected float m_fTurbDbgAt;
+	protected float m_fGustSigma;	// this step's vertical gust strength, m/s; 0 calm or not simulated here
+
+	//! m_fTurbulence: the vertical gust strength here now (root mean square), m/s;
+	//! 0 in calm air or where the aircraft is not simulated. For the autopilot's gust allowances
+	float GetGustSigma()
+	{
+		return m_fGustSigma;
+	}
 	protected bool m_bTurbDebug;	// -r3dTurbDebug: log the gusts every 2 s
 	protected float m_fTurbSpan;	// the widest wing's span, m (0: not looked up yet)
 
