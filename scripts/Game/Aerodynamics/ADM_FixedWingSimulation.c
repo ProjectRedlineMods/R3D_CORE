@@ -125,6 +125,31 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected float m_fSideLoad[2];		// load factor each wing root carries, g (last step)
 	protected float m_fSideMax[2] = {-1000, -1000};
 	protected float m_fSideMin[2] = {1000, 1000};
+	// ultimate loads (R3D_AircraftOverstressComponent): each wing's time past them, physics-step by physics-step
+	protected float m_fUltPos = 1000;	// g (1000: none set)
+	protected float m_fUltNeg = -1000;
+	protected float m_fUltRun[2];		// s the wing has stayed past it, up to this step
+	protected float m_fUltRunMax[2];	// longest run since the last TakeUltimateRun
+	protected bool m_bUltStep[2];		// a step has run since then
+
+	//! The wing loads past which the airframe is at its ultimate load, g (negative: the push side)
+	void SetUltimateLoads(float positive, float negative)
+	{
+		m_fUltPos = positive;
+		m_fUltNeg = negative;
+	}
+
+	//! Longest continuous time either side has stayed past its ultimate load in physics steps since the last call, s;
+	//! false when no step ran (a light copy)
+	bool TakeUltimateRun(int side, out float seconds)
+	{
+		if (!m_bUltStep[side])
+			return false;
+		seconds = m_fUltRunMax[side];
+		m_fUltRunMax[side] = m_fUltRun[side];
+		m_bUltStep[side] = false;
+		return true;
+	}
 	protected R3D_AircraftOverstressComponent m_Frame;
 	protected bool m_bFrameLooked;
 	protected bool m_bPerWingOn;		// the frame component works per wing: the root bending is worked out
@@ -915,7 +940,13 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 					}
 					// 3/4, not 1/2: the C-130's tailplane (42 m2) is more than half of one wing half (76 m2)
 				if (m_Wings[i].GetSurfaceArea() >= 0.75 * mainArea)
-						wingStallMargin = Math.Min(wingStallMargin, curSection.m_fStallAoA - angleOfAttack);
+					{
+						// still separated on the pitch-up side (stall lag): no pulling again until the flow is back
+						float wingMargin = curSection.m_fStallAoA - angleOfAttack;
+						if (angleOfAttack > 0)
+							wingMargin -= 10 * curSection.m_fSeparation;
+						wingStallMargin = Math.Min(wingStallMargin, wingMargin);
+					}
 				}
 
 				if (light)
@@ -1129,7 +1160,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			m_fLoadFactor = vector.Dot(aeroSum, owner.GetTransformAxis(1)) / weight;
 			m_fLoadMax = Math.Max(m_fLoadMax, m_fLoadFactor);
 			m_fLoadMin = Math.Min(m_fLoadMin, m_fLoadFactor);
-			SideLoads(weight);
+			SideLoads(weight, timeSlice);
 		}
 
 		if (simulates)
@@ -1177,7 +1208,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	//! End of a step: the load factor each wing root carries. Even wings: the aircraft's; one wing lifting more (rolling
 	//! while pulling, a damaged other wing): that wing's share above the mean, over the bending one wing carries at 1 g
 	//! (half the weight at the area centre of one wing)
-	protected void SideLoads(float weight)
+	protected void SideLoads(float weight, float dt)
 	{
 		float m1 = 0;
 		if (m_fBendArea > 0)
@@ -1190,6 +1221,12 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				n = m_fLoadFactor + (m_fBendStep[s] - mean) / m1;
 			m_fSideLoad[s] = n;
 			m_fSideMax[s] = Math.Max(m_fSideMax[s], n);
+			if (n >= m_fUltPos || n <= m_fUltNeg)
+				m_fUltRun[s] = m_fUltRun[s] + dt;
+			else
+				m_fUltRun[s] = 0;
+			m_fUltRunMax[s] = Math.Max(m_fUltRunMax[s], m_fUltRun[s]);
+			m_bUltStep[s] = true;
 			m_fSideMin[s] = Math.Min(m_fSideMin[s], n);
 			m_fBendStep[s] = 0;
 		}
@@ -1221,6 +1258,48 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		if (x > 0.5)
 			return 1;
 		return -1;
+	}
+
+	//! A point (model space) on a main wing: within a section's chord and span strip, 1 m above or below it, and beyond
+	//! rootX of the centreline. For telling wing hits from engine, tail and gear hits
+	bool IsOnMainWing(vector local, float rootX)
+	{
+		if (Math.AbsFloat(local[0]) <= rootX || !m_Wings)
+			return false;
+		foreach (int w, ADM_Wing wing : m_Wings)
+		{
+			if (WingSide(w) < 0 || !wing.m_Sections)
+				continue;
+			int n = wing.m_Sections.Count();
+			foreach (int k, ADM_WingSection s : wing.m_Sections)
+			{
+				vector ac = s.m_vAerodynamicCenter;
+				// sweep: the aerodynamic centre line's slope through this section (from its neighbours), so a point out
+				// along a swept section is judged against the chord there
+				int k0 = Math.Max(k - 1, 0);
+				int k1 = Math.Min(k + 1, n - 1);
+				vector a0 = wing.m_Sections[k0].m_vAerodynamicCenter;
+				vector a1 = wing.m_Sections[k1].m_vAerodynamicCenter;
+				if (Math.AbsFloat(a1[0] - a0[0]) > 0.1)
+				{
+					float slope = (a1[2] - a0[2]) / (a1[0] - a0[0]);
+					ac[2] = ac[2] + slope * (local[0] - ac[0]);
+					ac[1] = ac[1] + (a1[1] - a0[1]) / (a1[0] - a0[0]) * (local[0] - ac[0]);
+				}
+				// across: half the section's span either side; along: leading edge (m_ACPosition of the chord ahead) to
+				// trailing edge, 0.3 m margin
+				if (Math.AbsFloat(local[0] - ac[0]) > 0.5 * Math.AbsFloat(s.m_Span) + 0.3)
+					continue;
+				float c = Math.AbsFloat(s.m_Chord);
+				float ahead = Math.Clamp(s.m_ACPosition, 0, 1) * c;
+				if (local[2] > ac[2] + ahead + 0.3 || local[2] < ac[2] - (c - ahead) - 0.3)
+					continue;
+				if (Math.AbsFloat(local[1] - ac[1]) > 1)
+					continue;
+				return true;
+			}
+		}
+		return false;
 	}
 
 	//! m_bWingGround: the ground (or the sea) right under a point

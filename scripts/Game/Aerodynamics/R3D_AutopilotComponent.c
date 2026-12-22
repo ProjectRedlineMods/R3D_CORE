@@ -1970,7 +1970,11 @@ class R3D_AutopilotComponent : ScriptComponent
 		Physics ph = owner.GetPhysics();
 		if (ph)
 		{
-			ph.SetVelocity(owner.GetTransformAxis(2) * (m_fSpeed / 3.6 / EasFactor()));	// a true speed: m_fSpeed may be equivalent
+			// a true airspeed (m_fSpeed may be equivalent) along the nose: the ground velocity less the wind
+			vector airStart = owner.GetTransformAxis(2) * (m_fSpeed / 3.6 / EasFactor());
+			if (m_Sim && m_bAirspeedSpeeds)
+				airStart = airStart - m_Sim.GetWindVector();
+			ph.SetVelocity(airStart);
 			ph.SetAngularVelocity(vector.Zero);
 		}
 		m_fThrottleTrim = 0.6;
@@ -2455,19 +2459,24 @@ class R3D_AutopilotComponent : ScriptComponent
 
 		// gains for this speed (the elevator's power grows with the square of the speed)
 		// (airspeed, as the flight model's surfaces feel it: the ground speed plus the wind)
+		// (equivalent airspeed with m_bAirspeedSpeeds: the surfaces' power follows the dynamic pressure)
 		float airKmh = kmh;
 		if (m_Sim)
 			airKmh = (vel + m_Sim.GetWindVector()).Length() * 3.6;
+		airKmh *= EasFactor();
 		float gainScale = PitchGainScale(airKmh);
 		float pitchGain = m_fPitchGain * gainScale;
 		float pitchDamping = m_fPitchDamping * gainScale;
 		float elevatorBoost = 0;
 		// push limit, and stall recovery: past the main wing's stall the nose goes down whatever the attitude says
 		float pushLimit = m_fMaxPush;
-		bool stalled = !flare && m_bStallProtection && m_Sim && m_fStallMargin < 0;
+		// once stalled, recovered only 1 deg inside the stall again (with the stall lag's separation counted), so the
+		// pull does not come back while the flow is still coming back
+		bool stalled = !flare && m_bStallProtection && m_Sim && (m_fStallMargin < 0 || (m_bStallLatched && m_fStallMargin < 1));
+		m_bStallLatched = stalled;
 		if (stalled)
 		{
-			float past = -m_fStallMargin;
+			float past = Math.Max(-m_fStallMargin, 0);
 			pushLimit = m_fMaxPush + (Math.Max(m_fStallRecoveryPush, m_fMaxPush) - m_fMaxPush) * Math.Clamp(past / 3, 0, 1);
 			elevatorBoost = -past * m_fStallRecoveryGain;
 		}
@@ -3505,6 +3514,8 @@ class R3D_AutopilotComponent : ScriptComponent
 		float sigma = ADM_InternationalStandardAtmosphere.GetValue(m_Sim.GetAltitude(), ADM_ISAProperties.Density) / 1.225;
 		return Math.Sqrt(Math.Max(sigma, 0.01));
 	}
+
+	protected bool m_bStallLatched;	// stall recovery on (released 1 deg inside the stall)
 
 	float PitchGainScale(float kmh)
 	{

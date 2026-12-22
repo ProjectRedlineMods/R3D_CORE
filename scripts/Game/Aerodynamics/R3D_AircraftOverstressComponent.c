@@ -93,6 +93,8 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 		if (m_fGLimit <= 0)
 			return;
 		m_Sim = ADM_FixedWingSimulation.Cast(owner.FindComponent(ADM_FixedWingSimulation));
+		if (m_Sim && m_fUltimateFactor > 0)
+			m_Sim.SetUltimateLoads(m_fUltimateFactor * m_fGLimit, m_fUltimateFactor * GetNegativeGLimit());
 		m_Damage = SCR_DamageManagerComponent.Cast(owner.FindComponent(SCR_DamageManagerComponent));
 		m_Signals = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));
 		m_Rpl = RplComponent.Cast(owner.FindComponent(RplComponent));
@@ -143,6 +145,9 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 		vector local = owner.CoordToLocal(context.hitPosition);
 		// near the centreline, or no real position (damage over time, fire): not a wing hit
 		if (Math.AbsFloat(local[0]) <= m_fWingRootX || local.Length() > 60)
+			return;
+		// on a wing's own strip (not an engine, the tail or a gear leg out at the side)
+		if (m_Sim && !m_Sim.IsOnMainWing(local, m_fWingRootX))
 			return;
 		HitZone hz = m_Damage.GetDefaultHitZone();
 		if (!hz || hz.GetMaxHealth() <= 0)
@@ -305,13 +310,17 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 			for (int s = 0; s < 2; s++)
 			{
 				float raw = SideSample(s);
+				float run;
 				m_fSideLoadSmooth[s] = m_fSideLoadSmooth[s] + (raw - m_fSideLoadSmooth[s]) * k;
 				frac = Math.Max(frac, Fraction(m_fSideLoadSmooth[s]));
 				// past the ultimate factor for 0.05 s or more (the same at any frame rate), each wing on its own
-				if (m_fUltimateFactor > 0 && Fraction(raw) >= m_fUltimateFactor)
-					m_fUltimateTime[s] = m_fUltimateTime[s] + Math.Min(timeSlice, 0.025);	// at least two frames
-				else
-					m_fUltimateTime[s] = 0;
+				// timed in the physics steps themselves (a frame with no step keeps the time it had)
+				if (m_fUltimateFactor > 0)
+				{
+					m_Sim.SetUltimateLoads(m_fUltimateFactor * m_fGLimit, m_fUltimateFactor * GetNegativeGLimit());
+					if (m_Sim.TakeUltimateRun(s, run))
+						m_fUltimateTime[s] = run;
+				}
 				if (m_fUltimateTime[s] >= 0.05)
 					ultimate = true;
 			}
