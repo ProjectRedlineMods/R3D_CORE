@@ -2267,8 +2267,8 @@ class R3D_AutopilotComponent : ScriptComponent
 		if (m_bStallProtection && m_Sim)
 		{
 			// the main wing's pitch-up stall: a tailplane or negative stall is made worse by easing the nose down
-			m_fStallMargin = m_Sim.GetWingStallMargin();
 			float warn = Math.Max(m_Sim.GetStallWarnMargin(), 0.5);
+			m_fStallMargin = GustFilteredMargin(m_Sim.GetWingStallMargin(), warn, vel, now, timeSlice);
 			if (m_fStallMargin < warn)
 				stallEase = Math.Clamp(m_fStallMargin / warn, 0, 1);
 		}
@@ -2610,6 +2610,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		else
 			m_fAimRudderTrim = 0;
 		UpdateAimBrakes(aimDive, kmh, wantKmh, timeSlice);
+		PitchProbe(owner, ph, landing, timeSlice);
 		m_Input.SetPilotControls(m_fAileron * m_iRollRightSign, m_fElevator * m_iPullSign, rudder);
 		m_Input.SetPilotThrust(m_fThrottle);
 		m_Input.SetPilotSteer(0);
@@ -2681,7 +2682,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		vector flat = vel;
 		flat[1] = 0;
 		float groundSpeed = flat.Length();
-		wantKmh = (m_fApproachSpeed + m_fApproachExtra) * WeightFactor();
+		wantKmh = (m_fApproachSpeed + m_fApproachExtra) * WeightFactor() + GustSpeedAdd();
 		glideClimb = 0;
 		m_fGlideAlt = m_vRwyThreshold[1] + m_fWheelHeight + (LandingAimPoint() - s) * tanG;
 
@@ -2714,7 +2715,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		// attempt, call the landing off and circle the airfield)
 		if (m_eLandPhase == R3D_ELandPhase.GOAROUND)
 		{
-			wantKmh = (m_fApproachSpeed + m_fApproachExtra) * WeightFactor();
+			wantKmh = (m_fApproachSpeed + m_fApproachExtra) * WeightFactor() + GustSpeedAdd();
 			// the landing flaps stay out until it climbs (raised at the pull-up they took the lift the climb needed, and
 			// a heavy aircraft sank through the stall margin); then half flaps for the climb-out
 			// and only with lift to spare: height alone does not say the wing can lose the flaps' lift
@@ -2820,7 +2821,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			marginShort = Math.Max(m_fApproachMargin - m_Sim.GetStallMargin(), 0);
 		if (!m_bInFlare || !m_bFlareKeepSpeed)
 			m_fMarginSpeed = Slew(m_fMarginSpeed, Math.Min(marginShort * 15, 60), 5 * timeSlice);
-		wantKmh = m_fApproachSpeed * WeightFactor() + m_fMarginSpeed;
+		wantKmh = m_fApproachSpeed * WeightFactor() + m_fMarginSpeed + GustSpeedAdd();
 		float pathClimb = -groundSpeed * tanG;
 		glideClimb = Math.Clamp(pathClimb + (m_fGlideAlt - pos[1]) * 0.15, -MaxDescent(), 3);
 		// a steady drift off the centreline (engine torque, a crosswind): move the aim the other way, slowly
@@ -3516,6 +3517,103 @@ class R3D_AutopilotComponent : ScriptComponent
 	}
 
 	protected bool m_bStallLatched;	// stall recovery on (released 1 deg inside the stall)
+	protected float m_fStallMarginSmooth;	// the wing stall margin through 0.5 s, deg
+	protected float m_fStallMarginAt = -1;	// when that was last updated, world s (-1: never)
+	protected float m_fStallLowFor;	// how long the margin has been inside the warning margin, s
+
+	//! Turbulence of 1 m/s or more: the extra speed a pilot carries on the approach, half the gust strength (a quarter of the gust peaks), km/h
+	protected float GustSpeedAdd()
+	{
+		if (!m_Sim)
+			return 0;
+		float sigma = m_Sim.GetGustSigma();
+		if (sigma < 1)
+			return 0;	// light air: the approach as it was
+		return Math.Clamp(sigma * 0.5 * 3.6, 0, 20);
+	}
+
+	//! Turbulence: the stall margin the protection acts on. A gust's angle-of-attack jab (up to twice the gust strength
+	//! over the airspeed) dips the margin for a moment; that dip is let pass. The margin as it is: below 1 m/s of gusts,
+	//! once the wing is past the stall (margin 0 or less), once it has stayed inside the warning margin for 0.5 s, and
+	//! on the first step after a break (engaged, or a new owner)
+	protected float GustFilteredMargin(float raw, float warn, vector vel, float now, float timeSlice)
+	{
+		bool fresh = m_fStallMarginAt < 0 || now - m_fStallMarginAt > 0.5;
+		m_fStallMarginAt = now;
+		if (raw < warn)
+			m_fStallLowFor += timeSlice;
+		else
+			m_fStallLowFor = 0;
+		if (fresh)
+			m_fStallMarginSmooth = raw;
+		else
+			m_fStallMarginSmooth += (raw - m_fStallMarginSmooth) * Math.Clamp(timeSlice / 0.5, 0, 1);
+		if (!m_Sim || raw <= 0 || m_fStallLowFor > 0.5)
+			return raw;
+		float sigma = m_Sim.GetGustSigma();
+		if (sigma < 1)
+			return raw;
+		float air = (vel + m_Sim.GetWindVector()).Length();
+		float jab = Math.Atan2(2 * sigma, Math.Max(air, 20)) * Math.RAD2DEG;
+		return Math.Max(raw, Math.Min(m_fStallMarginSmooth, raw + jab));
+	}
+
+	// -r3dPitchProbe <s> (tests): pitch response measurement, see PitchProbe
+	protected float m_fProbeAt = -2;	// world time to start, s (-2: not read yet, -1: none)
+	protected float m_fProbeStart = -1;	// world time it started, s
+	protected float m_fProbeElevator;	// the elevator then (held, plus the pulse)
+
+	//! -r3dPitchProbe <s>: from that world time, the first moment flying level and clear of the ground (not landing),
+	//! the elevator is held where it is for 8 s, with +0.1 for the first 0.5 s (a pulse); each step logs time, angle of
+	//! attack, pitch rate, normal-force coefficient (body axis), elevator and speed (R3D PROBE lines),
+	//! for fitting static margin and the short-period frequency and damping offline. Then the autopilot carries on
+	protected void PitchProbe(IEntity owner, Physics ph, bool landing, float timeSlice)
+	{
+		if (m_fProbeAt == -2)
+		{
+			m_fProbeAt = -1;
+			string v;
+			if (System.GetCLIParam("r3dPitchProbe", v) && v.ToFloat() > 0)
+				m_fProbeAt = v.ToFloat();
+		}
+		if (m_fProbeAt < 0 || !m_Sim || !ph)
+			return;
+		float now = owner.GetWorld().GetWorldTime() / 1000.0;
+		if (m_fProbeStart < 0)
+		{
+			vector v0 = ph.GetVelocity();
+			if (now < m_fProbeAt || landing || !m_bFlying || m_fWheelAGL < 150 || Math.AbsFloat(v0[1]) > 4 || Math.AbsFloat(owner.GetYawPitchRoll()[2]) > 5)
+				return;
+			m_fProbeStart = now;
+			m_fProbeElevator = m_fElevator;
+			Print(string.Format("R3D PROBE start: elevator %1, mass %2 kg", m_fElevator, ph.GetMass()), LogLevel.NORMAL);
+		}
+		float t = now - m_fProbeStart;
+		// ends early when the autopilot has to act: landing, or near the stall
+		if (t > 8 || landing || m_fStallMargin < 2)
+		{
+			Print("R3D PROBE end", LogLevel.NORMAL);
+			m_fProbeAt = -1;
+			return;
+		}
+		m_fElevator = m_fProbeElevator;
+		if (t < 0.5)
+			m_fElevator = m_fProbeElevator + 0.1;
+		float area, chord;
+		if (!m_Sim.GetMainWingRef(area, chord))
+			return;
+		vector flow = ph.GetVelocity() + m_Sim.GetWindVector();
+		vector fl = owner.VectorToLocal(flow);
+		float speed = flow.Length();
+		if (speed < 20)
+			return;
+		float aoa = Math.Atan2(-fl[1], fl[2]) * Math.RAD2DEG;
+		float rho = ADM_InternationalStandardAtmosphere.GetValue(m_Sim.GetAltitude(), ADM_ISAProperties.Density);
+		float qdyn = 0.5 * rho * speed * speed;
+		float cl = m_Sim.GetLoadFactor() * ph.GetMass() * 9.81 / (qdyn * area);
+		float rate = vector.Dot(ph.GetAngularVelocity(), owner.GetTransformAxis(0)) * Math.RAD2DEG;
+		Print(string.Format("R3D PROBE %1 aoa %2 q %3 cl %4 elev %5 v %6 c %7", t.ToString(-1, 3), aoa.ToString(-1, 3), rate.ToString(-1, 3), cl.ToString(-1, 4), m_fElevator.ToString(-1, 3), speed.ToString(-1, 1), chord.ToString(-1, 2)), LogLevel.NORMAL);
+	}
 
 	float PitchGainScale(float kmh)
 	{
