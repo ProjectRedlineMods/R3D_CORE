@@ -463,6 +463,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 	{
 		if (m_Target)
 			m_vAim = GroundAim(run.GetAircraft().GetWorld(), TargetPoint(m_Target) + m_vSpread);
+		bool hitBefore = m_bHitKnown;
+		vector hitWas = m_vHit;
 		float miss = NoseMiss(run.GetAircraft());
 		vector steer = NoseOnAim(run.GetAircraft());
 		if (!m_bGunAimed)
@@ -557,7 +559,11 @@ class R3D_AirAction_Attack : R3D_AirAction
 		}
 		// The friendly smoke is protected from the rounds, not only from the aim point: stop a burst that is walking
 		// towards it, minimum burst or not.
-		bool smokeHold = m_bRadio && m_fSmokeRadius > 0 && (!m_bHitKnown || ProtectedBySmoke(m_vHit, SMOKE_MARGIN));
+		// The trigger stays as it is until the next update, so allow for the landing point moving on as fast as it
+		// just did.
+		bool smokeHold;
+		if (m_bRadio && m_fSmokeRadius > 0)
+			smokeHold = !m_bHitKnown || !hitBefore || ProtectedBySmoke(m_vHit, SMOKE_MARGIN + vector.DistanceXZ(m_vHit, hitWas));
 		if (smokeHold)
 			m_fBurstUntil = 0;	// a later burst has to come onto the target again
 		bool inWindow = !m_bGuardHold && !smokeHold && onTarget && slant > 0 && slant <= m_fFireMax;
