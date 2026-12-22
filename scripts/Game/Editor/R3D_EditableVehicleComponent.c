@@ -3,12 +3,15 @@ modded class SCR_EditableVehicleComponent
 {
 	override bool SetTransform(vector transform[4], bool changedByUser = false)
 	{
-		if (IsServer() && GetOwner())
+		// the base class may move the place (up to the ground) or refuse it, so it goes first
+		if (!super.SetTransform(transform, changedByUser))
+			return false;
+		if (GetOwner())
 		{
 			R3D_NwkPlaneMovementComponent movement = R3D_NwkPlaneMovementComponent.Cast(GetOwner().FindComponent(R3D_NwkPlaneMovementComponent));
 			if (movement)
 				movement.AllowJump(transform[3]);
 		}
-		return super.SetTransform(transform, changedByUser);
+		return true;
 	}
 }

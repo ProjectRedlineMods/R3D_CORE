@@ -17,7 +17,9 @@ class R3D_OwnerMoveCheck
 {
 	static const float CLOCK_SLACK = 3000;		// ms the sender's clock may be ahead of what the first update showed
 	static const float CLOCK_DRIFT = 0.02;		// how fast that reference follows a sender's clock that runs fast
-	static const float STALE_RESET = 2000;		// ms without an accepted update after which an older sender time is a new clock
+	static const float DRIFT_STEP = 64;			// ms of that taken at once: a float of some hours in ms holds no fractions
+	static const float STALE_RESET = 2000;		// ms without an accepted update after which older sender times may be a new clock,
+	static const float STALE_STEADY = 1000;		// ... if they keep running with the server's for this long (a late one does not)
 	static const float SPEED_MARGIN = 1.2;
 	static const float ACCELERATION = 60;		// m/s2 it may have gained and lost again between two updates
 	static const float ACCELERATION_TIME = 2;	// s it can keep that up
@@ -39,11 +41,15 @@ class R3D_OwnerMoveCheck
 	protected float m_fStamp;			// ms, sender's time
 	protected float m_fAt;				// ms, server's time
 	protected float m_fClockBase;		// ms, server's time minus sender's
+	protected float m_fDrift;			// ms the reference is still to follow
+	protected float m_fOldStamp = -1;	// ms, sender's time of the first of a run of older updates; -1: none
+	protected float m_fOldAt;			// ms, server's time of it
 	protected bool m_bNewOwner = true;	// nothing accepted from this owner yet
 	protected float m_fUsed;			// m of SLACK in use
 	protected float m_fTokens = UPDATE_BURST;
 	protected float m_fTokensAt;
 	protected vector m_vJump;
+	protected float m_fJumpAt;
 	protected float m_fJumpUntil = -1;
 
 	//! The server knows where it is (it simulates it, or carries it): the next owner starts from here
@@ -53,19 +59,22 @@ class R3D_OwnerMoveCheck
 		m_vVel = velocity;
 		m_fAt = now;
 		m_fUsed = 0;
-		m_bNewOwner = true;
+		m_fJumpUntil = -1;
+		NewOwner();
 	}
 
 	//! Another client simulates it now: its clock is a different one
 	void NewOwner()
 	{
 		m_bNewOwner = true;
+		m_fOldStamp = -1;
 	}
 
-	//! The server is moving it there (game master): the owner's updates may jump to it once
+	//! The server has told the owner to move it there (game master): the owner's updates may jump to it once
 	void AllowJump(vector pos, float now)
 	{
 		m_vJump = pos;
+		m_fJumpAt = now;
 		m_fJumpUntil = now + JUMP_TIME;
 	}
 
@@ -107,8 +116,9 @@ class R3D_OwnerMoveCheck
 		float speed = velocity.Length();
 		if (speed > m_fMaxSpeed)
 			return Refuse(string.Format("speed %1 m/s", Math.Round(speed)));
+		// a wreck can tumble like this for a moment: not shown to anyone, and no reason to put it back
 		if (angularVelocity.Length() > MAX_TURN)
-			return Refuse(string.Format("turning %1 rad/s", Math.Round(angularVelocity.Length())));
+			return R3D_EMoveCheck.SKIP;
 
 		float since = Math.Max((now - m_fAt) * 0.001, 0);
 		float sample = now - stamp;
@@ -124,6 +134,15 @@ class R3D_OwnerMoveCheck
 		{
 			// overtaken on the way (the updates are unreliable), unless nothing newer has come for a while
 			if (since * 1000 < STALE_RESET)
+				return R3D_EMoveCheck.SKIP;
+			// one that was held up looks the same as a new clock, but a new clock goes on running
+			if (m_fOldStamp < 0 || stamp < m_fOldStamp || Math.AbsFloat((stamp - m_fOldStamp) - (now - m_fOldAt)) > STALE_STEADY * 0.5)
+			{
+				m_fOldStamp = stamp;
+				m_fOldAt = now;
+				return R3D_EMoveCheck.SKIP;
+			}
+			if (now - m_fOldAt < STALE_STEADY)
 				return R3D_EMoveCheck.SKIP;
 			time = since;
 			newClock = true;
@@ -143,16 +162,29 @@ class R3D_OwnerMoveCheck
 			used += moved - reach;
 		if (used > limit)
 		{
-			if (now > m_fJumpUntil || vector.Distance(pos, m_vJump) > JUMP_RADIUS + speed * SPEED_MARGIN * JUMP_TIME * 0.001)
+			if (now > m_fJumpUntil || vector.Distance(pos, m_vJump) > JUMP_RADIUS + speed * SPEED_MARGIN * (now - m_fJumpAt) * 0.001)
 				return Refuse(string.Format("%1 m in %2 s", Math.Round(moved), time));
 			m_fJumpUntil = -1;
 			used = 0;
 		}
 
 		if (newClock)
+		{
 			m_fClockBase = sample;
+			m_fDrift = 0;
+		}
 		else if (sample < m_fClockBase)
-			m_fClockBase = Math.Max(sample, m_fClockBase - CLOCK_DRIFT * since * 1000);
+		{
+			m_fDrift += CLOCK_DRIFT * since * 1000;
+			if (m_fDrift >= DRIFT_STEP)
+			{
+				m_fClockBase = Math.Max(sample, m_fClockBase - m_fDrift);
+				m_fDrift = 0;
+			}
+		}
+		else
+			m_fDrift = 0;
+		m_fOldStamp = -1;
 		m_vPos = pos;
 		m_vVel = velocity;
 		m_fStamp = stamp;

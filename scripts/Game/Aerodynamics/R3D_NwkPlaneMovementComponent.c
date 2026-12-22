@@ -189,7 +189,7 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 			return;
 		// while the server simulates or carries it, a client that takes it over starts from where it is now
 		if (m_Check && (m_RplComponent.IsOwner() || owner.GetParent()))
-			m_Check.Restart(owner.GetOrigin(), physics.GetVelocity(), owner.GetWorld().GetWorldTime());
+			RestartCheck(owner, physics);
 		// riding on something (a pallet in a cargo slot): the parent carries it, so nothing is streamed or replayed,
 		// and the first update after it is let go starts the interpolation afresh
 		if (owner.GetParent())
@@ -454,6 +454,19 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 
 	static const float PUT_BACK_AFTER = 500;	// ms of refused updates
 	static const float PUT_BACK_EVERY = 1000;	// ms
+
+	//! The server has it: a client that takes it over is checked from here, and would be put back here
+	protected void RestartCheck(IEntity owner, Physics physics)
+	{
+		vector mat[4];
+		owner.GetWorldTransform(mat);
+		m_vGoodPos = mat[3];
+		m_fGoodTurnW = PackRotation(mat, m_vGoodTurn);
+		m_vGoodVel = physics.GetVelocity();
+		m_bGood = true;
+		m_fRefusedSince = -1;
+		m_Check.Restart(m_vGoodPos, m_vGoodVel, owner.GetWorld().GetWorldTime());
+	}
 
 	protected void OnRefused(float now)
 	{
