@@ -413,6 +413,9 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	{
 		if (!m_Check || !m_Owner || m_RplComponent.IsOwner() || m_Owner.GetParent())
 			return;
+		// handed over before its first frame here (a canopy): it starts from where it was made
+		if (!m_bGood && m_Owner.GetPhysics())
+			RestartCheck(m_Owner, m_Owner.GetPhysics());
 		RplIdentity sender = Replication.FindOwner(m_RplComponent.Id());
 		if (sender != m_Sender)
 		{
@@ -476,8 +479,10 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 			return;
 		m_fNextPutBack = now + PUT_BACK_EVERY;
 		Print(string.Format("R3D_NwkPlaneMovementComponent: movement from the owner of %1 refused (%2)", m_Owner, m_Check.m_sWhy), LogLevel.WARNING);
-		if (m_bGood)
-			Rpc(Rpc_Owner_PutBack, m_vGoodPos, m_vGoodTurn, m_fGoodTurnW, m_vGoodVel);
+		if (!m_bGood)
+			return;
+		m_Check.AllowPutBack(m_vGoodPos, now);
+		Rpc(Rpc_Owner_PutBack, m_vGoodPos, m_vGoodTurn, m_fGoodTurnW, m_vGoodVel);
 	}
 
 	//! Server: it is being moved to this place on purpose (game master), so its owner's updates may jump there
