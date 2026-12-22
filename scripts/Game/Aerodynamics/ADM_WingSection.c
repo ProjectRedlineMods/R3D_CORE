@@ -52,10 +52,26 @@ class ADM_WingSection
 	// stall lag (ADM_FixedWingSimulation m_fStallLag): how far the flow over this section has come away, 0 attached, 1 separated
 	float m_fSeparation;
 
-	//! Static separation at aoa: 0 inside the stall angles, growing to 1 over the 5 deg past them
+	//! Separated over curve lift: 0.6 at the stall angles, 1 from 5 deg past them (the curve there is all separated flow)
+	protected float SeparatedRatio(float aoa)
+	{
+		return 0.6 + 0.4 * Math.Clamp(Math.Max(aoa - m_fStallAoA, m_fStallAoANeg - aoa) / 5, 0, 1);
+	}
+
+	//! Static separation at aoa: the share that, blending attached and separated lift, gives the curve itself. 0 inside
+	//! the stall angles; past them from how far the curve has fallen below the attached lift
 	protected float StaticSeparation(float aoa)
 	{
-		return Math.Clamp(Math.Max(aoa - m_fStallAoA, m_fStallAoANeg - aoa) / 5, 0, 1);
+		if (aoa <= m_fStallAoA && aoa >= m_fStallAoANeg)
+			return 0;
+		float att = AttachedLift(aoa);
+		float c = LegacyCurve.Curve(ECurveType.CurveProperty2D, aoa, m_vLiftCurve)[1];
+		if (c * att <= 0)
+			return 1;
+		float sep = SeparatedLift(aoa);
+		if (Math.AbsFloat(att - sep) < 0.0001)
+			return 1;
+		return Math.Clamp((att - c) / (att - sep), 0, 1);
 	}
 
 	//! Moves the separation towards its static value at aoa: lag chord lengths of travel to come away, twice that to
@@ -87,28 +103,15 @@ class ADM_WingSection
 		return LegacyCurve.Curve(ECurveType.CurveProperty2D, aoa, m_vLiftCurve)[1];
 	}
 
-	//! Lift with the flow fully separated: chosen so that attached and separated, blended by the static separation, give
-	//! the curve itself (past the 5 deg ramp: the curve); inside the stall angles the curve scaled by the ratio it has
-	//! 1 deg past the stall, so lift is continuous at the stall angle
+	//! Lift with the flow fully separated: the curve times SeparatedRatio, so always between the curve and zero (never
+	//! the other way: a recovering surface keeps pushing the way it was). Where the curve has changed sign from the
+	//! attached lift, the curve itself
 	protected float SeparatedLift(float aoa)
 	{
-		float fs = StaticSeparation(aoa);
-		if (fs >= 0.2)
-			return (LegacyCurve.Curve(ECurveType.CurveProperty2D, aoa, m_vLiftCurve)[1] - AttachedLift(aoa) * (1 - fs)) / fs;
-		// the ratio at 1 deg past the nearer stall angle (fs 0.2), applied to the curve here
-		float edge = m_fStallAoA + 1;
-		if (aoa < 0)
-			edge = m_fStallAoANeg - 1;
-		float atEdge = LegacyCurve.Curve(ECurveType.CurveProperty2D, edge, m_vLiftCurve)[1];
-		float sepEdge = (atEdge - AttachedLift(edge) * 0.8) / 0.2;
-		float ratio = 0.6;
-		if (Math.AbsFloat(atEdge) > 0.01)
-			ratio = Math.Clamp(sepEdge / atEdge, 0.3, 1);
-		float here = LegacyCurve.Curve(ECurveType.CurveProperty2D, aoa, m_vLiftCurve)[1];
-		if (fs <= 0)
-			return here * ratio;
-		// 0 < fs < 0.2: from the inside value to the edge value
-		return here * ratio + (sepEdge - atEdge * ratio) * (fs / 0.2);
+		float c = LegacyCurve.Curve(ECurveType.CurveProperty2D, aoa, m_vLiftCurve)[1];
+		if (c * AttachedLift(aoa) <= 0)
+			return c;
+		return c * SeparatedRatio(aoa);
 	}
 
 	//! Section lift coefficient (2D) at aoa with the lagged separation (UpdateSeparation): attached and separated lift
