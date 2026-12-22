@@ -838,6 +838,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	{
 		m_bFlareIdle = false;
 		m_bMarginLogged = false;
+		m_fUnstableFor = 0;
 		m_iLandingSeqSeen = m_iLandingSeq;
 		m_iGoArounds = 0;
 		m_bLandingAborted = false;
@@ -926,6 +927,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected void GoAround(string reason)
 	{
 		m_bFlareIdle = false;
+		m_fUnstableFor = 0;
 		m_iGoArounds++;
 		m_sGoAroundReason = reason;
 		Print(string.Format("R3D_AutopilotComponent: go-around after landing attempt %1 of %2: %3", m_iGoArounds, m_iLandingAttempts, reason), LogLevel.NORMAL);
@@ -2917,6 +2919,12 @@ class R3D_AutopilotComponent : ScriptComponent
 			// (in turbulence only a low margin that lasts, or a stalled wing: a gust's short dip is no reason to go around)
 			else if (m_bGlideCaptured && !m_bInFlare && s > -4000 && m_Sim && m_Sim.GetStallMargin() < 1.5 && (ApproachGust() < 1 || !m_bStallProtection || m_fStallLowFor > 0.5 || m_Sim.GetWingStallMargin() <= 0))
 				reason = string.Format("unstable approach: stall margin %1 deg at %2 km/h", Math.Round(m_Sim.GetStallMargin() * 10) / 10, Math.Round(kmh));
+			// stabilised approach, the last 150 m down: not well over the approach speed, not sinking much faster than
+			// the glide path, not well above it (a C-130 started high dived onto it at 9 m/s and 240 km/h, 33 km/h fast,
+			// and touched down short and hard: nothing called it off while the stop still fitted the runway). Held 1 s,
+			// so one gust does not call it off
+			else if (UnstableFor(StableReason(s, pos, vel, groundSpeed * tanG), timeSlice) > 1)
+				reason = m_sUnstable;
 			else if (s > -1500)
 			{
 				m_fPredictedStop = PredictStop(s, groundSpeed);
@@ -2991,7 +2999,12 @@ class R3D_AutopilotComponent : ScriptComponent
 			Print(string.Format("R3D_AutopilotComponent: approach %1 km/h faster for the stall margin (%2 deg, wanted %3; wing %4 deg)", Math.Round(m_fMarginSpeed), Math.Round(m_Sim.GetStallMargin() * 10) / 10, m_fApproachMargin, Math.Round(m_Sim.GetWingStallMargin() * 10) / 10), LogLevel.NORMAL);
 		}
 		float pathClimb = -groundSpeed * tanG;
-		glideClimb = Math.Clamp(pathClimb + (m_fGlideAlt - pos[1]) * 0.15, -MaxDescent(), 3);
+		// the last 300 m down it may not dive onto the glide path from above faster than a stabilised approach sinks
+		// (from 300 m: the full descent rate; by 150 m: StableSink), so a high start goes around instead of diving fast
+		float maxDescent = MaxDescent();
+		if (m_fWheelAGL < 300)
+			maxDescent = Math.Min(maxDescent, StableSink(-pathClimb) + (maxDescent - StableSink(-pathClimb)) * Math.Clamp((m_fWheelAGL - 150) / 150, 0, 1));
+		glideClimb = Math.Clamp(pathClimb + (m_fGlideAlt - pos[1]) * 0.15, -maxDescent, 3);
 		// a steady drift off the centreline (engine torque, a crosswind): move the aim the other way, slowly
 		if (Math.AbsFloat(x) < 60)
 			m_fLineTrim = Math.Clamp(m_fLineTrim + x * 0.05 * timeSlice, -40, 40);
@@ -3707,6 +3720,56 @@ class R3D_AutopilotComponent : ScriptComponent
 	}
 
 	protected bool m_bStallLatched;	// stall recovery on (released 1 deg inside the stall)
+	[Attribute("35", desc: "Stabilised approach: km/h over the approach speed (with its stall-margin and gust allowances) that calls off the landing in the last 150 m down. 0: no check", category: "Landing")]
+	protected float m_fFastApproach;
+
+	//! Stabilised approach: the most a final may sink near the ground, m/s, for the glide path's own sink rate (pathSink):
+	//! half again as much, and at least 2 m/s more
+	protected float StableSink(float pathSink)
+	{
+		return Math.Max(pathSink * 1.5, pathSink + 2);
+	}
+
+	//! Airspeed for the approach checks, km/h (the ground speed plus the wind, as the flight model's surfaces feel it;
+	//! equivalent airspeed with m_bAirspeedSpeeds, as the speeds it is checked against)
+	protected float ApproachAirKmh(vector vel)
+	{
+		if (!m_Sim)
+			return vel.Length() * 3.6 * EasFactor();
+		return (vel + m_Sim.GetWindVector()).Length() * 3.6 * EasFactor();
+	}
+	protected float m_fUnstableFor;	// how long the approach has been unstable (StableReason), s
+	protected string m_sUnstable;	// why, the last time it was
+
+	//! Stabilised approach, the last 150 m down a captured glide path: why it is not ("" when it is)
+	protected string StableReason(float s, vector pos, vector vel, float pathSink)
+	{
+		if (!m_bGlideCaptured || m_bInFlare || s < -4000 || m_fWheelAGL >= 150)
+			return "";
+		float want = m_fApproachSpeed * WeightFactor() + m_fMarginSpeed + GustSpeedAdd();
+		float air = ApproachAirKmh(vel);
+		if (m_fFastApproach > 0 && air > want + m_fFastApproach)
+			return string.Format("unstable approach: %1 km/h, %2 over the approach speed", Math.Round(air), Math.Round(air - want));
+		if (-vel[1] > StableSink(pathSink) + 1.5)
+			return string.Format("unstable approach: sinking %1 m/s %2 m up", Math.Round(-vel[1] * 10) / 10, Math.Round(m_fWheelAGL));
+		float high = pos[1] - m_fGlideAlt;
+		if (high > Math.Max(25, (m_fGlideAlt - m_vRwyThreshold[1]) * 0.3))
+			return string.Format("unstable approach: %1 m above the glide path", Math.Round(high));
+		return "";
+	}
+
+	//! How long StableReason has said unstable without a break, s
+	protected float UnstableFor(string reason, float timeSlice)
+	{
+		if (reason.IsEmpty())
+		{
+			m_fUnstableFor = 0;
+			return 0;
+		}
+		m_sUnstable = reason;
+		m_fUnstableFor += timeSlice;
+		return m_fUnstableFor;
+	}
 	protected float m_fApproachGust;	// the vertical gust strength last seen 20 m or more above the ground, m/s
 
 	//! The vertical gust strength on the approach, m/s: held through the last 20 m (the gusts fade out below 15 m), so the speed allowance
