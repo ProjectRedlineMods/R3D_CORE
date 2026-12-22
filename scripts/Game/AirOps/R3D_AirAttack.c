@@ -146,6 +146,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 	protected bool m_bFlownOver;
 	protected vector m_vSmoke;
 	protected float m_fSmokeRadius;
+	protected vector m_vHit;		// NoseMiss: where a round fired now comes down (valid when it returned >= 0)
+	static const float SMOKE_MARGIN = 15;	// allowance for the spread of a burst around its predicted impact, metres
 
 	//! Radio options belong to this sortie only. Placed missions keep their configured guard.
 	void ConfigureRadio(bool cleared, float halfWidth = 0, bool flyover = false)
@@ -194,6 +196,17 @@ class R3D_AirAction_Attack : R3D_AirAction
 			m_Impacts.Stop();
 	}
 
+	//! The flight ended mid-attack. A lost aircraft must not keep the trigger held or the round tracker running.
+	override void Stop(R3D_AirMissionRun run)
+	{
+		if (run.GetAircraft() && run.GetInput())
+			ReleaseWeapons(run);
+		m_fBurstUntil = 0;
+		m_bMissilePass = false;
+		if (m_Impacts)
+			m_Impacts.Stop();
+	}
+
 	void AbortRadio(R3D_AirMissionRun run)
 	{
 		ReleaseWeapons(run);
@@ -221,6 +234,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 	{
 		m_ePhase = R3D_EAirAttackPhase.SETUP;
 		m_iPass = 0;
+		m_Target = null;	// a replayed mission looks again
 		m_vPassCorr = vector.Zero;
 		m_iShots = 0;
 		m_iMissilesFired = 0;
@@ -354,7 +368,10 @@ class R3D_AirAction_Attack : R3D_AirAction
 		else if (m_iTargetPoint >= 0 && m_iTargetPoint < run.GetMission().CountWaypoints())
 			p = run.GetWaypointPos(m_iTargetPoint);
 		BaseWorld world = run.GetAircraft().GetWorld();
-		m_Target = Acquire(run, p);
+		// A vehicle found in the radio square stays the target while it may still be followed; a fresh search would
+		// only look inside the square and lose it.
+		if (!TrackingVehicle(run))
+			m_Target = Acquire(run, p);
 		if (m_Target)
 			p = TargetPoint(m_Target);
 		m_vAim = GroundAim(world, p);
@@ -412,7 +429,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 		}
 		if (m_bRadio && m_Target)
 			m_vAim = GroundAim(run.GetAircraft().GetWorld(), TargetPoint(m_Target) + m_vSpread);
-		m_bMissilePass = Vehicle.Cast(m_Target) && MissilesAvailable(run) && Seeker(run);
+		m_bMissilePass = MissileTarget(run);
 		m_iMissileStep = 0;
 		m_fMissileAt = 0;
 		m_bFiredThisPass = false;
@@ -533,13 +550,16 @@ class R3D_AirAction_Attack : R3D_AirAction
 				radius = Math.Min(radius, m_fGunFireRadius);	// the predicted impact is much closer to where the rounds go
 			onTarget = miss >= 0 && miss <= radius;
 		}
-		bool inWindow = !m_bGuardHold && onTarget && slant > 0 && slant <= m_fFireMax;
+		// The friendly smoke is protected from the rounds, not only from the aim point: stop a burst that is walking
+		// towards it, minimum burst or not.
+		bool smokeHold = m_bRadio && m_fSmokeRadius > 0 && (miss < 0 || ProtectedBySmoke(m_vHit, SMOKE_MARGIN));
+		bool inWindow = !m_bGuardHold && !smokeHold && onTarget && slant > 0 && slant <= m_fFireMax;
 		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
 		{
 			bool fire = inWindow && slant >= m_fFireMin;
 			if (fire && m_fBurstUntil == 0)
 				m_fBurstUntil = run.Now() + m_fMinBurst;
-			if (!fire && run.Now() < m_fBurstUntil && !m_bGuardHold && slant >= m_fFireMin)
+			if (!fire && run.Now() < m_fBurstUntil && !m_bGuardHold && !smokeHold && slant >= m_fFireMin)
 				fire = true;
 			Trigger(run, fire);
 		}
@@ -629,6 +649,34 @@ class R3D_AirAction_Attack : R3D_AirAction
 		return !m_bRadio || (Seeker(run) && GroupLoaded(run, group));
 	}
 
+	protected bool MissileTarget(R3D_AirMissionRun run)
+	{
+		return Vehicle.Cast(m_Target) && MissilesAvailable(run) && Seeker(run);
+	}
+
+	//! The rack really is on this group and has something left in it. A group change is only a request.
+	protected static bool GroupReady(R3D_AirMissionRun run, int group)
+	{
+		SCR_FireModeManagerComponent modes;
+		if (!R3D_StoresFire.FindRack(run.GetAircraft(), modes) || !modes || group < 0)
+			return false;
+		FireModeManagerComponentClass data = modes.GetPrefabData();
+		if (!data || group >= data.GetNumberOfWeaponsGroups())
+			return false;
+		array<int> wanted = {};
+		array<int> current = {};
+		data.GetWeaponIndices(group, wanted);
+		modes.GetCurrentWeaponIndices(current);
+		if (wanted.IsEmpty() || wanted.Count() != current.Count())
+			return false;
+		foreach (int id : wanted)
+		{
+			if (!current.Contains(id))
+				return false;
+		}
+		return GroupLoaded(run, group);
+	}
+
 	protected bool MissileSelected()
 	{
 		return m_iMissileStep == 1 || m_iMissileStep == 2;
@@ -700,7 +748,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 				if (now < m_fMissileAt)
 					return true;
 				// A group request can be accepted while the rack is still on the gun.
-				if (!R3D_StoresFire.HasGroupStores(run.GetAircraft()))
+				if (!R3D_StoresFire.HasGroupStores(run.GetAircraft()) || !GroupReady(run, MissileGroup(run)))
 				{
 					ReleaseWeapons(run);
 					return true;
@@ -775,6 +823,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 			else
 				m_bGunAimed = false;	// no fresh solution: the nose line instead
 		}
+		m_vHit = hit;
 		vector err = m_vAim - hit;
 		if (m_bGunAimed)
 			err = err + m_vPassCorr;	// the walked-on aim point
@@ -924,9 +973,9 @@ class R3D_AirAction_Attack : R3D_AirAction
 		return (low + high) * 0.5;
 	}
 
-	protected bool ProtectedBySmoke(vector p)
+	protected bool ProtectedBySmoke(vector p, float margin = 0)
 	{
-		return m_bRadio && m_fSmokeRadius > 0 && vector.DistanceXZ(p, m_vSmoke) <= m_fSmokeRadius;
+		return m_bRadio && m_fSmokeRadius > 0 && vector.DistanceXZ(p, m_vSmoke) <= m_fSmokeRadius + margin;
 	}
 
 	//! Map buildings usually have no faction. Require a real standing building and reject allied ownership or occupants.
@@ -1043,8 +1092,19 @@ class R3D_AirAction_Attack : R3D_AirAction
 		if (RadioTargetValid(run))
 			return;
 		m_Target = Acquire(run, run.GetMission().GetOrigin());
+		// Mid-pass, the choice of weapon belonged to the target before.
+		if (m_ePhase == R3D_EAirAttackPhase.AIM)
+		{
+			m_bMissilePass = MissileTarget(run);
+			m_fMissileAt = 0;
+		}
 		if (m_Target)
 			run.Log("CAS: target located on approach");
+	}
+
+	protected bool TrackingVehicle(R3D_AirMissionRun run)
+	{
+		return m_bRadio && m_fRadioHalfWidth > 0 && m_Target && Vehicle.Cast(m_Target) && RadioTargetValid(run);
 	}
 
 	protected bool RadioTargetValid(R3D_AirMissionRun run)

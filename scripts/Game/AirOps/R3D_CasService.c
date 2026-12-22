@@ -72,6 +72,7 @@ class R3D_CasSortie
 	float m_fReadyAt;
 	string m_sGrid;
 	bool m_bOnStation;
+	float m_fCallerGone = -1;	// when the caller was first seen disconnected
 	R3D_AirAction_Attack m_Attack;
 	protected ref array<SCR_PlayerController> m_Recipients = {};
 
@@ -148,6 +149,7 @@ class R3D_CasService
 	static const string SETTINGS = "$profile:R3D_CAS.json";
 	static const float SEARCH = 150; // Maximum travel of a vehicle identified in the square.
 	static const float MARK_HOLD = 50;
+	static const float CALLER_GRACE = 120; // Seconds a flight stays after its caller disconnects.
 	protected int m_iCost = 500;
 	protected int m_iCooldown = 300;
 	protected ref map<string, ref R3D_CasSortie> m_Flights = new map<string, ref R3D_CasSortie>();
@@ -208,6 +210,7 @@ class R3D_CasService
 			if (ActiveMission(key))
 			{
 				R3D_AirMissionRun run = flight.m_Mission.GetRun();
+				WatchCaller(key, flight, run);
 				if (run.IsEgressing())
 					flight.SyncZone();
 				else
@@ -233,6 +236,33 @@ class R3D_CasService
 			GetGame().GetCallqueue().CallLater(WatchFlights, 2000);
 	}
 
+	//! A flight without its caller goes home after a while, so the faction can call another. Until then any other
+	//! eligible officer can recall it.
+	protected void WatchCaller(string key, R3D_CasSortie flight, R3D_AirMissionRun run)
+	{
+		if (GetGame().GetPlayerManager().IsPlayerConnected(flight.m_iCaller))
+		{
+			flight.m_fCallerGone = -1;
+			return;
+		}
+		if (flight.m_fCallerGone < 0)
+			flight.m_fCallerGone = Now();
+		if (Now() - flight.m_fCallerGone >= CALLER_GRACE && run.RequestEgress())
+			Broadcast(key, "CAS returning from " + flight.m_sGrid + ", caller left");
+	}
+
+	//! The caller recalls their own flight. If they left, died, changed sides or no longer qualify, any eligible
+	//! player of the faction may.
+	protected bool MayRecall(R3D_CasSortie flight, Faction faction, int id)
+	{
+		if (flight.m_iCaller == id)
+			return true;
+		PlayerManager players = GetGame().GetPlayerManager();
+		if (!players.IsPlayerConnected(flight.m_iCaller) || R3D_CasAccess.PlayerFaction(flight.m_iCaller) != faction)
+			return true;
+		return !R3D_CasAccess.WhyNot(players.GetPlayerControlledEntity(flight.m_iCaller)).IsEmpty();
+	}
+
 	//! Status and all changes are revalidated here, including a repeat explicit clearance.
 	string Handle(int id, int op, R3D_CasOrder order, inout R3D_CasOrder pending, out int reply)
 	{
@@ -256,8 +286,8 @@ class R3D_CasService
 		{
 			pending = null;
 			R3D_AirMissionRun run = active.GetRun();
-			bool owner = flight.m_iCaller == id;
-			if (op == R3D_ECasRequest.RECALL && owner && run.RequestEgress())
+			bool mayRecall = MayRecall(flight, faction, id);
+			if (op == R3D_ECasRequest.RECALL && mayRecall && run.RequestEgress())
 			{
 				reply = R3D_ECasReply.ACCEPTED;
 				flight.SyncZone();
@@ -265,7 +295,7 @@ class R3D_CasService
 				return "Returning to base";
 			}
 			reply = R3D_ECasReply.ACTIVE;
-			if (!run.IsEgressing() && owner)
+			if (!run.IsEgressing() && mayRecall)
 				reply = R3D_ECasReply.CAN_RECALL;
 			string status = flight.Report();
 			if (!cooldown.IsEmpty())

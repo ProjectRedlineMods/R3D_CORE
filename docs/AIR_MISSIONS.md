@@ -51,11 +51,12 @@ and the leg into Land is within 60 degrees of the runway heading.
 | Land | land on an airfield runway (tried twice if called off) | stopped on the runway |
 | Taxi | taxi to an airfield taxi node or spot (e.g. Supply dump) | arrived |
 | Takeoff | taxi to the runway's line-up spot, take off (rejected: mission ends) | climbing out |
+| Attack | passes on the waypoint or a target found near it, with the selected weapon group | passes flown, no target or ammunition left, or timed out |
 | Notify | message to a faction's players | at once |
 | Despawn | remove aircraft and crew, end | - |
 
-New actions: subclass `R3D_AirAction` (Begin, Update returning true when done, Describe, Check,
-WantsStraightRun). P6 adds the attack action here.
+New actions: subclass `R3D_AirAction` (Begin, Update returning true when done, Stop when the flight ends
+during the action, Describe, Check, WantsStraightRun).
 
 ## Starting
 
@@ -89,13 +90,17 @@ add-on must be loaded.
    for 90 seconds. In the warning, pick the **Friendly smoke** color and select **Identify friendly smoke**.
    The server checks for a matching activated canister within 20 m of a friendly. Confirm the
    identification before approving. The pilot keeps a 50 m hold around that friendly mark even after
-   approval. Smoke never designates a target.
-6. Reopen the menu to see flight status and cooldown. Only the caller can select **Recall A-10**.
+   approval. It covers the target and where the rounds are predicted to land, so a burst that drifts
+   towards the mark stops. Smoke never designates a target.
+6. Reopen the menu to see flight status and cooldown. The caller can select **Recall A-10**. If the
+   caller disconnects, dies, changes sides or no longer qualifies, any player who could request the
+   flight can recall it. A flight whose caller stays disconnected for two minutes returns by itself.
    The friendly CAS map marker clears on recall or departure. Closing the menu leaves a flight running.
 
 Conflict defaults to **500 supplies** from the nearest friendly base that can pay the full cost and a
 **five-minute faction cooldown** from launch. Only one radio flight can be active at a time, including
-the return leg. A failed launch refunds the cost. Recall does not. Scenarios without a supply economy
+the return leg. A failed launch, including one where no pilot could be seated, refunds the cost and starts no
+cooldown. Recall does not refund. The server ignores requests sent faster than about one per second. Scenarios without a supply economy
 skip the debit. Override the defaults in the server profile's `R3D_CAS.json` with
 `{"supplies": 500, "cooldownSeconds": 300}`.
 

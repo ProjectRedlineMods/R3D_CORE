@@ -33,6 +33,10 @@ class R3D_AirAction
 		return true;
 	}
 
+	//! The flight ended while this action was running (aircraft lost, time limit, removed): let go of anything held.
+	//! The aircraft may already be gone.
+	void Stop(R3D_AirMissionRun run);
+
 	//! Short text for the waypoint label in the World Editor
 	string Describe()
 	{
@@ -1106,6 +1110,7 @@ class R3D_AirMissionRun
 	protected ref array<IEntity> m_aTroops = {};
 	protected int m_iIndex;
 	protected int m_iAction = -1;
+	protected ref R3D_AirAction m_Active;	// begun and not finished yet
 	protected bool m_bFlying;		// on the leg to m_iIndex
 	protected vector m_vLegDir;
 	ref array<string> m_aFailed = {};
@@ -1175,7 +1180,10 @@ class R3D_AirMissionRun
 
 	void Log(string s)
 	{
-		Print(string.Format("R3D_AirMission %1: %2", m_Mission.GetName(), s), LogLevel.NORMAL);
+		string name = "(removed)";
+		if (m_Mission)
+			name = m_Mission.GetName();
+		Print(string.Format("R3D_AirMission %1: %2", name, s), LogLevel.NORMAL);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -1226,6 +1234,11 @@ class R3D_AirMissionRun
 				}
 			}
 		}
+		// A requested flight is paid for: refuse it here, so the request is refunded, sooner than launch it unflyable.
+		if (m_RadioAttack && !m_Input)
+			return "The aircraft has no flight controls";
+		if (m_RadioAttack && m_aCrew.IsEmpty())
+			return "No pilot available for the aircraft";
 		if (callerPlayerId > 0 && GetGame().GetPlayerManager().IsPlayerConnected(callerPlayerId))
 		{
 			m_iCallerPlayerId = callerPlayerId;
@@ -1344,6 +1357,7 @@ class R3D_AirMissionRun
 				{
 					m_iIndex = 2;
 					m_iAction = -1;
+					m_Active = null;	// AbortRadio already released it
 					FlyLeg(m_Aircraft.GetOrigin());
 				}
 				return;
@@ -1377,6 +1391,7 @@ class R3D_AirMissionRun
 			}
 			if (m_bOver)
 				return;
+			m_Active = null;
 			m_iAction++;
 			if (m_iAction >= count)
 				break;
@@ -1384,6 +1399,7 @@ class R3D_AirMissionRun
 			if (next)
 			{
 				Log(string.Format("WP %1: %2", m_iIndex, next.Describe()));
+				m_Active = next;
 				next.Begin(this);
 			}
 		}
@@ -1429,6 +1445,9 @@ class R3D_AirMissionRun
 		if (m_bOver)
 			return;
 		m_bOver = true;
+		if (m_Active)
+			m_Active.Stop(this);
+		m_Active = null;
 		if (m_RadioAttack)
 			m_RadioAttack.EndRadio();
 		if (m_iCallerPlayerId > 0)

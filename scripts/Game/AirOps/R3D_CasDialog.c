@@ -11,6 +11,7 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 	protected SCR_ComboBoxComponent m_Target, m_Heading, m_Egress, m_Weapons, m_Passes, m_Flyover, m_Smoke;
 	protected int m_iShownSmoke = -1;
 	protected string m_sStatus;
+	protected bool m_bBuilt;	// every control is there; without them the form only shows a message
 	protected bool m_bWaiting;
 	protected bool m_bGunLocked;
 	protected int m_iState = -1;
@@ -38,12 +39,12 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 			s_Open.SetPoint(point);
 	}
 
-	protected SCR_ComboBoxComponent Choice(string label, array<string> items)
+	protected SCR_ComboBoxComponent Choice(string name, string label, array<string> items)
 	{
 		Widget field = GetGame().GetWorkspace().CreateWidgets(COMBO, m_Form);
 		if (!field)
 			return null;
-		field.SetName(label);
+		field.SetName(name);
 		AlignableSlot.SetHorizontalAlign(field, LayoutHorizontalAlign.Stretch);
 		AlignableSlot.SetPadding(field, 0, 3, 0, 3);
 		SCR_ComboBoxComponent box = SCR_ComboBoxComponent.Cast(field.FindHandler(SCR_ComboBoxComponent));
@@ -74,24 +75,32 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 		}
 		if (m_Grid)
 		{
-			m_Grid.SetLabel("Grid • 6 digits");
-			m_Grid.SetPlaceholderText("E / N   e.g. 013 022");
+			m_Grid.SetLabel("#R3D-CAS_Grid");
+			m_Grid.SetPlaceholderText("#R3D-CAS_GridHint");
 		}
-		m_Target = Choice("Target", {"Area • any enemy", "Troops", "Vehicles / convoy", "Building"});
-		array<string> directions = {"000°  North", "045°  North-east", "090°  East", "135°  South-east", "180°  South", "225°  South-west", "270°  West", "315°  North-west"};
-		m_Heading = Choice("Attack heading", directions);
-		m_Egress = Choice("Egress heading", directions);
-		m_Flyover = Choice("First approach", {"Attack if identified", "Fly over to identify"});
-		m_Weapons = Choice("Weapons", {"Gun + AGM-65 vs vehicles", "Gun only"});
-		m_Passes = Choice("Passes", {"Until expended or recalled", "One pass", "Two passes", "Three passes"});
-		m_Smoke = Choice("Friendly smoke", {"None", "Green", "Red", "Violet", "Yellow", "White"});
+		m_Target = Choice("Target", "#R3D-CAS_Target", {"#R3D-CAS_TargetArea", "#R3D-CAS_TargetTroops", "#R3D-CAS_TargetVehicles", "#R3D-CAS_TargetBuilding"});
+		array<string> directions = {"#R3D-CAS_Heading000", "#R3D-CAS_Heading045", "#R3D-CAS_Heading090", "#R3D-CAS_Heading135", "#R3D-CAS_Heading180", "#R3D-CAS_Heading225", "#R3D-CAS_Heading270", "#R3D-CAS_Heading315"};
+		m_Heading = Choice("Attack heading", "#R3D-CAS_AttackHeading", directions);
+		m_Egress = Choice("Egress heading", "#R3D-CAS_EgressHeading", directions);
+		m_Flyover = Choice("First approach", "#R3D-CAS_Approach", {"#R3D-CAS_ApproachAttack", "#R3D-CAS_ApproachFlyover"});
+		m_Weapons = Choice("Weapons", "#R3D-CAS_Weapons", {"#R3D-CAS_WeaponsAll", "#R3D-CAS_WeaponsGun"});
+		m_Passes = Choice("Passes", "#R3D-CAS_Passes", {"#R3D-CAS_PassesAll", "#R3D-CAS_Passes1", "#R3D-CAS_Passes2", "#R3D-CAS_Passes3"});
+		m_Smoke = Choice("Friendly smoke", "#R3D-CAS_Smoke", {"#R3D-CAS_SmokeNone", "#R3D-CAS_SmokeGreen", "#R3D-CAS_SmokeRed", "#R3D-CAS_SmokeViolet", "#R3D-CAS_SmokeYellow", "#R3D-CAS_SmokeWhite"});
 		if (m_Smoke)
 			m_Smoke.SetVisible(false, false);
 		if (!m_Grid || !m_Target || !m_Heading || !m_Egress || !m_Flyover || !m_Weapons || !m_Passes || !m_Smoke || !m_PC)
 		{
-			Receive(R3D_ECasReply.BLOCKED, "Radio controls unavailable");
+			// Nothing here can work without its controls: only the message and the close button stay.
+			if (m_Form)
+				m_Form.SetVisible(false);
+			SCR_InputButtonComponent send = FindButton("confirm");
+			if (send)
+				send.SetVisible(false, false);
+			SetMessage("#R3D-CAS_Unavailable");
+			Print("R3D_CAS: the radio form could not be built", LogLevel.WARNING);
 			return;
 		}
+		m_bBuilt = true;
 		R3D_CasOrder draft = m_PC.m_R3DCasDraft;
 		if (draft && R3D_CasService.Now() < draft.m_fExpires)
 		{
@@ -126,7 +135,7 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 		m_bWaiting = true;
 		m_fSinceReply = 0;
 		if (m_iState < 0)
-			SetMessage("Checking flight availability...");
+			SetMessage("#R3D-CAS_Checking");
 		FindButton("confirm").SetEnabled(false);
 		m_PC.R3D_CasSend(R3D_ECasRequest.STATUS);
 	}
@@ -151,6 +160,8 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 
 	void Receive(int state, string text)
 	{
+		if (!m_bBuilt)
+			return;
 		m_bWaiting = false;
 		m_fSinceReply = 0;
 		m_iState = state;
@@ -184,27 +195,27 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 		confirm.SetVisible(edit || recall, false);
 		confirm.SetEnabled(edit || recall);
 		if (NeedsClearance())
-			FindButton("cancel").SetLabel("Close to throw smoke");
+			FindButton("cancel").SetLabel("#R3D-CAS_CloseForSmoke");
 		else
-			FindButton("cancel").SetLabel("Close");
+			FindButton("cancel").SetLabel("#R3D-CAS_Close");
 		if (recall)
-			confirm.SetLabel("Recall A-10");
+			confirm.SetLabel("#R3D-CAS_Recall");
 		else if (NeedsClearance())
-			confirm.SetLabel("Approve danger close");
+			confirm.SetLabel("#R3D-CAS_ApproveDanger");
 		else
-			confirm.SetLabel("Request support");
+			confirm.SetLabel("#R3D-CAS_Request");
 	}
 
 	override void OnMenuUpdate(float tDelta)
 	{
 		super.OnMenuUpdate(tDelta);
-		if (m_bIsClosing || !m_PC || !m_Grid || !m_Weapons || !m_Target)
+		if (m_bIsClosing || !m_bBuilt)
 			return;
 		m_fSinceReply += tDelta;
 		if (m_bWaiting)
 		{
 			if (m_fSinceReply > 8)
-				Receive(R3D_ECasReply.BLOCKED, "No radio response. Retrying...");
+				Receive(R3D_ECasReply.BLOCKED, "#R3D-CAS_NoResponse");
 			return;
 		}
 		if (NeedsClearance() && (m_fSinceReply >= 20 || !m_Review || !m_Review.Matches(ReadOrder())))
@@ -223,9 +234,9 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 		{
 			m_iShownSmoke = m_Smoke.GetCurrentIndex();
 			if (m_iShownSmoke > 0 && m_iState != R3D_ECasReply.IDENTIFIED)
-				FindButton("confirm").SetLabel("Identify friendly smoke");
+				FindButton("confirm").SetLabel("#R3D-CAS_IdentifySmoke");
 			else
-				FindButton("confirm").SetLabel("Approve danger close");
+				FindButton("confirm").SetLabel("#R3D-CAS_ApproveDanger");
 		}
 		int target = m_Target.GetCurrentIndex();
 		bool missiles = target == 0 || target == 2;
@@ -248,12 +259,12 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 
 	void Submit()
 	{
-		if (!IsReady() || HasFlight() || m_iState == R3D_ECasReply.BLOCKED)
+		if (!m_bBuilt || !IsReady() || HasFlight() || m_iState == R3D_ECasReply.BLOCKED)
 			return;
 		R3D_CasOrder order = ReadOrder();
 		if (!order)
 		{
-			Receive(R3D_ECasReply.ERROR, "Enter six digits, e.g. 013 022, or pick a square on the map.");
+			Receive(R3D_ECasReply.ERROR, "#R3D-CAS_BadGrid");
 			return;
 		}
 		int op = R3D_ECasRequest.ORDER;

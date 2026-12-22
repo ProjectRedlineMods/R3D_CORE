@@ -48,6 +48,12 @@ modded class SCR_PlayerController
 	protected ref R3D_CasOrder m_R3DCasPending;
 	ref R3D_CasOrder m_R3DCasDraft; // Local, short-lived form state while the caller throws friendly smoke.
 	protected ref SCR_MapMarkerBase m_R3DCasZone;
+	protected vector m_vR3DCasZone;
+	protected int m_iR3DCasZoneTries;
+	// Server: requests this player may still send. The form sends one at a time, at most every few seconds.
+	protected static const float R3D_CAS_BURST = 5;
+	protected float m_fR3DCasTokens = R3D_CAS_BURST;
+	protected float m_fR3DCasTokensAt;
 
 	// Send the point only to friendly controllers. A local marker never enters the global marker list.
 	void R3D_CasZone(bool show, vector point = vector.Zero)
@@ -61,14 +67,31 @@ modded class SCR_PlayerController
 	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
 	protected void RpcDo_R3DCasZone(bool show, vector point)
 	{
+		GetGame().GetCallqueue().Remove(R3D_ShowCasZone);
 		SCR_MapMarkerManagerComponent mgr = SCR_MapMarkerManagerComponent.GetInstance();
 		if (m_R3DCasZone && mgr)
 			mgr.RemoveStaticMarker(m_R3DCasZone);
 		m_R3DCasZone = null;
-		if (!show || !mgr || !mgr.GetMarkerConfig() || !mgr.GetMarkerConfig().GetMarkerEntryConfigByType(SCR_EMapMarkerType.PLACED_CUSTOM))
+		if (!show)
 			return;
+		m_vR3DCasZone = point;
+		m_iR3DCasZoneTries = 30;
+		R3D_ShowCasZone();
+	}
+
+	//! The server sends the point once. A player who just joined may not have the map or their faction yet: try again.
+	protected void R3D_ShowCasZone()
+	{
+		SCR_MapMarkerManagerComponent mgr = SCR_MapMarkerManagerComponent.GetInstance();
 		Faction faction = R3D_CasAccess.PlayerFaction(GetPlayerId());
-		if (!faction || faction.GetFactionKey() != "US")
+		if (!faction || !mgr || !mgr.GetMarkerConfig())
+		{
+			m_iR3DCasZoneTries--;
+			if (m_iR3DCasZoneTries > 0)
+				GetGame().GetCallqueue().CallLater(R3D_ShowCasZone, 2000);
+			return;
+		}
+		if (faction.GetFactionKey() != "US" || !mgr.GetMarkerConfig().GetMarkerEntryConfigByType(SCR_EMapMarkerType.PLACED_CUSTOM))
 			return;
 		int index = GetGame().GetFactionManager().GetFactionIndex(faction);
 		if (index < 0 || index > 30)
@@ -77,7 +100,7 @@ modded class SCR_PlayerController
 		m_R3DCasZone.SetType(SCR_EMapMarkerType.PLACED_CUSTOM);
 		m_R3DCasZone.SetIconEntry(SCR_EScenarioFrameworkMarkerCustom.CIRCLE);
 		m_R3DCasZone.SetColorEntry(SCR_EScenarioFrameworkMarkerCustomColor.REFORGER_ORANGE);
-		m_R3DCasZone.SetWorldPos(point[0], point[2]);
+		m_R3DCasZone.SetWorldPos(m_vR3DCasZone[0], m_vR3DCasZone[2]);
 		m_R3DCasZone.SetCustomText("CAS");
 		m_R3DCasZone.SetCanBeRemovedByOwner(false);
 		m_R3DCasZone.AddMarkerFactionFlags(index);
@@ -100,9 +123,23 @@ modded class SCR_PlayerController
 			Rpc(RpcAsk_R3DCas, op, point, request.m_iTarget, request.m_iHeading, request.m_iEgress, request.m_iPasses, options, request.m_iSmoke);
 	}
 
+	//! One request per second on average, with a small burst. Anything beyond that is dropped before any work is done.
+	protected bool R3D_TakeCasToken()
+	{
+		float now = R3D_CasService.Now();
+		m_fR3DCasTokens = Math.Clamp(m_fR3DCasTokens + now - m_fR3DCasTokensAt, 0, R3D_CAS_BURST);
+		m_fR3DCasTokensAt = now;
+		if (m_fR3DCasTokens < 1)
+			return false;
+		m_fR3DCasTokens -= 1;
+		return true;
+	}
+
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_R3DCas(int op, vector point, int target, int heading, int egress, int passes, int options, int smoke)
 	{
+		if (!R3D_TakeCasToken())
+			return;
 		R3D_CasOrder order = new R3D_CasOrder();
 		order.m_vPoint = point;
 		order.m_iTarget = target;
@@ -132,7 +169,7 @@ modded class SCR_PlayerController
 		if (dialog)
 			dialog.Receive(reply, text);
 		else if (reply == R3D_ECasReply.ERROR || reply == R3D_ECasReply.DANGER)
-			RpcDo_R3DAirResupplyMessage(text);
+			R3D_RpcDo_AirResupplyMessage(text);
 	}
 }
 
@@ -146,7 +183,7 @@ class R3D_CasRadioEntry : SCR_VONEntry
 
 	override string GetDisplayText()
 	{
-		return "Close air support";
+		return "#R3D-CAS_Title";
 	}
 
 	override void Update()
@@ -233,7 +270,7 @@ modded class SCR_MapRadialUI
 		m_R3DCasEntry = null;
 		if (R3D_CasRadioEntry.Visible())
 		{
-			m_R3DCasEntry = AddRadialEntry("Close air support");
+			m_R3DCasEntry = AddRadialEntry("#R3D-CAS_Title");
 			m_R3DCasEntry.SetIcon("{FDD5423E69D007F8}UI/Textures/Icons/icons_wrapperUI-128.imageset", "VON_radio");
 		}
 	}
