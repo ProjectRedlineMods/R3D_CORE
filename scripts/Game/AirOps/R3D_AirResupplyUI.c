@@ -156,13 +156,13 @@ modded class SCR_PlayerController
 			return;
 		RplId id = Replication.FindItemId(station);
 		if (Replication.IsServer())
-			RpcAsk_R3DAirResupply(id);
+			R3D_RpcAsk_AirResupply(id);
 		else
-			Rpc(RpcAsk_R3DAirResupply, id);
+			Rpc(R3D_RpcAsk_AirResupply, id);
 	}
 
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
-	protected void RpcAsk_R3DAirResupply(RplId stationId)
+	protected void R3D_RpcAsk_AirResupply(RplId stationId)
 	{
 		R3D_AirResupplyStationComponent station = R3D_AirResupplyStationComponent.Cast(Replication.FindItem(stationId));
 		R3D_AirResupplySystem sys = R3D_AirResupplySystem.Get();
@@ -214,9 +214,9 @@ modded class SCR_PlayerController
 	void R3D_ShowAirResupplyMessage(string text)
 	{
 		if (GetPlayerId() == SCR_PlayerController.GetLocalPlayerId())
-			RpcDo_R3DAirResupplyMessage(text);
+			R3D_RpcDo_AirResupplyMessage(text);
 		else
-			Rpc(RpcDo_R3DAirResupplyMessage, text);
+			Rpc(R3D_RpcDo_AirResupplyMessage, text);
 	}
 
 	//! Server: move this controller's player's character to a world position on the machine that owns its movement.
@@ -224,13 +224,13 @@ modded class SCR_PlayerController
 	void R3D_MoveOwnCharacter(vector pos)
 	{
 		if (GetPlayerId() == SCR_PlayerController.GetLocalPlayerId())
-			RpcDo_R3DMoveOwnCharacter(pos);
+			R3D_RpcDo_MoveOwnCharacter(pos);
 		else
-			Rpc(RpcDo_R3DMoveOwnCharacter, pos);
+			Rpc(R3D_RpcDo_MoveOwnCharacter, pos);
 	}
 
 	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
-	protected void RpcDo_R3DMoveOwnCharacter(vector pos)
+	protected void R3D_RpcDo_MoveOwnCharacter(vector pos)
 	{
 		IEntity me = SCR_PlayerController.GetLocalControlledEntity();
 		BaseGameEntity ent = BaseGameEntity.Cast(me);
@@ -241,7 +241,7 @@ modded class SCR_PlayerController
 		{
 			// seated: get out here (this machine owns the character), then move once out
 			acc.GetOutVehicle(EGetOutType.TELEPORT, -1, ECloseDoorAfterActions.INVALID, false);
-			GetGame().GetCallqueue().CallLater(RpcDo_R3DMoveOwnCharacter, 600, false, pos);
+			GetGame().GetCallqueue().CallLater(R3D_RpcDo_MoveOwnCharacter, 600, false, pos);
 			return;
 		}
 		vector mat[4];
@@ -251,7 +251,7 @@ modded class SCR_PlayerController
 	}
 
 	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
-	protected void RpcDo_R3DAirResupplyMessage(string text)
+	protected void R3D_RpcDo_AirResupplyMessage(string text)
 	{
 		text = R3D_TranslateKeys(text);
 		Print("R3D_AirResupply message: " + text, LogLevel.NORMAL);

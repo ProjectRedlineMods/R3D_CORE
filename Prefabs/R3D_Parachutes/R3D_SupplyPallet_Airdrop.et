@@ -13,7 +13,7 @@ GenericEntity : "{1F83CE19F6915A98}Prefabs/Props/Military/MilitaryCrates/CrateSt
   R3D_LoadableCargoComponent "{DB6D8330F4C67AD3}" {
    m_sDisplayName "Supply pallet"
   }
-  NwkPlaneMovementComponent "{BEF4EC95C0898473}" {
+  R3D_NwkPlaneMovementComponent "{BEF4EC95C0898473}" {
    m_bInterpolate 1
    m_fStreamRange 0
   }

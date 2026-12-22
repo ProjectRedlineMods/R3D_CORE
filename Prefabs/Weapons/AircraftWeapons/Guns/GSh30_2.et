@@ -69,7 +69,7 @@ GenericEntity : "{EFC76BFD1984F44D}Prefabs/Weapons/Core/Cannon_base.et" {
        UIName "3000"
       }
      }
-     MagazineWell MagazineWellGSh30_2 "{873B169CF436CA7A}" {
+     MagazineWell R3D_MagazineWellGSh30_2 "{873B169CF436CA7A}" {
      }
      DispersionDiameter 0.6
      DispersionRange 600
@@ -95,6 +95,9 @@ GenericEntity : "{EFC76BFD1984F44D}Prefabs/Weapons/Core/Cannon_base.et" {
   }
   RplComponent "{E052E71DCB007AF2}" {
    "Parent Node From Parent Entity" 1
+  }
+  R3D_StoreWeightComponent "{5E25B0A5C0D71001}" {
+   m_fKgPerRound 0.8
   }
  }
 }

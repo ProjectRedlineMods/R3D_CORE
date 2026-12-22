@@ -20,7 +20,7 @@ GenericEntity : "{BB35A8E1403CDE4B}Prefabs/Weapons/HeavyWeapons/HMG_M2HB.et" {
        RoundsPerMinute 1000
       }
      }
-     MagazineWell MagazineWellM134 "{572AF6B736F67437}" {
+     MagazineWell R3D_MagazineWellM134 "{572AF6B736F67437}" {
      }
      WeaponAimModifiers {
       SwayWeaponAimModifier "{521AE9A27BDC1E6F}" {

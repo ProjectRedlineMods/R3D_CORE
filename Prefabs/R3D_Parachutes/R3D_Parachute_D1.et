@@ -5,7 +5,8 @@ GenericEntity {
    Object "{51CCD3746A034DFA}Assets/R3D_Parachutes/R3D_Parachute_D1/R3D_Parachute_D1.xob"
   }
   RigidBody "{BAFAC90F7C934B60}" {
-   Mass 15
+   Mass 17.5
+   LinearDamping 0
    CenterOfMass 0 4 0
    ModelGeometry 1
   }
@@ -14,13 +15,14 @@ GenericEntity {
   RplComponent "{97B0707A54331325}" {
    "Rpl State Override" Runtime
   }
-  NwkPlaneMovementComponent "{3D25D94FF47A4140}" {
+  R3D_NwkPlaneMovementComponent "{3D25D94FF47A4140}" {
    m_bInterpolate 1
    m_fStreamRange 0
   }
   ZEL_ParachuteComponent "{3FA480A5D312A63C}" {
-   m_fDragCoefficient 1
-   m_fArea 75
+   m_fDragCoefficient 0.9
+   m_fArea 82.5
+   m_fMaxLoad 120
    m_vCanopyCentre 0 11 0
    m_fOpenTime 3.4
    m_fCollapseTime 3
@@ -73,10 +75,28 @@ GenericEntity {
   }
   ActionsManagerComponent "{2ACCEE170C146322}" {
    ActionContexts {
+    UserActionContext "{5E3C7A10C07A0201}" {
+     ContextName "cut_away"
+     Position PointInfo "{5E3C7A10C07A0202}" {
+      Offset 0 1.6 0.7
+     }
+     Radius 0.5
+     Omnidirectional 1
+    }
     UserActionContext "{F79751C2838B3030}" {
      ContextName "Default"
      Position PointInfo "{A46660EB6ABD5904}" {
      }
+    }
+   }
+   additionalActions {
+    R3D_CutAwayAction "{5E3C7A10C07A0203}" {
+     ParentContextList {
+      "cut_away"
+     }
+     UIInfo UIInfo "{5E3C7A10C07A0204}" {
+     }
+     Duration 1
     }
    }
    AllowCrossHierarchy 1

@@ -53,7 +53,7 @@ GenericEntity : "{1B915F6E9787F965}Prefabs/Weapons/Core/RocketPod_Base.et" {
        DisablePhysicsInteraction 1
       }
      }
-     EjectorInterface EjectorInterfaceAGM65 "{821F71060B468657}" {
+     EjectorInterface R3D_EjectorInterfaceAGM65 "{821F71060B468657}" {
      }
      m_sDefaultAmmoPrefab "{2C83DFBAF040DAE2}Prefabs/Weapons/Ammo/Ammo_Missile_AGM65.et"
     }

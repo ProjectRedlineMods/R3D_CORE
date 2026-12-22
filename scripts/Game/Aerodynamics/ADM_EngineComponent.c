@@ -25,6 +25,21 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	
 	[Attribute("0", UIWidgets.EditBox, "Propeller diameter, m: its slipstream raises the airflow over the wing sections behind it (ADM_WingSection m_iSlipstreamEngine). 0: no slipstream")]
 	protected float m_fPropDiameter;
+	
+	[Attribute("0", UIWidgets.EditBox, "Jet thrust lost per Mach of airspeed along the thrust line: thrust x max(0.05, 1 - lapse x Mach). About 0.6 for a high-bypass turbofan, 0.2 for a low-bypass one, 0: the same thrust at any speed")]
+	protected float m_fThrustMachLapse;
+	
+	[Attribute("0", UIWidgets.EditBox, "Thrust (or shaft power) scales with (air density / sea-level density) ^ this. About 0.7 for jets, 1 for piston and turboprop power, 0: no change with altitude")]
+	protected float m_fThrustDensityExp;
+	
+	[Attribute("0", UIWidgets.EditBox, "Drag coefficient of the propeller disc at flight idle (with m_fPropDiameter): a running propeller at idle pitch holds the aircraft back by this x dynamic pressure x disc area, fading out as the power comes up. About 0.1 for a turboprop, 0: none")]
+	protected float m_fPropIdleDrag;
+
+	[Attribute("0", UIWidgets.CheckBox, "Propeller pull also limited by the ideal disc (momentum theory, with m_fShaftPower and m_fPropDiameter): the power must also speed up the air through the disc, so near the static pull and at low speed the pull is less than efficiency x power / speed. Off: only that limit (the old behaviour)")]
+	protected bool m_bPropDiscLimit;
+
+	[Attribute("0.85", UIWidgets.EditBox, "With m_bPropDiscLimit: share of the shaft power the blades turn into ideal disc work (blade drag and swirl lost), 0..1. The disc loss itself comes from momentum theory, so this is above m_fPropEfficiency")]
+	protected float m_fPropProfileEfficiency;
 	protected ADM_FixedWingSimulation m_FixedWingSim;
 	
 	// Minimum throttle before engine cannot sustain operation (e.g combustion engines)
@@ -71,6 +86,9 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	// engine sound all follow this one spooled power, so they stay in step. Power holds at idle until the engine is spooled up.
 	[Attribute(defvalue: "0", params: "0 60 0.5", uiwidget: UIWidgets.Slider)]
 	protected float m_fThrottleResponseTime;
+	
+	[Attribute("1", UIWidgets.EditBox, "How a turbine follows the throttle: the speed of the power change at idle as a share of that at full power (with m_fThrottleResponseTime, which stays the time from idle to full). Below 1 it picks up slowly from idle and quicker higher up, and drops fast first on the way down. 1: the same speed throughout", "0.05 1 0.05")]
+	protected float m_fSpoolIdleShare;
 	
 	// Largest turn of the rotation signal per frame in degrees, so propeller blades don't strobe at high RPM (0 = no limit).
 	// Keep it below half the blade spacing, e.g. 25 for six blades.
@@ -135,6 +153,8 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	protected int m_iRotationSignal;
 	protected int m_iEngineOnSignal;
 	protected bool m_bFirstFrameDone;
+	[RplProp(onRplName: "OnHotStarted")]
+	protected int m_iHotStarts;	// counts HotStart: the other machines then take the running speed over too
 	override void OnPostInit(IEntity owner)
 	{
 		super.OnPostInit(owner);
@@ -212,7 +232,7 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 			return;
 
 		float power = GetThrustFraction();
-		if (power == 0)
+		if (power == 0 && m_fPropIdleDrag <= 0)
 			return;
 
 		vector thrust = -owner.VectorToParent(m_vExhaustDirection) * PullAtSpeed(m_fMaxThrust * power);
@@ -307,6 +327,18 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 			m_fPower = target;
 			return;
 		}
+		// a turbine's power change speeds up with the power it has: from idle share to 1 of the same curve, the whole way
+		// in m_fThrottleResponseTime. Worked out exactly, so it is the same at any frame rate (reverse and after a shutdown: the plain way below)
+		if (m_bIsEngineOn && m_fSpoolIdleShare > 0 && m_fSpoolIdleShare < 0.99 && m_fPower >= 0 && target >= 0)
+		{
+			float pos = m_fSpoolIdleShare + (1 - m_fSpoolIdleShare) * m_fPower;
+			float growth = Math.Pow(m_fSpoolIdleShare, -timeSlice / m_fThrottleResponseTime);
+			if (m_fPower < target)
+				m_fPower = Math.Min((pos * growth - m_fSpoolIdleShare) / (1 - m_fSpoolIdleShare), target);
+			else
+				m_fPower = Math.Max((pos / growth - m_fSpoolIdleShare) / (1 - m_fSpoolIdleShare), target);
+			return;
+		}
 		float step = timeSlice / m_fThrottleResponseTime;
 		if (m_fPower < target)
 			m_fPower = Math.Min(m_fPower + step, target);
@@ -324,7 +356,14 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	//! the power share / speed (the static pull below the speed where that crosses it). Reverse and no power: as given
 	protected float PullAtSpeed(float pull)
 	{
-		if (m_fShaftPower <= 0 || pull <= 0 || m_fMaxThrust <= 0)
+		if (m_fMaxThrust <= 0)
+			return pull;
+		bool idleDrag = m_fPropIdleDrag > 0 && m_fPropDiameter > 0 && m_bIsEngineOn;
+		if (pull < 0)
+			return pull - IdleDiscDrag(1);	// reverse: on top of the idle disc drag, so more reverse never brakes less
+		if (pull == 0 && !idleDrag)
+			return pull;
+		if (m_fShaftPower <= 0 && m_fThrustMachLapse <= 0 && m_fThrustDensityExp <= 0 && !idleDrag)
 			return pull;
 		IEntity owner = GetOwner();
 		if (!owner || !owner.GetPhysics())
@@ -333,13 +372,78 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		vector air = owner.GetPhysics().GetVelocity();
 		if (!m_FixedWingSim)
 			m_FixedWingSim = ADM_FixedWingSimulation.Cast(owner.FindComponent(ADM_FixedWingSimulation));
+		float altitude = 0;
 		if (m_FixedWingSim)
+		{
 			air = air + m_FixedWingSim.GetWindVector();
+			altitude = m_FixedWingSim.GetAltitude();
+		}
+		float v = vector.Dot(air, -owner.VectorToParent(m_vExhaustDirection));
+		float lapse = 1;
+		if (m_fThrustDensityExp > 0)
+		{
+			float sigma = ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.Density) / 1.225;
+			lapse = Math.Pow(Math.Max(sigma, 0.01), m_fThrustDensityExp);
+		}
+		if (m_fThrustMachLapse > 0 && v > 0)
+		{
+			float mach = v / ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.SpeedOfSound);
+			lapse *= Math.Max(0.05, 1 - m_fThrustMachLapse * mach);
+		}
+		float share = pull / m_fMaxThrust;
+		float result = pull * lapse;
+		if (m_fShaftPower > 0 && v > 1)
+			result = Math.Min(result, m_fPropEfficiency * m_fShaftPower * 1000 * lapse * share / v);
+		if (m_bPropDiscLimit && m_fShaftPower > 0 && m_fPropDiameter > 0 && result > 0)
+		{
+			float rho = ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.Density);
+			result = Math.Min(result, DiscPull(m_fPropProfileEfficiency * m_fShaftPower * 1000 * lapse * share, Math.Max(v, 0), rho * Math.PI * 0.25 * m_fPropDiameter * m_fPropDiameter, result));
+		}
+		// a running propeller near idle pitch: disc drag, fading out by a quarter of the power
+		if (idleDrag)
+			result -= IdleDiscDrag(Math.Clamp(1 - share * 4, 0, 1));
+		return result;
+	}
+	
+	//! The most an ideal propeller disc pulls with this power, newtons: momentum theory, power = pull x (v + w), with
+	//! the speed added at the disc w = (sqrt(v^2 + 2 pull / (rho A)) - v) / 2. Solved by iteration from the guess;
+	//! rhoA = air density x disc area. Static (v 0): (2 rho A power^2)^(1/3)
+	static float DiscPull(float power, float v, float rhoA, float guess)
+	{
+		if (power <= 0 || rhoA <= 0)
+			return 0;
+		// (from at most the static pull, the most this power gives at any speed: the iteration then closes in fast)
+		float t = Math.Clamp(guess, 1, Math.Pow(2 * rhoA * power * power, 1.0 / 3.0));
+		for (int i = 0; i < 14; i++)
+			t = 0.5 * t + power / (v + Math.Sqrt(v * v + 2 * t / rhoA));	// damped: t = 2 P / (v + sqrt(..)), averaged
+		return t;
+	}
+
+	//! Drag of the propeller disc at idle pitch, newtons, times the given share: dynamic pressure along the thrust line x
+	//! disc area x m_fPropIdleDrag, scaled by how far the propeller is spun up (none while stopped, starting or off)
+	protected float IdleDiscDrag(float share)
+	{
+		if (share <= 0 || m_fPropIdleDrag <= 0 || m_fPropDiameter <= 0 || !m_bIsEngineOn || m_fMaxRPM <= 0)
+			return 0;
+		IEntity owner = GetOwner();
+		if (!owner || !owner.GetPhysics())
+			return 0;
+		vector air = owner.GetPhysics().GetVelocity();
+		float altitude = 0;
+		if (!m_FixedWingSim)
+			m_FixedWingSim = ADM_FixedWingSimulation.Cast(owner.FindComponent(ADM_FixedWingSimulation));
+		if (m_FixedWingSim)
+		{
+			air = air + m_FixedWingSim.GetWindVector();
+			altitude = m_FixedWingSim.GetAltitude();
+		}
 		float v = vector.Dot(air, -owner.VectorToParent(m_vExhaustDirection));
 		if (v <= 1)
-			return pull;
-		float share = pull / m_fMaxThrust;
-		return Math.Min(pull, m_fPropEfficiency * m_fShaftPower * 1000 * share / v);
+			return 0;
+		float rho = ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.Density);
+		float disc = Math.PI * 0.25 * m_fPropDiameter * m_fPropDiameter;
+		float spun = Math.Clamp(m_fRPM / m_fMaxRPM, 0, 1);
+		return 0.5 * rho * v * v * disc * m_fPropIdleDrag * share * spun;
 	}
 	
 	//! Thrust as a fraction of m_fMaxThrust, negative in reverse. A propeller with pitch set up pulls by its actual
@@ -656,13 +760,20 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		return m_HitZone;
 	}
 	
-	//! Authority: the engine is already running at this throttle (an aircraft that starts in the air). Other machines
-	//! spool their propeller up from the replicated engine state.
+	//! Other machines: started already running. Their next frame sets the running speed, as for an aircraft first seen
+	//! with its engines on. (One that got the aircraft a moment before this went through a whole engine start in flight.)
+	protected void OnHotStarted()
+	{
+		m_bFirstFrameDone = false;
+	}
+
+	//! Authority: the engine is already running at this throttle (an aircraft that starts in the air)
 	void HotStart(float throttle)
 	{
 		if (IsFailed() || !HasFuel())
 			return;
 		m_bIsEngineOn = true;
+		m_iHotStarts++;
 		m_fThrottle = Math.Clamp(throttle, 0, m_fMaxThrottle);
 		m_fPower = m_fThrottle;
 		m_fRPM = m_fMinRPM + (m_fMaxRPM - m_fMinRPM) * m_fPower;

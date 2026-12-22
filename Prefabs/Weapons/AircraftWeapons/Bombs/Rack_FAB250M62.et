@@ -45,7 +45,7 @@ GenericEntity : "{1B915F6E9787F965}Prefabs/Weapons/Core/RocketPod_Base.et" {
        DisablePhysicsInteraction 1
       }
      }
-     EjectorInterface EjectorInterfaceFAB250M62 "{98E89E7A997E7C65}" {
+     EjectorInterface R3D_EjectorInterfaceFAB250M62 "{98E89E7A997E7C65}" {
      }
      m_sDefaultAmmoPrefab "{A543098806008301}Prefabs/Weapons/Ammo/Ammo_Bomb_FAB250M62.et"
     }
@@ -83,6 +83,9 @@ GenericEntity : "{1B915F6E9787F965}Prefabs/Weapons/Core/RocketPod_Base.et" {
      m_sSoundProject "{9DD9C6279F4489B4}Sounds/SupportStations/SupportStations_Vehicles.acp"
     }
    }
+  }
+  R3D_StoreWeightComponent "{5E25B0A5C0D71003}" {
+   m_fEmptyKg 35
   }
  }
 }

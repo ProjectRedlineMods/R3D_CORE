@@ -1,7 +1,7 @@
 //Mark 7 - 16 Inch
-class MagazineWellFlarePodClass {}
-MagazineWellFlarePodClass MagazineWellFlarePodSource;
+class R3D_MagazineWellFlarePodClass {}
+R3D_MagazineWellFlarePodClass MagazineWellFlarePodSource;
 
-class MagazineWellFlarePod : BaseMagazineWell
+class R3D_MagazineWellFlarePod : BaseMagazineWell
 {
 };
