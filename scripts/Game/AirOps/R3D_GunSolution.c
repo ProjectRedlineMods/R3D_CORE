@@ -50,6 +50,24 @@ class R3D_GunSolution
 		}
 		return p;
 	}
+
+	//! The same path to the first terrain it meets, such as a ridge before the target. False: none within 8 s.
+	static bool TerrainImpact(BaseWorld world, vector p, vector v, float drag, out vector hit)
+	{
+		const float DT = 0.02;
+		for (float t = 0; t < 8; t += DT)
+		{
+			vector a = Vector(0, -9.81, 0) - v * (drag * v.Length());
+			p = p + v * DT + a * (0.5 * DT * DT);
+			if (p[1] <= world.GetSurfaceY(p[0], p[2]))
+			{
+				hit = p;
+				return true;
+			}
+			v = v + a * DT;
+		}
+		return false;
+	}
 }
 
 //! Follows some of the rounds the aircraft fires (every m_iEvery-th new round seen near it) to where they stop, and

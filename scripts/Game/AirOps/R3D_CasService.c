@@ -233,6 +233,11 @@ class R3D_CasService
 			flight.SyncZone();
 			if (!flight.m_Mission)
 				continue;
+			if (flight.m_fPilotBy >= 0)
+			{
+				CancelUnflown(key, flight);
+				continue;
+			}
 			Broadcast(key, "CAS mission ended at " + flight.m_sGrid);
 			SCR_EntityHelper.DeleteEntityAndChildren(flight.m_Mission);
 			flight.m_Mission = null;
@@ -253,14 +258,21 @@ class R3D_CasService
 		}
 		if (Now() < flight.m_fPilotBy)
 			return true;
-		flight.SyncZone();
 		run.Finish("no pilot aboard", true);
+		CancelUnflown(key, flight);
+		return false;
+	}
+
+	//! The flight ended before its pilot was ever seen aboard: a failed launch.
+	protected void CancelUnflown(string key, R3D_CasSortie flight)
+	{
+		flight.SyncZone();
 		SCR_EntityHelper.DeleteEntityAndChildren(flight.m_Mission);
 		flight.m_Mission = null;
 		flight.m_fReadyAt = 0;
 		R3D_CasAccess.Refund(flight.m_Funding, m_iCost);
+		flight.m_fPilotBy = -1;
 		Broadcast(key, "CAS cancelled, no pilot available");
-		return false;
 	}
 
 	//! A flight without its caller goes home after a while, so the faction can call another. Until then any other

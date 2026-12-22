@@ -201,6 +201,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 	//! The flight ended mid-attack. A lost aircraft must not keep the trigger held or the round tracker running.
 	override void Stop(R3D_AirMissionRun run)
 	{
+		UnwatchLaunch();
 		if (run.GetAircraft() && run.GetInput())
 			ReleaseWeapons(run);
 		m_fBurstUntil = 0;
@@ -239,6 +240,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 		m_Target = null;	// a replayed mission looks again
 		m_vPassCorr = vector.Zero;
 		m_iShots = 0;
+		UnwatchLaunch();
 		m_iMissilesFired = 0;
 		m_iMissileGroup = -2;
 		m_fGiveUp = run.Now() + m_fTimeout * Math.Max(1, m_iPasses);
@@ -556,6 +558,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 		// The friendly smoke is protected from the rounds, not only from the aim point: stop a burst that is walking
 		// towards it, minimum burst or not.
 		bool smokeHold = m_bRadio && m_fSmokeRadius > 0 && (!m_bHitKnown || ProtectedBySmoke(m_vHit, SMOKE_MARGIN));
+		if (smokeHold)
+			m_fBurstUntil = 0;	// a later burst has to come onto the target again
 		bool inWindow = !m_bGuardHold && !smokeHold && onTarget && slant > 0 && slant <= m_fFireMax;
 		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
 		{
@@ -564,7 +568,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 				m_fBurstUntil = run.Now() + m_fMinBurst;
 			if (!fire && run.Now() < m_fBurstUntil && !m_bGuardHold && !smokeHold && slant >= m_fFireMin)
 				fire = true;
-			Trigger(run, fire);
+			// After a missile attempt the rack may still be on its way back to the gun.
+			Trigger(run, fire && GroupReady(run, m_iWeaponGroup));
 		}
 		else
 		{
@@ -574,7 +579,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 				Trigger(run, false);
 				m_bPressed = false;
 			}
-			else if (inWindow && !m_bReleased)
+			else if (inWindow && !m_bReleased && GroupReady(run, m_iWeaponGroup))
 			{
 				Trigger(run, true);
 				m_bPressed = true;
@@ -680,6 +685,36 @@ class R3D_AirAction_Attack : R3D_AirAction
 		return GroupLoaded(run, group);
 	}
 
+	protected IEntity m_LaunchFrom;	// waiting for this aircraft's missile to leave the rack
+
+	//! The press is only a request. Count the missile when it really leaves.
+	protected void WatchLaunch(IEntity aircraft)
+	{
+		UnwatchLaunch();
+		m_LaunchFrom = aircraft;
+		R3D_StoresFire.s_OnStoreLaunched.Insert(OnMissileLaunched);
+	}
+
+	protected void UnwatchLaunch()
+	{
+		m_LaunchFrom = null;
+		R3D_StoresFire.s_OnStoreLaunched.Remove(OnMissileLaunched);
+	}
+
+	protected void OnMissileLaunched(IEntity aircraft, IEntity projectile, IEntity store)
+	{
+		if (!m_LaunchFrom || aircraft != m_LaunchFrom)
+			return;
+		m_iMissilesFired++;
+		UnwatchLaunch();
+	}
+
+	void ~R3D_AirAction_Attack()
+	{
+		if (R3D_StoresFire.s_OnStoreLaunched)
+			R3D_StoresFire.s_OnStoreLaunched.Remove(OnMissileLaunched);
+	}
+
 	protected bool MissileSelected()
 	{
 		return m_iMissileStep == 1 || m_iMissileStep == 2;
@@ -756,10 +791,10 @@ class R3D_AirAction_Attack : R3D_AirAction
 					ReleaseWeapons(run);
 					return true;
 				}
+				WatchLaunch(run.GetAircraft());
 				input.SetAutopilotFire(true);
-				m_iMissilesFired++;
 				RecordFiredPass();
-				run.Log(string.Format("Attack: missile %1 of %2 fired at %3 m, locked on %4", m_iMissilesFired, m_iMissiles, Math.Round(slant), m_Target));
+				run.Log(string.Format("Attack: missile %1 of %2 fired at %3 m, locked on %4", m_iMissilesFired + 1, m_iMissiles, Math.Round(slant), m_Target));
 				m_iMissileStep = 2;
 				m_fMissileAt = now + 0.3;
 				return true;
@@ -795,9 +830,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 			float tof;
 			vector impact = R3D_GunSolution.PredictImpact(mp, aircraft.GetPhysics().GetVelocity() + md * m_fGunSpeed, m_fGunDrag, m_vAim[1], tof);
 			m_bGunAimed = tof > 0 && !System.IsCLIParam("r3dCasNoGunsight");
-			// the landing point itself holds off the attack line too; only steering needs the path near the target
-			m_vHit = impact;
-			m_bHitKnown = tof > 0;
+			// for the friendly smoke: on the real terrain, and off the attack line too
+			m_bHitKnown = m_fSmokeRadius > 0 && R3D_GunSolution.TerrainImpact(aircraft.GetWorld(), mp, aircraft.GetPhysics().GetVelocity() + md * m_fGunSpeed, m_fGunDrag, m_vHit);
 			if (m_Impacts)
 				m_Impacts.m_vPredictNow = impact;
 			m_vMissDbg = impact - m_vAim;

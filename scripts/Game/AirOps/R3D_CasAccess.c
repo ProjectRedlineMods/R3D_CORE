@@ -124,6 +124,10 @@ class R3D_CasAccess
 		if (!resources || Unlimited(resources))
 			return;
 		float before = base.GetSupplies();
+		// The base may have refilled since. More than fits would be refused as a whole.
+		cost = Math.Min(cost, Math.Floor(base.GetSuppliesMax() - before));
+		if (cost <= 0)
+			return;
 		base.AddSupplies(cost);
 		if (Math.AbsFloat(base.GetSupplies() - before - cost) >= 0.01)
 			Print("R3D CAS: incomplete launch refund at " + base.GetBaseName(), LogLevel.ERROR);
