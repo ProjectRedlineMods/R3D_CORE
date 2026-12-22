@@ -829,7 +829,7 @@ class ADM_AirplaneInput : ScriptComponent
 			angles.Insert(surface.GetAngle());
 		}
 
-		bool changed = Math.AbsFloat(m_fThrustInput - m_fSharedThrust) > 0.001 || m_bParkingBrakeInput != m_bSharedParkingBrake || zeros.Count() != m_aSharedSurfaceZero.Count();
+		bool changed = Math.AbsFloat(m_fThrustInput - m_fSharedThrust) > 0.001 || m_bParkingBrakeInput != m_bSharedParkingBrake || zeros.Count() != m_aSharedSurfaceZero.Count() || angles.Count() != m_aSharedSurfaceAngle.Count();
 		for (int i = 0; !changed && i < zeros.Count(); i++)
 			changed = Math.AbsFloat(zeros[i] - m_aSharedSurfaceZero[i]) > 0.01 || Math.AbsFloat(angles[i] - m_aSharedSurfaceAngle[i]) > 0.05;
 		if (!changed)
@@ -846,7 +846,19 @@ class ADM_AirplaneInput : ScriptComponent
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_ShareLevers(float thrust, bool parkingBrake, array<float> zeros, array<float> angles)
 	{
-		SetSharedLevers(thrust, parkingBrake, zeros, angles);
+		// from a client: replicated to everyone, so it has to fit this aircraft
+		array<ADM_ControlSurface> surfaces = {};
+		GetControlSurfaces(surfaces);
+		if (!zeros || !angles || zeros.Count() != surfaces.Count() || angles.Count() != surfaces.Count() || !R3D_OwnerMoveCheck.IsUsableNumber(thrust))
+			return;
+		foreach (int i, ADM_ControlSurface surface : surfaces)
+		{
+			if (!R3D_OwnerMoveCheck.IsUsableNumber(zeros[i]) || !R3D_OwnerMoveCheck.IsUsableNumber(angles[i]))
+				return;
+			zeros[i] = Math.Clamp(zeros[i], surface.m_fMinAngle, surface.m_fMaxAngle);
+			angles[i] = Math.Clamp(angles[i], surface.m_fMinAngle, surface.m_fMaxAngle);
+		}
+		SetSharedLevers(Math.Clamp(thrust, -1, 1), parkingBrake, zeros, angles);
 	}
 
 	//! Server: store the shared levers and replicate them

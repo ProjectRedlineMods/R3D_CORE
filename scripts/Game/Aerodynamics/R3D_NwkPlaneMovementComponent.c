@@ -24,9 +24,18 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	static const float ROTATION_FADE = 0.08;	// s for the drawn rotation to close about two thirds of the gap
 	static const float SNAP_DISTANCE = 30;		// m off: jumped there instead (teleported, or no update for long)
 
+	[Attribute(defvalue: "500", desc: "Fastest movement the server accepts from the client that simulates it, m/s: well above anything it can reach (see R3D_OwnerMoveCheck)", params: "10 2000")]
+	protected float m_fMaxOwnerSpeed;
+
 	override void OnPostInit(IEntity owner)
 	{
 		m_Owner = owner;
+		if (Replication.IsServer())
+		{
+			m_Check = new R3D_OwnerMoveCheck();
+			m_Check.m_fMaxSpeed = m_fMaxOwnerSpeed;
+			m_Check.Restart(owner.GetOrigin(), vector.Zero, owner.GetWorld().GetWorldTime());
+		}
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
 		
 		SetEventMask(owner, EntityEvent.POSTFRAME);
@@ -178,6 +187,9 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 		auto physics = owner.GetPhysics();
 		if (!physics)
 			return;
+		// while the server simulates or carries it, a client that takes it over starts from where it is now
+		if (m_Check && (m_RplComponent.IsOwner() || owner.GetParent()))
+			m_Check.Restart(owner.GetOrigin(), physics.GetVelocity(), owner.GetWorld().GetWorldTime());
 		// riding on something (a pallet in a cargo slot): the parent carries it, so nothing is streamed or replayed,
 		// and the first update after it is let go starts the interpolation afresh
 		if (owner.GetParent())
@@ -399,8 +411,97 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	[RplRpc(RplChannel.Unreliable, RplRcver.Server)]
 	void Rpc_Server_ReceiveNewStates(vector pos, vector turn, float turnW, vector velocity, vector angularVelocity, float stamp)
 	{
+		if (!m_Check || !m_Owner || m_RplComponent.IsOwner() || m_Owner.GetParent())
+			return;
+		RplIdentity sender = Replication.FindOwner(m_RplComponent.Id());
+		if (sender != m_Sender)
+		{
+			m_Sender = sender;
+			m_Check.NewOwner();
+			m_fRefusedSince = -1;
+		}
+		float now = m_Owner.GetWorld().GetWorldTime();
+		R3D_EMoveCheck result = m_Check.Check(pos, turn, turnW, velocity, angularVelocity, stamp, now);
+		if (result == R3D_EMoveCheck.SKIP)
+			return;
+		if (result == R3D_EMoveCheck.REFUSE)
+		{
+			OnRefused(now);
+			return;
+		}
+		m_fRefusedSince = -1;
+		m_vGoodPos = pos;
+		m_vGoodTurn = turn;
+		m_fGoodTurnW = turnW;
+		m_vGoodVel = velocity;
+		m_bGood = true;
 		ApplyUpdate(pos, turn, turnW, velocity, angularVelocity, stamp);
 		Rpc(Rpc_Broadcast_ReceiveNewStates, pos, turn, turnW, velocity, angularVelocity, stamp);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Server: the updates of a client owner are checked before they are used or passed on (R3D_OwnerMoveCheck). Refused
+	// ones go nowhere; an owner that keeps sending them is put back where the last accepted update had it.
+	protected ref R3D_OwnerMoveCheck m_Check;	// server only
+	protected RplIdentity m_Sender;
+	protected float m_fRefusedSince = -1;		// ms, -1: the last update was accepted
+	protected float m_fNextPutBack;
+	protected bool m_bGood;						// the state below is set
+	protected vector m_vGoodPos;
+	protected vector m_vGoodTurn;
+	protected float m_fGoodTurnW;
+	protected vector m_vGoodVel;
+
+	static const float PUT_BACK_AFTER = 500;	// ms of refused updates
+	static const float PUT_BACK_EVERY = 1000;	// ms
+
+	protected void OnRefused(float now)
+	{
+		if (m_fRefusedSince < 0)
+			m_fRefusedSince = now;
+		if (now - m_fRefusedSince < PUT_BACK_AFTER || now < m_fNextPutBack)
+			return;
+		m_fNextPutBack = now + PUT_BACK_EVERY;
+		Print(string.Format("R3D_NwkPlaneMovementComponent: movement from the owner of %1 refused (%2)", m_Owner, m_Check.m_sWhy), LogLevel.WARNING);
+		if (m_bGood)
+			Rpc(Rpc_Owner_PutBack, m_vGoodPos, m_vGoodTurn, m_fGoodTurnW, m_vGoodVel);
+	}
+
+	//! Server: it is being moved to this place on purpose (game master), so its owner's updates may jump there
+	void AllowJump(vector pos)
+	{
+		if (m_Check && m_Owner)
+			m_Check.AllowJump(pos, m_Owner.GetWorld().GetWorldTime());
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
+	protected void Rpc_Owner_PutBack(vector pos, vector turn, float turnW, vector velocity)
+	{
+		if (!m_Owner || Replication.IsServer() || !m_RplComponent.IsOwner() || m_Owner.GetParent())
+			return;
+		float q[4];
+		q[0] = turn[0];
+		q[1] = turn[1];
+		q[2] = turn[2];
+		q[3] = turnW;
+		vector rot[3];
+		Math3D.QuatToMatrix(q, rot);
+		vector mat[4];
+		mat[0] = rot[0];
+		mat[1] = rot[1];
+		mat[2] = rot[2];
+		mat[3] = pos;
+		BaseGameEntity entity = BaseGameEntity.Cast(m_Owner);
+		if (entity)
+			entity.Teleport(mat);
+		else
+			m_Owner.SetWorldTransform(mat);
+		Physics physics = m_Owner.GetPhysics();
+		if (physics)
+		{
+			physics.SetVelocity(velocity);
+			physics.SetAngularVelocity(vector.Zero);
+		}
 	}
 	
 	// not back to the owner, which sent it (and would discard it): one stream fewer per client-owned aircraft
