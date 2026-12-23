@@ -2635,7 +2635,10 @@ class R3D_AutopilotComponent : ScriptComponent
 		float pushLimit = m_fMaxPush;
 		// once stalled, recovered only 1 deg inside the stall again (with the stall lag's separation counted), so the
 		// pull does not come back while the flow is still coming back
-		bool stalled = !flare && m_bStallProtection && m_Sim && (m_fStallMargin < 0 || (m_bStallLatched && m_fStallMargin < 1));
+		// (just taken over, a new owner or freshly engaged: the latch is not known here, so inside the 1 deg band it
+		// counts as on; the previous owner's recovery is not cut short by a handover)
+		// (no new local here: this function is at Enforce's limit of 64)
+		bool stalled = !flare && m_bStallProtection && m_Sim && (m_fStallMargin < 0 || ((m_bStallLatched || m_bMarginFresh) && m_fStallMargin < 1));
 		m_bStallLatched = stalled;
 		if (stalled)
 		{
@@ -3784,7 +3787,8 @@ class R3D_AutopilotComponent : ScriptComponent
 	}
 	protected float m_fStallMarginSmooth;	// the wing stall margin through 0.5 s, deg
 	protected float m_fStallMarginAt = -1;	// when that was last updated, world s (-1: never)
-	protected float m_fStallLowFor;	// how long the margin has been inside the warning margin, s
+	protected float m_fStallLowFor;
+	protected bool m_bMarginFresh;	// this step's stall margin is the first after a break (engaged, or a new owner)	// how long the margin has been inside the warning margin, s
 
 	//! Turbulence of 1 m/s or more: the extra speed a pilot carries on the approach, half the gust strength (a quarter of the gust peaks), km/h
 	protected float GustSpeedAdd()
@@ -3802,6 +3806,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected float GustFilteredMargin(float raw, float warn, vector vel, float now, float timeSlice)
 	{
 		bool fresh = m_fStallMarginAt < 0 || now - m_fStallMarginAt > 0.5;
+		m_bMarginFresh = fresh;
 		m_fStallMarginAt = now;
 		if (raw < warn)
 			m_fStallLowFor += timeSlice;
