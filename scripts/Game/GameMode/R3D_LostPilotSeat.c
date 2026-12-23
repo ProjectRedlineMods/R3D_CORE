@@ -1,7 +1,7 @@
 //! A player who loses connection keeps their character for a while (vanilla reconnect, about two minutes), and with it
 //! the seat. In an aircraft that kept everybody else from the controls. The seat still waits for its pilot, but as soon
-//! as another player of their side is aboard, or stands at the cockpit, the character makes room: it moves to a free passenger seat,
-//! or out beside the aircraft when there is none and it is parked. A pilot who reconnects gets the character back there.
+//! as a friendly player is aboard, or stands at the cockpit, the character makes room: it moves to a free passenger
+//! seat, or out beside the aircraft when there is none and it is parked. A pilot who reconnects gets it back there.
 class R3D_LostPilotSeat
 {
 	static const float NEAR = 8;			// m from the lost pilot: a player at the cockpit
@@ -51,7 +51,9 @@ class R3D_LostPilotSeat
 	{
 		Faction lostFaction = SCR_FactionManager.SGetFaction(lost);
 		Faction otherFaction = SCR_FactionManager.SGetFaction(other);
-		return lostFaction == otherFaction || (lostFaction && otherFaction && lostFaction.IsFactionFriendly(otherFaction));
+		if (!lostFaction || !otherFaction)
+			return lostFaction == otherFaction;
+		return lostFaction.IsFactionFriendly(otherFaction);	// asked for the same side too: a side can be hostile to itself
 	}
 
 	//! A living friendly player is aboard, or on foot at the cockpit
