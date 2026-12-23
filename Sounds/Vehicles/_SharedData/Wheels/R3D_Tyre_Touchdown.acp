@@ -19,7 +19,7 @@ AudioClass {
    pi {
     1 0
    }
-   volume_dB 2
+   volume_dB -4
    outState 38923
    outStatePort 70663
   }
@@ -42,7 +42,7 @@ AudioClass {
    pi {
     1 0
    }
-   volume_dB 5
+   volume_dB -1
    outState 38923
    outStatePort 70663
   }
@@ -65,7 +65,7 @@ AudioClass {
    pi {
     1 0
    }
-   volume_dB 8
+   volume_dB 2
    outState 38923
    outStatePort 70663
   }
