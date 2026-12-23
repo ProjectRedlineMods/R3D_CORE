@@ -19,7 +19,7 @@ AudioClass {
    pi {
     1 0
    }
-   volume_dB -6
+   volume_dB -4
    outState 38923
    outStatePort 70663
   }
@@ -42,7 +42,7 @@ AudioClass {
    pi {
     1 0
    }
-   volume_dB 0
+   volume_dB -1
    outState 38923
    outStatePort 70663
   }
@@ -65,7 +65,7 @@ AudioClass {
    pi {
     1 0
    }
-   volume_dB 6
+   volume_dB 2
    outState 38923
    outStatePort 70663
   }
@@ -155,11 +155,33 @@ AudioClass {
   }
  }
  amplitudes {
-  AmplitudeClass : "{6AF012E167B3F145}Sounds/_SharedData/Configs/Amplitude/_SharedData/Amplitude_-25LUFS_to_-20LUFS.conf" {
+  AmplitudeClass {
    id 237587
+   name "Amplitude Touchdown"
    version 5
    tl -1102 -1641
-   parent "{6AF012E167B3F145}Sounds/_SharedData/Configs/Amplitude/_SharedData/Amplitude_-25LUFS_to_-20LUFS.conf"
+   curve Custom
+   AttenuationCurve {
+    CurvePoint "1" {
+     X 25
+     Y 1
+    }
+    CurvePoint "2" {
+     X 100
+     Y 0.75
+    }
+    CurvePoint "3" {
+     X 250
+     Y 0.4
+    }
+    CurvePoint "4" {
+     X 500
+     Y 0.15
+    }
+    CurvePoint "5" {
+     X 900
+    }
+   }
   }
  }
  frequency {
