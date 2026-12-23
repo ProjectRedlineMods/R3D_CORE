@@ -87,8 +87,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected float m_fMainAreaNow;
 	protected float m_fMainWingZ = 1e9;
 	protected float m_fMainWingAR;
-	protected vector m_vPitchTorqueSum;	// the pitching moments applied last step (world, N m), for GetAeroMomentAbout
-	protected vector m_vPitchTorqueNow;
+	protected vector m_vPitchTorqueNow;	// the pitching moments applied this step so far (world, N m); read between steps by GetAeroMomentAbout
 
 	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Measure each wing section's angle of attack against its own surface (the flow across the section's normal), not against the aircraft's up axis. An upright section (a fin) then answers to sideslip, as a fin does; off, it takes the aircraft's pitch for its angle of attack, so a single fin pushes sideways whenever the nose is raised (two mirrored fins cancel). Level sections are unchanged apart from dihedral, which now adds its roll response to sideslip. Off: as before (aircraft tuned around it). Fins need a symmetric lift curve with this on")]
 	protected bool m_bSectionAoA;
@@ -369,7 +368,6 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			m_fMainWingCL = m_fMainLiftSum / m_fMainQSSum;
 		m_fMainLiftSum = 0;
 		m_fMainQSSum = 0;
-		m_vPitchTorqueSum = m_vPitchTorqueNow;
 		m_vPitchTorqueNow = vector.Zero;
 		if (m_fMainWingZ < 1e8 || !m_Wings)
 			return;
@@ -475,7 +473,10 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		vector sum;
 		for (int i = 0; i < m_vDebugForces.Count() && i < m_vDebugForcePos.Count(); i++)
 			sum += (m_vDebugForcePos[i] - point) * m_vDebugForces[i];
-		return sum + m_vPitchTorqueSum;	// the wing's own pitching moments: a pure torque, the same about any point
+		// the wing's own pitching moments, from the same step as the forces (read between steps, both are the last
+		// step's whole; the previous step's torque was used before, mixing two steps): a pure torque, the same about
+		// any point
+		return sum + m_vPitchTorqueNow;
 	}
 
 	//! Load factor of the last simulated step, g: the aerodynamic forces (wing sections, fuselage, gear; not thrust)
