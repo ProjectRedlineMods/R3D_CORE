@@ -99,6 +99,28 @@ class R3D_AirResupplyCatalog
 		return s_aAircraft;
 	}
 
+	//! The entry for this prefab, else for the nearest prefab it inherits from (paint variants use the settings of the
+	//! aircraft they are made from), or null
+	static R3D_AirResupplyAircraft FindForPrefab(ResourceName prefab)
+	{
+		array<ref R3D_AirResupplyAircraft> all = GetAll();
+		Resource res = Resource.Load(prefab);
+		if (!all || all.IsEmpty() || !res || !res.IsValid())
+			return null;
+		BaseContainer source = res.GetResource().ToBaseContainer();
+		while (source)
+		{
+			ResourceName name = source.GetResourceName();
+			foreach (R3D_AirResupplyAircraft a : all)
+			{
+				if (a.m_sPrefab == name)
+					return a;
+			}
+			source = source.GetAncestor();
+		}
+		return null;
+	}
+
 	//! Best aircraft for a faction (highest priority), or null
 	static R3D_AirResupplyAircraft FindFor(string factionKey)
 	{

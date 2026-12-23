@@ -14,23 +14,36 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 	
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (Replication.IsServer())
+		if (!Replication.IsServer())
+			return;
+		if (idx >= 0)
 		{
 			m_AirplaneController.Rpc_Server_ToggleEngine(idx);
+			return;
 		}
+		// one switch for every engine does what its label says to all of them: stops the running ones, or starts them
+		bool on = IsAnyOn();
+		foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
+		{
+			if (engine.GetEngineStatus() == on)
+				m_AirplaneController.Rpc_Server_ToggleEngine(engine.GetIndex());
+		}
+	}
+
+	//! Any engine of this switch running
+	protected bool IsAnyOn()
+	{
+		foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
+		{
+			if ((idx < 0 || engine.GetIndex() == idx) && engine.GetEngineStatus())
+				return true;
+		}
+		return false;
 	}
 	
 	override bool GetActionNameScript(out string outName)
 	{
-		bool myEngineOn = false;
-		
-		foreach(ADM_EngineComponent engine : m_AirplaneController.GetEngines())
-		{
-			if (idx < 0 || engine.GetIndex() == idx)
-				myEngineOn = engine.GetEngineStatus();
-		}
-		
-		if (myEngineOn)
+		if (IsAnyOn())
 		{
 			outName = "Stop Engine";
 			if (idx != -1) outName += string.Format(" %1", idx);
@@ -45,18 +58,24 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 	
 	override bool CanBePerformedScript(IEntity user)
 	{
+		// one switch for every engine (idx -1) still works for the good ones when another has failed
+		bool usable;
+		string why;
 		foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
 		{
-			if ((idx < 0 || engine.GetIndex() == idx) && !engine.GetEngineStatus() && engine.IsFailed())
-			{
-				SetCannotPerformReason("Engine damaged");
-				return false;
-			}
-			if ((idx < 0 || engine.GetIndex() == idx) && !engine.GetEngineStatus() && !engine.HasFuel())
-			{
-				SetCannotPerformReason("No fuel");
-				return false;
-			}
+			if (idx >= 0 && engine.GetIndex() != idx)
+				continue;
+			if (engine.GetEngineStatus() || (!engine.IsFailed() && engine.HasFuel()))
+				usable = true;
+			else if (engine.IsFailed())
+				why = "Engine damaged";
+			else if (why.IsEmpty())
+				why = "No fuel";
+		}
+		if (!usable && !why.IsEmpty())
+		{
+			SetCannotPerformReason(why);
+			return false;
 		}
 		return m_AirplaneController.GetAPUStatus();
 	}
