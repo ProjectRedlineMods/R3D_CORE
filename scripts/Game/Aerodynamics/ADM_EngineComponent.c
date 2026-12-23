@@ -67,6 +67,9 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	
 	[RplProp()]
 	private bool m_bIsEngineOn;
+
+	[RplProp()]
+	protected bool m_bUpToSpeed;	// the authority's engine has reached idle: see EOnFrame
 	
 	[Attribute()]
 	protected float m_fMinRPM;
@@ -273,17 +276,23 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		{
 			m_bFirstFrameDone = true;
 			if (m_bIsEngineOn && m_RplComponent && m_RplComponent.IsProxy())
-			{
-				m_fPower = Math.Clamp(m_fThrottle, 0, 1);
-				m_fRPM = m_fMinRPM + (m_fMaxRPM - m_fMinRPM) * m_fPower;
-				if (m_fMaxPitch > m_fIdlePitch)
-					m_fPitch = m_fIdlePitch + (m_fMaxPitch - m_fIdlePitch) * m_fPower;
-			}
+				TakeRunningSpeed();
 		}
+
+		// the same when the engine state arrives after the first frame (joining a running game): the authority's engine is
+		// already at idle and this one has barely turned. In a normal start both get there together.
+		bool isProxy = m_RplComponent && m_RplComponent.IsProxy();
+		if (isProxy && m_bUpToSpeed && m_bIsEngineOn && m_fRPM < m_fMinRPM * 0.8)
+			TakeRunningSpeed();
 
 		UpdatePower(timeSlice);
 		UpdateRPM(timeSlice);
 		UpdatePitch(timeSlice);
+		if (!isProxy && m_bUpToSpeed != IsAtIdle())
+		{
+			m_bUpToSpeed = IsAtIdle();
+			Replication.BumpMe();
+		}
 		if (m_fRPM > 0)
 		{
 			float turn = m_fRPM * 6 * timeSlice; // 1 rpm = 6 deg/s
@@ -488,6 +497,15 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	float GetPower()
 	{
 		return m_fPower;
+	}
+
+	//! RPM, power and blade angle of an engine that has been running at the current throttle
+	protected void TakeRunningSpeed()
+	{
+		m_fPower = Math.Clamp(m_fThrottle, 0, 1);
+		m_fRPM = m_fMinRPM + (m_fMaxRPM - m_fMinRPM) * m_fPower;
+		if (m_fMaxPitch > m_fIdlePitch)
+			m_fPitch = m_fIdlePitch + (m_fMaxPitch - m_fIdlePitch) * m_fPower;
 	}
 
 	//! Moves m_fRPM toward its target: spools up to idle after start, follows the spooled power, winds down after shutdown
