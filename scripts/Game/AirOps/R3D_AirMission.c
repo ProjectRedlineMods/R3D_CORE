@@ -143,10 +143,12 @@ class R3D_AirAction_Engines : R3D_AirAction
 
 	protected static const float START_TIME = 240;	// longest spool-up it waits for, seconds (An-12B: 120)
 	protected float m_fGiveUp;
+	protected float m_fReadyAt;	// not done before this: the aircraft's own start time (its start sound runs that long)
 
 	override void Begin(R3D_AirMissionRun run)
 	{
 		m_fGiveUp = run.Now() + START_TIME;
+		m_fReadyAt = 0;
 		ADM_AirplaneControllerComponent c = GetController(run);
 		if (!c || !run.OnGround())
 		{
@@ -159,18 +161,21 @@ class R3D_AirAction_Engines : R3D_AirAction
 			c.StopEngines();
 			return;
 		}
+		if (!c.IsAnyEngineOn() && run.GetAutopilot())
+			m_fReadyAt = run.Now() + run.GetAutopilot().GetEngineStartTime();
 		c.StartEngines();
 		if (!c.IsAnyEngineOn())
 		{
 			run.Fail("Engines: none starts (no fuel, or failed)");
 			m_fGiveUp = 0;
+			m_fReadyAt = 0;
 		}
 	}
 
 	override bool Update(R3D_AirMissionRun run)
 	{
 		ADM_AirplaneControllerComponent c = GetController(run);
-		if (!c || !m_bOn || c.AreEnginesAtIdle())
+		if (!c || !m_bOn || (c.AreEnginesAtIdle() && run.Now() >= m_fReadyAt))
 			return true;
 		if (run.Now() < m_fGiveUp)
 			return false;
