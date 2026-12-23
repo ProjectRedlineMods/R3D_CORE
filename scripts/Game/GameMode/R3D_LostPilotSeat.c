@@ -6,6 +6,7 @@ class R3D_LostPilotSeat
 {
 	static const float NEAR = 8;			// m from the lost pilot: a player at the cockpit
 	static const float PARKED_SPEED = 1;	// m/s
+	static const float CABIN_HALF_WIDTH = 3;	// m from the centre line
 	static const float GROUND_HEIGHT = 6;	// m, as in R3D_AirMission
 
 	//! Server, once a second for each character waiting for its player
@@ -19,6 +20,9 @@ class R3D_LostPilotSeat
 			return;
 		IEntity aircraft = CompartmentAccessComponent.GetVehicleIn(character);
 		if (!aircraft || !aircraft.FindComponent(ADM_AirplaneControllerComponent) || !IsWanted(character, aircraft))
+			return;
+		// vanilla throws somebody hostile to the vehicle's side out when they change seats, also in flight
+		if (IsHostile(SCR_FactionManager.SGetFaction(character), SCR_FactionManager.SGetFaction(aircraft)))
 			return;
 
 		if (MoveToFreeSeat(access, aircraft))
@@ -53,7 +57,22 @@ class R3D_LostPilotSeat
 		Faction otherFaction = SCR_FactionManager.SGetFaction(other);
 		if (!lostFaction || !otherFaction)
 			return lostFaction == otherFaction;
-		return lostFaction.IsFactionFriendly(otherFaction);	// asked for the same side too: a side can be hostile to itself
+		return !IsHostile(lostFaction, otherFaction);
+	}
+
+	//! Either way round: hostility can be one-sided, and a side can be hostile to itself
+	protected static bool IsHostile(Faction a, Faction b)
+	{
+		return a && b && (a.IsFactionEnemy(b) || b.IsFactionEnemy(a));
+	}
+
+	//! Standing in the cabin or cargo bay, without a seat
+	protected static bool IsInside(IEntity aircraft, IEntity other)
+	{
+		vector mins, maxs;
+		aircraft.GetBounds(mins, maxs);
+		vector pos = aircraft.CoordToLocal(other.GetOrigin());
+		return Math.AbsFloat(pos[0]) < CABIN_HALF_WIDTH && pos[1] > mins[1] && pos[1] < maxs[1] && pos[2] > mins[2] && pos[2] < maxs[2];
 	}
 
 	//! A living friendly player is aboard, or on foot at the cockpit
@@ -70,7 +89,7 @@ class R3D_LostPilotSeat
 			IEntity vehicle = CompartmentAccessComponent.GetVehicleIn(other);
 			if (vehicle == aircraft)
 				return true;
-			if (!vehicle && vector.DistanceSq(other.GetOrigin(), lost.GetOrigin()) < NEAR * NEAR)
+			if (!vehicle && (vector.DistanceSq(other.GetOrigin(), lost.GetOrigin()) < NEAR * NEAR || IsInside(aircraft, other)))
 				return true;
 		}
 		return false;
