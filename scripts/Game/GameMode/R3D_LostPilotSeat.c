@@ -66,13 +66,31 @@ class R3D_LostPilotSeat
 		return a && b && (a.IsFactionEnemy(b) || b.IsFactionEnemy(a));
 	}
 
-	//! Standing in the cabin or cargo bay, without a seat
+	//! Standing in the cabin or cargo bay, without a seat. Not for an aircraft without passenger seats: nobody can stand
+	//! in it, only walk under its tail
 	protected static bool IsInside(IEntity aircraft, IEntity other)
 	{
+		if (!HasPassengerSeats(aircraft))
+			return false;
 		vector mins, maxs;
 		aircraft.GetBounds(mins, maxs);
 		vector pos = aircraft.CoordToLocal(other.GetOrigin());
 		return Math.AbsFloat(pos[0]) < CABIN_HALF_WIDTH && pos[1] > mins[1] && pos[1] < maxs[1] && pos[2] > mins[2] && pos[2] < maxs[2];
+	}
+
+	protected static bool HasPassengerSeats(IEntity aircraft)
+	{
+		SCR_BaseCompartmentManagerComponent seats = SCR_BaseCompartmentManagerComponent.Cast(aircraft.FindComponent(SCR_BaseCompartmentManagerComponent));
+		if (!seats)
+			return false;
+		array<BaseCompartmentSlot> slots = {};
+		seats.GetCompartments(slots);
+		foreach (BaseCompartmentSlot slot : slots)
+		{
+			if (slot.GetType() == ECompartmentType.CARGO)
+				return true;
+		}
+		return false;
 	}
 
 	//! A living friendly player is aboard, or on foot at the cockpit
