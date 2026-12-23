@@ -174,9 +174,11 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	}
 	
 	//------------------------------------------------------------------------------------------------
-	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	//! Server only: called by the cockpit actions, which check whether it is allowed. Not a remote call.
 	void Rpc_Server_ToggleEngine(int idx)
 	{
+		if (!Replication.IsServer())
+			return;
 		foreach(ADM_EngineComponent engine : m_Engines)
 		{
 			if (idx < 0 || engine.GetIndex() == idx)
@@ -202,9 +204,11 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	}
 	
 	//------------------------------------------------------------------------------------------------
-	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	//! Server only: called by the cockpit actions, which check whether it is allowed. Not a remote call.
 	void Rpc_Server_ToggleAPU()
 	{
+		if (!Replication.IsServer())
+			return;
 		m_bIsAPUOn = !m_bIsAPUOn;
 		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
 		int sig_idx = sigs.AddOrFindMPSignal("AircraftIsAPUOn", 0, 30, 0, SignalCompressionFunc.Bool);
@@ -213,9 +217,11 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	}
 	
 	//------------------------------------------------------------------------------------------------
-	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	//! Server only: called by the cockpit actions, which check whether it is allowed. Not a remote call.
 	void Rpc_Server_TogglePower()
 	{
+		if (!Replication.IsServer())
+			return;
 		m_bIsPowerOn = !m_bIsPowerOn;
 		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
 		int sig_idx = sigs.AddOrFindMPSignal("AircraftIsPowerOn", 0, 30, 0, SignalCompressionFunc.Bool);
@@ -224,9 +230,12 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	}
 	
 	//------------------------------------------------------------------------------------------------
-	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	//! Server only: called by the cockpit actions and the ramp, which check whether it is allowed. Not a remote call: as one
+	//! it let the owner's machine set any signal, and add names to the replicated lists without end.
 	void Rpc_Server_SetSignalValue(string name, float value)
 	{
+		if (!Replication.IsServer())
+			return;
 		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
 		int sig_idx = sigs.AddOrFindMPSignal(name, 0, 30, 0, SignalCompressionFunc.None);
 		if (sig_idx < 0)
