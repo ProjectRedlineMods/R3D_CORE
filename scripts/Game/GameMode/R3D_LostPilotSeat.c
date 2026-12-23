@@ -19,7 +19,13 @@ class R3D_LostPilotSeat
 		if (!access || access.IsGettingIn() || access.IsGettingOut() || !PilotCompartmentSlot.Cast(access.GetCompartment()))
 			return;
 		IEntity aircraft = CompartmentAccessComponent.GetVehicleIn(character);
-		if (!aircraft || !aircraft.FindComponent(ADM_AirplaneControllerComponent) || !IsWanted(character, aircraft))
+		if (!aircraft || !aircraft.FindComponent(ADM_AirplaneControllerComponent))
+			return;
+		// a game master who took over the character keeps the seat
+		if (SCR_PossessingManagerComponent.GetPlayerIdFromControlledEntity(character) > 0)
+			return;
+		bool atCockpit = IsWanted(character, aircraft, false);
+		if (!atCockpit && !IsWanted(character, aircraft, true))
 			return;
 		// vanilla throws somebody hostile to the vehicle's side out when they change seats, also in flight
 		if (IsHostile(SCR_FactionManager.SGetFaction(character), SCR_FactionManager.SGetFaction(aircraft)))
@@ -27,7 +33,7 @@ class R3D_LostPilotSeat
 
 		if (MoveToFreeSeat(access, aircraft))
 			return;
-		if (IsParked(aircraft))
+		if (atCockpit && IsParked(aircraft))
 			access.GetOutVehicle(EGetOutType.TELEPORT, -1, ECloseDoorAfterActions.INVALID, false);
 	}
 
@@ -66,35 +72,17 @@ class R3D_LostPilotSeat
 		return a && b && (a.IsFactionEnemy(b) || b.IsFactionEnemy(a));
 	}
 
-	//! Standing in the cabin or cargo bay, without a seat. Not for an aircraft without passenger seats: nobody can stand
-	//! in it, only walk under its tail
+	//! Standing in the cabin or cargo bay, without a seat. Also true under the tail
 	protected static bool IsInside(IEntity aircraft, IEntity other)
 	{
-		if (!HasPassengerSeats(aircraft))
-			return false;
 		vector mins, maxs;
 		aircraft.GetBounds(mins, maxs);
 		vector pos = aircraft.CoordToLocal(other.GetOrigin());
 		return Math.AbsFloat(pos[0]) < CABIN_HALF_WIDTH && pos[1] > mins[1] && pos[1] < maxs[1] && pos[2] > mins[2] && pos[2] < maxs[2];
 	}
 
-	protected static bool HasPassengerSeats(IEntity aircraft)
-	{
-		SCR_BaseCompartmentManagerComponent seats = SCR_BaseCompartmentManagerComponent.Cast(aircraft.FindComponent(SCR_BaseCompartmentManagerComponent));
-		if (!seats)
-			return false;
-		array<BaseCompartmentSlot> slots = {};
-		seats.GetCompartments(slots);
-		foreach (BaseCompartmentSlot slot : slots)
-		{
-			if (slot.GetType() == ECompartmentType.CARGO)
-				return true;
-		}
-		return false;
-	}
-
 	//! A living friendly player is aboard, or on foot at the cockpit
-	protected static bool IsWanted(IEntity lost, IEntity aircraft)
+	protected static bool IsWanted(IEntity lost, IEntity aircraft, bool standingInside)
 	{
 		array<int> players = {};
 		PlayerManager manager = GetGame().GetPlayerManager();
@@ -107,7 +95,7 @@ class R3D_LostPilotSeat
 			IEntity vehicle = CompartmentAccessComponent.GetVehicleIn(other);
 			if (vehicle == aircraft)
 				return true;
-			if (!vehicle && (vector.DistanceSq(other.GetOrigin(), lost.GetOrigin()) < NEAR * NEAR || IsInside(aircraft, other)))
+			if (!vehicle && (vector.DistanceSq(other.GetOrigin(), lost.GetOrigin()) < NEAR * NEAR || (standingInside && IsInside(aircraft, other))))
 				return true;
 		}
 		return false;
