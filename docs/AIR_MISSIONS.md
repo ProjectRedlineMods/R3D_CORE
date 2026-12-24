@@ -110,8 +110,9 @@ skip the debit. Override the defaults in the server profile's `R3D_CAS.json` wit
 An aircraft mod joins the radio menu with its own files. Nothing in Core changes.
 
 1. Make a mission prefab that inherits `R3D_AirMission_CAS.et`. Set the aircraft, its speeds, heights and
-   route points, and the settings of its Attack action (gun values, missile group). Keep the four waypoints, with
-   the Attack action at the second.
+   route points, and the settings of its Attack action (a weapon group that holds only a gun, its muzzle speed and drag, missile
+   group; leave the group empty for a gun-only aircraft). Keep the four waypoints and the single Attack action at
+   the second.
 2. Make a `.conf` of type `R3D_AirSupportAircraft`: aircraft prefab, display name, faction keys (empty = every
    faction), priority, crew prefab and the mission prefab. All of these except factions and priority are required.
    An incomplete entry is skipped with a warning in the log.

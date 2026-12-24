@@ -20,6 +20,8 @@ class R3D_AirSupportAircraft
 	[Attribute("", UIWidgets.ResourceNamePicker, "Mission prefab derived from the base air support route", "et")]
 	ResourceName m_sMissionPrefab;
 
+	bool m_bHasMissiles;	// read from the mission's Attack action when the entry is loaded
+
 	bool UsableBy(string factionKey)
 	{
 		return !m_aFactions || m_aFactions.IsEmpty() || m_aFactions.Contains(factionKey);
@@ -41,26 +43,49 @@ class R3D_AirSupportCatalog
 		return type && type.IsInherited(expected);
 	}
 
-	//! Reject unusable entries before priority selection so another mod can still serve the faction.
-	//! The radio needs four waypoints, with an Attack action at the second
-	protected static bool HasRoute(ResourceName prefab)
+	//! The radio needs four waypoints and one Attack action, at the second: it sets that action from the request.
+	//! Notes whether the aircraft carries missiles.
+	protected static string CheckRoute(R3D_AirSupportAircraft aircraft)
 	{
-		Resource res = Resource.Load(prefab);
+		Resource res = Resource.Load(aircraft.m_sMissionPrefab);
 		BaseContainerList points = res.GetResource().ToEntitySource().GetObjectArray("m_aWaypoints");
 		if (!points || points.Count() < 4)
-			return false;
-		BaseContainerList actions = points.Get(1).GetObjectArray("m_aActions");
-		if (!actions)
-			return false;
-		for (int i = 0; i < actions.Count(); i++)
+			return "the mission needs four waypoints: " + aircraft.m_sMissionPrefab;
+		BaseContainer attack;
+		int attackAt, attacks;
+		for (int p = 0; p < points.Count(); p++)
 		{
-			typename type = actions.Get(i).GetClassName().ToType();
-			if (type && type.IsInherited(R3D_AirAction_Attack))
-				return true;
+			BaseContainerList actions = points.Get(p).GetObjectArray("m_aActions");
+			if (!actions)
+				continue;
+			for (int i = 0; i < actions.Count(); i++)
+			{
+				typename type = actions.Get(i).GetClassName().ToType();
+				if (!type || !type.IsInherited(R3D_AirAction_Attack))
+					continue;
+				attack = actions.Get(i);
+				attackAt = p;
+				attacks++;
+			}
 		}
-		return false;
+		if (attacks != 1 || attackAt != 1)
+			return "the mission needs one Attack action, at the second waypoint: " + aircraft.m_sMissionPrefab;
+		int weapon;
+		float gunSpeed;
+		string missiles;
+		int missileCount;
+		attack.Get("m_eWeapon", weapon);
+		attack.Get("m_fGunSpeed", gunSpeed);
+		attack.Get("m_sMissileGroup", missiles);
+		// friendly smoke is protected by where the rounds land, which needs the gun's values
+		if (weapon != R3D_EAirAttackWeapon.TRIGGER_HELD || gunSpeed <= 0)
+			return "the Attack action needs a gun (trigger held) and its muzzle speed: " + aircraft.m_sMissionPrefab;
+		attack.Get("m_iMissiles", missileCount);
+		aircraft.m_bHasMissiles = !missiles.IsEmpty() && missileCount > 0;
+		return "";
 	}
 
+	//! Reject unusable entries before priority selection so another mod can still serve the faction.
 	protected static string Validate(R3D_AirSupportAircraft aircraft)
 	{
 		if (!aircraft)
@@ -79,9 +104,7 @@ class R3D_AirSupportCatalog
 			return "missing or invalid crew character prefab " + aircraft.m_sCrewPrefab;
 		if (!IsPrefabOfType(aircraft.m_sMissionPrefab, R3D_AirMissionEntity))
 			return "expected an R3D_AirMissionEntity prefab " + aircraft.m_sMissionPrefab;
-		if (!HasRoute(aircraft.m_sMissionPrefab))
-			return "the mission needs four waypoints with an Attack action at the second: " + aircraft.m_sMissionPrefab;
-		return "";
+		return CheckRoute(aircraft);
 	}
 
 	static array<ref R3D_AirSupportAircraft> GetAll()

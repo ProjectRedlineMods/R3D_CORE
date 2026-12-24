@@ -367,14 +367,13 @@ class R3D_CasService
 			return "Check the target grid and request options";
 
 		order.m_sFactionKey = key;
+		if (!aircraft.m_bHasMissiles)
+			order.m_bGunsOnly = true;
 		ref R3D_CasOrder review = pending;
-		if (op == R3D_ECasRequest.CLEAR && (!review || review.m_sFactionKey != key))
-		{
-			pending = null;
-			return "Request a fresh check.";	// an approval belongs to the check it answers
-		}
 		bool cleared = op == R3D_ECasRequest.CLEAR && review && review.m_sFactionKey == key && Now() <= review.m_fExpires && order.Matches(review);
 		pending = null;
+		if (op == R3D_ECasRequest.CLEAR && !cleared)
+			return "Approval expired or the request changed. Request a fresh check.";
 		float guard = 150;
 		if (order.CanUseMissiles())
 			guard = 300;

@@ -34,7 +34,7 @@ class R3D_CargoOffloadComponent : ScriptGameComponent
 	[Attribute("250", UIWidgets.EditBox, "Supplies one pallet stands for")]
 	protected int m_iSuppliesPerPallet;
 
-	[Attribute("0 0 0", UIWidgets.EditBox, "Inside of the aircraft for finding players on board: low corner, aircraft model space (ramp included)")]
+	[Attribute("0 0 0", UIWidgets.EditBox, "Inside of the aircraft for finding players on board: low corner, aircraft model space, ramp included (both corners 0 0 0: only seated players and those moving with the aircraft are found)")]
 	protected vector m_vInsideMin;
 
 	[Attribute("0 0 0", UIWidgets.EditBox, "Inside of the aircraft: high corner, aircraft model space")]
@@ -82,6 +82,8 @@ class R3D_CargoOffloadComponent : ScriptGameComponent
 	//! A world point is inside (or on the ramp of) the aircraft
 	bool IsInside(vector world)
 	{
+		if (m_vInsideMin == vector.Zero && m_vInsideMax == vector.Zero)
+			return false;	// not set
 		vector l = GetOwner().CoordToLocal(world);
 		for (int a = 0; a < 3; a++)
 		{
