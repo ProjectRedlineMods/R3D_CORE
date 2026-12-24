@@ -31,6 +31,7 @@ class ADM_ControlSurface
 	bool m_bWritesSignal = true;	// false when a later surface writes the same signal (see ADM_FixedWingSimulation)
 	float m_fCurAngle = 0;
 	float m_fZeroAngle = 0; // zero input angle, trim
+	bool m_bStickFromTrim;	// a player flies: the stick deflects the surface from its trimmed angle (see Update)
 	
 	void ResetZeroAngle()
 	{
@@ -54,6 +55,11 @@ class ADM_ControlSurface
 		if (input == 0 && !m_bAutoZero)
 			targetAngle = m_fCurAngle;
 		
+		// A stick that is a little off centre asks for a little more or less than the trimmed angle. Counted from 0, the
+		// slightest movement of an analog stick dropped all the trim. Full stick is the full angle either way.
+		if (input != 0 && m_bAutoZero && m_bStickFromTrim && !trim)
+			targetAngle += m_fZeroAngle * (1 - Math.AbsFloat(input));
+
 		// trim moves the neutral angle only while the stick is deflected: with the stick released and the trim still
 		// held, moving both by the same step never closed the gap, and the trim ran away to its limit
 		bool trimming = trim && input != 0;
@@ -78,6 +84,16 @@ class ADM_ControlSurface
 		m_fCurAngle = Math.Clamp(m_fCurAngle, m_fMinAngle, m_fMaxAngle);
 	}
 	
+	static const float TRIM_SWITCH_TIME = 5;	// s a held trim switch takes from neutral to the larger limit
+
+	//! Trim switch: moves the neutral angle, whatever the stick does. trim -1..1 in the direction of the stick's input
+	void MoveTrim(float trim, float timeSlice)
+	{
+		if (m_bInvertInput)
+			trim *= -1;
+		m_fZeroAngle = Math.Clamp(m_fZeroAngle + trim * Math.Max(Math.AbsFloat(m_fMinAngle), Math.AbsFloat(m_fMaxAngle)) / TRIM_SWITCH_TIME * timeSlice, m_fMinAngle, m_fMaxAngle);
+	}
+
 	float GetAngle()
 	{
 		return m_fCurAngle;

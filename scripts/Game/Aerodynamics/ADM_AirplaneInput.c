@@ -338,6 +338,65 @@ class ADM_AirplaneInput : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// Joystick: throttle lever and trim switches
+	protected ref R3D_ThrottleLever m_ThrottleLever = new R3D_ThrottleLever();
+	protected bool m_bStickFromTrim;
+
+	protected bool IsAutopilotEngaged()
+	{
+		if (!m_Autopilot)
+			m_Autopilot = R3D_AutopilotComponent.Cast(GetOwner().FindComponent(R3D_AutopilotComponent));
+		return m_Autopilot && m_Autopilot.IsEngaged();
+	}
+
+	void ThrottleLeverInput(float lever = 0.0, EActionTrigger reason = 0)
+	{
+		if (!IsControlActive()) return;
+
+		lever = Math.Clamp(lever, 0, 1);
+		bool autopilot = IsAutopilotEngaged();
+		if (!m_ThrottleLever.Takes(lever, m_fThrustInput, autopilot, GetGame().GetWorld().GetWorldTime() / 1000.0))
+			return;
+		if (autopilot)
+			m_Autopilot.PilotTookOver();
+		m_fIdleGateStart = -1;
+		m_fThrustInput = lever;
+	}
+
+	//! Each frame where the aircraft is simulated: the trim switches, and whether the stick counts from the trimmed angle.
+	//! The autopilot and the automatic fly-up keep steering from the untrimmed angle, which their gains are set for.
+	protected void UpdateTrimSwitches(InputManager inputManager, bool playerFlies, float timeSlice)
+	{
+		bool fromTrim = playerFlies && !IsAutopilotEngaged() && !(m_TerrainAwareness && m_TerrainAwareness.OverridesInput(ADM_InputType.Elevator));
+		float pitch, roll, yaw;
+		if (fromTrim && inputManager)
+		{
+			pitch = inputManager.GetActionValue("R3D_AirplaneTrimPitch");
+			roll = inputManager.GetActionValue("R3D_AirplaneTrimRoll");
+			yaw = inputManager.GetActionValue("R3D_AirplaneTrimYaw");
+		}
+		if (fromTrim == m_bStickFromTrim && pitch == 0 && roll == 0 && yaw == 0)
+			return;
+		m_bStickFromTrim = fromTrim;
+
+		array<ADM_ControlSurface> surfaces = {};
+		GetControlSurfaces(surfaces);
+		foreach (ADM_ControlSurface surface : surfaces)
+		{
+			surface.m_bStickFromTrim = fromTrim;
+			float trim = 0;
+			if (surface.m_Type == ADM_InputType.Elevator)
+				trim = pitch;
+			else if (surface.m_Type == ADM_InputType.Aileron)
+				trim = roll;
+			else if (surface.m_Type == ADM_InputType.Rudder)
+				trim = yaw;
+			if (trim != 0)
+				surface.MoveTrim(Math.Clamp(trim, -1, 1), timeSlice);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
 	// Reverse thrust (engines with ADM_EngineComponent.m_fReverseThrust): the throttle goes below 0, to -1 at full reverse,
 	// only while a wheel touches the ground
 	[Attribute(defvalue: "0.4", params: "0 3 0.05", uiwidget: UIWidgets.Slider, desc: "Seconds to hold the throttle back at idle before it goes into reverse")]
@@ -636,6 +695,7 @@ class ADM_AirplaneInput : ScriptComponent
         inputManager.AddActionListener("R3D_AirplaneFlaps", 			EActionTrigger.VALUE,  FlapInput);
         inputManager.AddActionListener("R3D_AirplaneSpeedBrake", 		EActionTrigger.VALUE,  SpeedBrakeInput);
         inputManager.AddActionListener("R3D_AirplaneToggleGear", 		EActionTrigger.DOWN,   ToggleGear);
+		inputManager.AddActionListener("R3D_AirplaneThrottleLever",		EActionTrigger.VALUE,  ThrottleLeverInput);
 		inputManager.AddActionListener("R3D_AirplaneTrimModifierNew",	EActionTrigger.VALUE,  TrimModifier);
 		inputManager.AddActionListener("R3D_AirplaneTrimReset",			EActionTrigger.DOWN,   TrimReset);
 		inputManager.AddActionListener("R3D_AirplaneSteering",			EActionTrigger.VALUE,  Steering);
@@ -778,6 +838,7 @@ class ADM_AirplaneInput : ScriptComponent
 		PublishSharedLevers();
 
 		InputManager inputManager = GetGame().GetInputManager();
+		UpdateTrimSwitches(inputManager, active && simOwner, timeSlice);
 		if (inputManager && active)
 		{
 			// Attempt to ignore car inputs
@@ -902,6 +963,7 @@ class ADM_AirplaneInput : ScriptComponent
 		m_fTrimModifierInput = 0;
 		m_fFlapInput = 0;	// a held flap switch: the flaps stop where they are
 		m_fIdleGateStart = -1;
+		m_ThrottleLever.Reset();
 	}
 
 	//------------------------------------------------------------------------------------------------
