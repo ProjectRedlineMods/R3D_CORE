@@ -1,7 +1,18 @@
+//! What must be on before an engine starts
+enum R3D_EStartNeeds
+{
+	APU,		//!< the APU running
+	BATTERY,	//!< electrical power
+	NOTHING
+}
+
 class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 {
 	[Attribute(defvalue: "-1")]
 	int idx;
+
+	[Attribute("0", UIWidgets.ComboBox, "What must be on before the engine starts (stopping it is always possible)", enums: ParamEnumArray.FromEnum(R3D_EStartNeeds))]
+	protected R3D_EStartNeeds m_eStartNeeds;
 	
 	ADM_AirplaneControllerComponent m_AirplaneController;
 	ADM_AirplaneInput m_Input;
@@ -14,7 +25,7 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 	
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (!m_AirplaneController || !m_AirplaneController.TakeAction())
+		if (!Replication.IsServer() || !m_AirplaneController || !WhyNotSwitch().IsEmpty() || !m_AirplaneController.TakeAction())
 			return;
 		if (idx >= 0)
 		{
@@ -56,6 +67,39 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 		return true;
 	}
 	
+	//! Why the switch does nothing now, "" when it works. Asked again on the server. An aircraft with start rules that the
+	//! setting above does not cover overrides this.
+	protected string WhyNotSwitch()
+	{
+		if (!m_AirplaneController)
+			return "Not available";
+		if (IsAnyOn())
+			return "";
+		// one switch for every engine (idx -1) still works for the good ones when another has failed
+		string why = "Not available";
+		foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
+		{
+			if (idx >= 0 && engine.GetIndex() != idx)
+				continue;
+			if (engine.IsFailed())
+				why = "Engine damaged";
+			else if (!engine.HasFuel())
+				why = "No fuel";
+			else
+			{
+				why = "";
+				break;
+			}
+		}
+		if (!why.IsEmpty())
+			return why;
+		if (m_eStartNeeds == R3D_EStartNeeds.APU && !m_AirplaneController.GetAPUStatus())
+			return "APU not running";
+		if (m_eStartNeeds == R3D_EStartNeeds.BATTERY && !m_AirplaneController.GetPowerStatus())
+			return "Battery off";
+		return "";
+	}
+
 	//! The pilots' switch. Aircraft mods with other start rules ask this first.
 	protected bool IsAllowed(IEntity user)
 	{
@@ -70,29 +114,11 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 	{
 		if (!IsAllowed(user))
 			return false;
-		// one switch for every engine (idx -1) still works for the good ones when another has failed
-		bool usable;
-		string why;
-		foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
-		{
-			if (idx >= 0 && engine.GetIndex() != idx)
-				continue;
-			if (engine.GetEngineStatus() || (!engine.IsFailed() && engine.HasFuel()))
-				usable = true;
-			else if (engine.IsFailed())
-				why = "Engine damaged";
-			else if (why.IsEmpty())
-				why = "No fuel";
-		}
-		if (!usable && !why.IsEmpty())
-		{
-			SetCannotPerformReason(why);
-			return false;
-		}
-		// the APU is needed to start an engine, not to stop one
-		if (IsAnyOn())
+		string why = WhyNotSwitch();
+		if (why.IsEmpty())
 			return true;
-		return m_AirplaneController.GetAPUStatus();
+		SetCannotPerformReason(why);
+		return false;
 	}
 	
 	override bool CanBeShownScript(IEntity user)

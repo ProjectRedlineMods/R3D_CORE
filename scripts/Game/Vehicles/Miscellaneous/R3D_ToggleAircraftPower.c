@@ -1,5 +1,8 @@
 class R3D_ToggleAircraftPower : ScriptedUserAction
 {
+	[Attribute("0", UIWidgets.CheckBox, "Switching the battery off shuts the APU down with it")]
+	protected bool m_bStopsAPU;
+
 	ADM_AirplaneControllerComponent m_AirplaneController;
 	ADM_AirplaneInput m_Input;
 	
@@ -13,6 +16,8 @@ class R3D_ToggleAircraftPower : ScriptedUserAction
 	{
 		if (m_AirplaneController && m_AirplaneController.TakeAction())
 		{
+			if (m_bStopsAPU && m_AirplaneController.GetPowerStatus() && m_AirplaneController.GetAPUStatus())
+				m_AirplaneController.Rpc_Server_ToggleAPU();
 			m_AirplaneController.Rpc_Server_TogglePower();
 		}
 	}
