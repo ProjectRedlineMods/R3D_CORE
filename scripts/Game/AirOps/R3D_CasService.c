@@ -368,6 +368,11 @@ class R3D_CasService
 
 		order.m_sFactionKey = key;
 		ref R3D_CasOrder review = pending;
+		if (op == R3D_ECasRequest.CLEAR && (!review || review.m_sFactionKey != key))
+		{
+			pending = null;
+			return "Request a fresh check.";	// an approval belongs to the check it answers
+		}
 		bool cleared = op == R3D_ECasRequest.CLEAR && review && review.m_sFactionKey == key && Now() <= review.m_fExpires && order.Matches(review);
 		pending = null;
 		float guard = 150;
@@ -476,6 +481,7 @@ class R3D_CasService
 		mission.m_sAircraft = aircraft.m_sPrefab;
 		mission.m_sCrewPrefab = aircraft.m_sCrewPrefab;
 		mission.m_sFaction = order.m_sFactionKey;
+		mission.m_bCrewJoinsFaction = true;
 		mission.m_fMaxSeconds = 7200;
 		// Waypoints are relative to the attack heading. The player chooses egress in world bearings.
 		float relative = (order.m_iEgress - order.m_iHeading) * Math.DEG2RAD;

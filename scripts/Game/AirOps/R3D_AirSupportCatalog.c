@@ -42,6 +42,25 @@ class R3D_AirSupportCatalog
 	}
 
 	//! Reject unusable entries before priority selection so another mod can still serve the faction.
+	//! The radio needs four waypoints, with an Attack action at the second
+	protected static bool HasRoute(ResourceName prefab)
+	{
+		Resource res = Resource.Load(prefab);
+		BaseContainerList points = res.GetResource().ToEntitySource().GetObjectArray("m_aWaypoints");
+		if (!points || points.Count() < 4)
+			return false;
+		BaseContainerList actions = points.Get(1).GetObjectArray("m_aActions");
+		if (!actions)
+			return false;
+		for (int i = 0; i < actions.Count(); i++)
+		{
+			typename type = actions.Get(i).GetClassName().ToType();
+			if (type && type.IsInherited(R3D_AirAction_Attack))
+				return true;
+		}
+		return false;
+	}
+
 	protected static string Validate(R3D_AirSupportAircraft aircraft)
 	{
 		if (!aircraft)
@@ -60,6 +79,8 @@ class R3D_AirSupportCatalog
 			return "missing or invalid crew character prefab " + aircraft.m_sCrewPrefab;
 		if (!IsPrefabOfType(aircraft.m_sMissionPrefab, R3D_AirMissionEntity))
 			return "expected an R3D_AirMissionEntity prefab " + aircraft.m_sMissionPrefab;
+		if (!HasRoute(aircraft.m_sMissionPrefab))
+			return "the mission needs four waypoints with an Attack action at the second: " + aircraft.m_sMissionPrefab;
 		return "";
 	}
 

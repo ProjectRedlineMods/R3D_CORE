@@ -708,6 +708,9 @@ class R3D_AirMissionEntity : GenericEntity
 	[Attribute("", UIWidgets.ResourceNamePicker, "Crew character (empty: the aircraft's air resupply catalog entry)", "et", category: "Aircraft")]
 	ResourceName m_sCrewPrefab;
 
+	//! Set by script before the start: the crew takes m_sFaction's side, whatever its prefab says
+	bool m_bCrewJoinsFaction;
+
 	[Attribute("", UIWidgets.ResourceNamePicker, "Cargo loaded in the hold at the start (e.g. an airdrop pallet; empty: none)", "et", category: "Aircraft")]
 	ResourceName m_sCargoPrefab;
 
@@ -1676,6 +1679,12 @@ class R3D_AirMissionRun
 			if (seat.GetOccupant())
 				continue;
 			IEntity c = GetGame().SpawnEntityPrefab(res, m_Aircraft.GetWorld(), sp);
+			if (c && m_Mission.m_bCrewJoinsFaction)
+			{
+				FactionAffiliationComponent side = FactionAffiliationComponent.Cast(c.FindComponent(FactionAffiliationComponent));
+				if (side && side.GetAffiliatedFactionKey() != m_Mission.m_sFaction)
+					side.SetAffiliatedFactionByKey(m_Mission.m_sFaction);
+			}
 			SCR_CompartmentAccessComponent acc;
 			if (c)
 				acc = SCR_CompartmentAccessComponent.Cast(c.FindComponent(SCR_CompartmentAccessComponent));

@@ -270,9 +270,6 @@ Vehicle : "{62F416029692CE40}Prefabs/Vehicles/Core/Wheeled_Base.et" {
   SCR_PreviewEntityComponent "{5F22410503F51011}" {
   }
   SCR_VehicleCameraDataComponent "{216DA82C75CDD94B}" {
-   m_fDist_Max 15
-   m_fDist_Min 12
-   m_fDist_Desired 12
    m_fRollFactor 0
    m_fPitchFactor 0
    m_fAngleFirstPerson 10
@@ -285,7 +282,6 @@ Vehicle : "{62F416029692CE40}Prefabs/Vehicles/Core/Wheeled_Base.et" {
      m_pDestructionHandler SCR_DestructionBaseHandler "{5584C42C773FDFBF}" {
      }
      m_sDestructionParticle "{3528DFF4EE2BBD7C}Particles/Vehicle/Vehicle_explosion_medium_01.ptc"
-     m_vParticleOffset 0 3 -5
      m_fFireDamageOccupants 0
      m_fWaterDepthThreshold 2
     }
@@ -293,7 +289,6 @@ Vehicle : "{62F416029692CE40}Prefabs/Vehicles/Core/Wheeled_Base.et" {
      MaxHealth 600
     }
    }
-   m_fVehicleDestroyDamage 8574.29
   }
   SCR_VehicleDustPerWheel "{5476BC43E4910F64}" {
    m_fDustStartSpeed 10
@@ -305,13 +300,6 @@ Vehicle : "{62F416029692CE40}Prefabs/Vehicles/Core/Wheeled_Base.et" {
    m_fSpeedToSteering 0.3
   }
   VehiclePerceivableComponent "{566CD04B8A6107DD}" {
-   "Additional aim points" {
-    AimPoint "{5A448CE484C5A9D6}" {
-     AimPointPosition PointInfo "{5A449D943A64878C}" {
-      Offset 0 0.75 0
-     }
-    }
-   }
    UnitType Aircraft
    SoundPowerRpmMultiplierDb 28
   }

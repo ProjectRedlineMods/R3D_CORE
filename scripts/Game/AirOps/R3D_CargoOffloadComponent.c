@@ -40,7 +40,7 @@ class R3D_CargoOffloadComponent : ScriptGameComponent
 	[Attribute("0 0 0", UIWidgets.EditBox, "Inside of the aircraft: high corner, aircraft model space")]
 	protected vector m_vInsideMax;
 
-	[Attribute("0 0 0", UIWidgets.EditBox, "Clear spot on the ground where players found on board are put before the ramp closes, aircraft model space")]
+	[Attribute("0 0 0", UIWidgets.EditBox, "Clear spot on the ground where players found on board are put before the ramp closes, aircraft model space (0 0 0: 5 m behind the aircraft)")]
 	protected vector m_vClearSpot;
 
 	[RplProp(onRplName: "OnOffloadRpl")]
@@ -94,7 +94,14 @@ class R3D_CargoOffloadComponent : ScriptGameComponent
 	//! The clear spot behind the aircraft, on the ground
 	vector GetClearSpot()
 	{
-		vector p = GetOwner().CoordToParent(m_vClearSpot);
+		vector spot = m_vClearSpot;
+		if (spot == vector.Zero)	// not set: 5 m behind the aircraft
+		{
+			vector mins, maxs;
+			GetOwner().GetBounds(mins, maxs);
+			spot[2] = mins[2] - 5;
+		}
+		vector p = GetOwner().CoordToParent(spot);
 		p[1] = GetOwner().GetWorld().GetSurfaceY(p[0], p[2]);
 		return p;
 	}

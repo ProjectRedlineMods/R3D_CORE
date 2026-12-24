@@ -1,4 +1,7 @@
 Unreleased (Arma Reforger 1.9.0.42 compatibility)
+Changed: Core no longer holds values, names or files of any one aircraft. Defaults that suited one aircraft are now neutral (payload, reverse thrust, wheel height, cargo and seat positions); set them in your aircraft's prefab
+Changed: The drop run and air support mission templates are general. Missions already placed from them need speeds and attack settings set again, or the aircraft mod's own template
+Added: R3D_AirSupportCatalog, so any aircraft mod can offer an aircraft on the air support radio, see docs/AIR_MISSIONS.md
 Added: Ejection seats (R3D_EjectionSeatComponent, R3D_EjectAction, eject key), see docs/EJECTION_SEATS.md
 Added: Ejection launch sound, and settings for an aircraft's own ejection seat model, seat bones and effects, see docs/EJECTION_SEATS.md
 Changed: Parachutes come down by the jumper's current carried weight and each canopy's own values, see docs/PARACHUTES.md

@@ -68,7 +68,7 @@ A mission removes its aircraft after the last waypoint (`m_bDespawnAtEnd`), on D
 
 Equip a backpack radio and select **Close air support** on the radio wheel or the map wheel.
 The caller must be a Lieutenant or higher in a faction that has a support aircraft. A team radio
-alone does not qualify. Core has no support aircraft of its own: each aircraft mod adds one, see
+alone does not qualify. Core has no support aircraft of its own: an aircraft mod can add one, see
 [Adding a support aircraft](#adding-a-support-aircraft).
 
 1. Enter a **six-digit grid**, easting first. Both `013 022` and `013022` select the same 100 m
@@ -79,7 +79,7 @@ alone does not qualify. Core has no support aircraft of its own: each aircraft m
    up to 150 m from the center. For buildings, choose the square carefully. An intact building may
    have no faction, so the pilot cannot determine its occupants' intentions.
 3. Select the **attack heading** and **egress heading** separately. Each is the direction of travel.
-   Choose gun only or allow AGM-65s against vehicles for Area and Vehicles / convoy. Choose one to
+   Choose gun only or, if the aircraft has them, allow missiles against vehicles for Area and Vehicles / convoy. Choose one to
    three attack passes or repeat until recall, ammunition depletion, fuel reserve (10%) or the sortie
    limit (16 passes or two hours). Select **Request support**.
 4. If warned about friendlies, review the grid and use **Approve danger close** only if you intend
@@ -99,8 +99,8 @@ alone does not qualify. Core has no support aircraft of its own: each aircraft m
    The friendly CAS map marker clears on recall or departure. Closing the menu leaves a flight running.
 
 Conflict defaults to **500 supplies** from the nearest friendly base that can pay the full cost and a
-**five-minute faction cooldown** from launch. Only one radio flight can be active at a time, including
-the return leg. A failed launch, including one where no pilot could be seated, refunds the cost and starts no
+**five-minute faction cooldown** from launch. Each faction can have one radio flight active at a
+time, including the return leg. A failed launch, including one where no pilot could be seated, refunds the cost and starts no
 cooldown. Recall does not refund. The server ignores requests sent faster than about one per second. Scenarios without a supply economy
 skip the debit. Override the defaults in the server profile's `R3D_CAS.json` with
 `{"supplies": 500, "cooldownSeconds": 300}`.
@@ -110,7 +110,8 @@ skip the debit. Override the defaults in the server profile's `R3D_CAS.json` wit
 An aircraft mod joins the radio menu with its own files. Nothing in Core changes.
 
 1. Make a mission prefab that inherits `R3D_AirMission_CAS.et`. Set the aircraft, its speeds, heights and
-   route points, and the settings of its Attack action.
+   route points, and the settings of its Attack action (gun values, missile group). Keep the four waypoints, with
+   the Attack action at the second.
 2. Make a `.conf` of type `R3D_AirSupportAircraft`: aircraft prefab, display name, faction keys (empty = every
    faction), priority, crew prefab and the mission prefab. All of these except factions and priority are required.
    An incomplete entry is skipped with a warning in the log.
@@ -128,7 +129,7 @@ modded class R3D_AirSupportCatalog
 ```
 
 If several aircraft serve one faction, the highest priority is used. On a tie, the first one loaded is used.
-The menu is hidden for a faction that has no aircraft.
+The menu is hidden for a faction that has no aircraft. The crew takes the side of the player who asked.
 
 ### Placed radios and scripted player requests
 
@@ -151,7 +152,9 @@ An event that passes a radio or trigger as its object should use the user action
   the target with the Attack action, egress, despawn.
 
 These are general starting points without an aircraft. Set the aircraft, and speeds and heights that suit
-it, or use the aircraft mod's own template if it has one.
+it, or use the aircraft mod's own template if it has one (in its `Prefabs/AirOps/Missions`). Missions placed
+from an earlier version of these two templates, which carried speeds and attack settings, need those set again,
+or the aircraft's own template instead.
 
 Both start MANUAL. Network: everything runs on the server; the aircraft replicates as usual, the mission
 entity itself sends nothing.

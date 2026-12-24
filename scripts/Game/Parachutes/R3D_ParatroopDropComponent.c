@@ -485,6 +485,8 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			return "No cargo loaded";
 		if (!CargoExit())
 			return "Lower the ramp";
+		if (CargoExit().m_vCargoOffset == vector.Zero)	// a prefab error: the load would be let go inside the aircraft
+			return "Cargo exit not set up (cargo offset)";
 		// a prefab error, caught here before the cargo is released: DropCargo divides by it for the canopy area
 		if (m_fMassPerCanopy <= 0)
 			return "Cargo canopy not set up (mass per canopy)";
