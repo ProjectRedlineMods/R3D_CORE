@@ -148,7 +148,7 @@ class R3D_PropellerAudioComponent : R3D_AircraftFrameComponent
 			return true;
 		foreach (R3D_PropSoundEntry entry : m_aProps)
 		{
-			if (entry.m_Engine && Math.AbsFloat(entry.m_fLoad - entry.m_Engine.GetPropLoad()) > 0.01)
+			if (entry.m_Engine && entry.m_Signals && Math.AbsFloat(entry.m_fLoad - entry.m_Engine.GetPropLoad()) > 0.01)
 				return false;
 		}
 		return true;

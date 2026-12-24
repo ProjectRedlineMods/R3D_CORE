@@ -770,5 +770,11 @@ StringTable {
    Comment "Cockpit and vehicle action texts"
    Modified 346299304
   }
+  CustomStringTableItem "{5C1D2E90C7F95D38}" {
+   Id "R3D-UI_TooFast"
+   Target_en_us "Too fast (%1 km/h, at most %2 km/h)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
  }
 }

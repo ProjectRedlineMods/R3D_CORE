@@ -530,7 +530,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		if (HeightAboveGround() < m_fMinHeight)
 			return WidgetManager.Translate("#R3D-UI_TooLow", Math.Round(HeightAboveGround()), m_fMinHeight);
 		if (Airspeed() > m_fMaxSpeed)
-			return string.Format("Too fast (%1 km/h, at most %2 km/h)", Math.Round(Airspeed() * 3.6), Math.Round(m_fMaxSpeed * 3.6));
+			return WidgetManager.Translate("#R3D-UI_TooFast", Math.Round(Airspeed() * 3.6), Math.Round(m_fMaxSpeed * 3.6));
 		// a vehicle with someone in it is simulated by that player's machine: the server could not throw it out cleanly
 		if (CargoHasPeople(LoadedCargo()))
 			return "#R3D-UI_EveryoneOutOfTheCargoFirst";

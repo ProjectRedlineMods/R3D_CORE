@@ -211,7 +211,7 @@ class R3D_AirDropSystem : GameSystem
 		R3D_AirResupplyAircraft best;
 		foreach (R3D_AirResupplyAircraft a : R3D_AirResupplyCatalog.GetAll())
 		{
-			if (!a.UsableBy(factionKey) || !CanDrop(a.m_sPrefab))
+			if (!a.UsableBy(factionKey) || !CanDrop(a.m_sPrefab, kind))
 				continue;
 			if (kind == R3D_EAirDropKind.PARA && !a.m_bDropsTroops)
 				continue;
@@ -223,21 +223,39 @@ class R3D_AirDropSystem : GameSystem
 		return best;
 	}
 
-	protected static ref map<ResourceName, bool> s_mCanDrop = new map<ResourceName, bool>();
+	protected static ref map<string, bool> s_mCanDrop = new map<string, bool>();
 
-	//! The prefab has the drop component (looked up in its prefab data once)
-	static bool CanDrop(ResourceName prefab)
+	//! The prefab is set up for this kind of drop (looked up in its prefab data once): exits for jumpers, a cargo slot for
+	//! a pallet
+	static bool CanDrop(ResourceName prefab, R3D_EAirDropKind kind)
 	{
 		bool can;
-		if (s_mCanDrop.Find(prefab, can))
+		string known = kind.ToString() + prefab;
+		if (s_mCanDrop.Find(known, can))
 			return can;
 		Resource res = Resource.Load(prefab);
 		if (res && res.IsValid())
 		{
 			IEntityComponentSource src = SCR_BaseContainerTools.FindComponentSource(res, R3D_ParatroopDropComponent);
-			can = src != null;
+			if (src && kind == R3D_EAirDropKind.PARA)
+			{
+				BaseContainerList exits = src.GetObjectArray("m_aExits");
+				can = exits && exits.Count() > 0;
+			}
+			else if (src)
+			{
+				IEntityComponentSource slotsSrc = SCR_BaseContainerTools.FindComponentSource(res, SlotManagerComponent);
+				BaseContainerList slots;
+				if (slotsSrc)
+					slots = slotsSrc.GetObjectArray("Slots");
+				for (int i = 0; slots && i < slots.Count(); i++)
+				{
+					if (slots.Get(i) && slots.Get(i).GetClassName() == "R3D_LoadableCargoSlot")
+						can = true;
+				}
+			}
 		}
-		s_mCanDrop.Set(prefab, can);
+		s_mCanDrop.Set(known, can);
 		return can;
 	}
 
@@ -511,7 +529,12 @@ class R3D_AirDropFlight
 		sp.TransformMode = ETransformMode.WORLD;
 		sp.Transform[3] = m_Aircraft.GetOrigin();
 		IEntity pallet = GetGame().SpawnEntityPrefab(res, m_Aircraft.GetWorld(), sp);
-		if (!pallet || !cargo.SetCargo(pallet))
+		// one that could not fall, or too heavy for the aircraft
+		bool fit = pallet && pallet.GetPhysics() && pallet.GetPhysics().IsDynamic();
+		R3D_AircraftMassComponent weight = R3D_AircraftMassComponent.Cast(m_Aircraft.FindComponent(R3D_AircraftMassComponent));
+		if (fit && weight && !weight.CanCarry(pallet.GetPhysics().GetMass()))
+			fit = false;
+		if (!fit || !cargo.SetCargo(pallet))
 		{
 			if (pallet)
 				SCR_EntityHelper.DeleteEntityAndChildren(pallet);

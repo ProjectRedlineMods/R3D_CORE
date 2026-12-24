@@ -281,6 +281,8 @@ class R3D_AirResupplySystem : GameSystem
 		R3D_AirResupplyAircraft fits = PickAircraft(faction.GetFactionKey(), af);
 		if (fits)
 			aircraft = fits;
+		else if (!aircraft.m_bLandsSupplies)
+			return "No supply aircraft that lands is available for this faction";
 		R3D_AircraftLandingProfile profile = R3D_AircraftLandingProfile.Get(aircraft.m_sPrefab);
 		if (!profile)
 			return "The supply aircraft has no landing data";

@@ -791,9 +791,30 @@ class R3D_AirMissionEntity : GenericEntity
 	//! The side it flies for: the one set, else its crew's
 	string GetSide()
 	{
-		if (m_sFaction.IsEmpty())
+		if (!m_sFaction.IsEmpty())
+			return m_sFaction;
+		if (!m_sCrewFaction.IsEmpty())
 			return m_sCrewFaction;
-		return m_sFaction;
+		return CrewPrefabSide();
+	}
+
+	//! Before a crew is on board: the side its character prefab is on ("" when there is no crew)
+	protected string CrewPrefabSide()
+	{
+		ResourceName crew = m_sCrewPrefab;
+		R3D_AirResupplyAircraft def = R3D_AirResupplyCatalog.FindForPrefab(m_sAircraft);
+		if (crew.IsEmpty() && def)
+			crew = def.m_sCrewPrefab;
+		string key;
+		Resource res;
+		if (!crew.IsEmpty())
+			res = Resource.Load(crew);
+		if (!res || !res.IsValid())
+			return key;
+		IEntityComponentSource src = SCR_BaseContainerTools.FindComponentSource(res, FactionAffiliationComponent);
+		if (src)
+			src.Get("faction affiliation", key);
+		return key;
 	}
 
 	[Attribute("", UIWidgets.ResourceNamePicker, "Crew character (empty: the aircraft's air resupply catalog entry)", "et", category: "Aircraft")]
@@ -916,7 +937,8 @@ class R3D_AirMissionEntity : GenericEntity
 		if (id <= 0)
 			return "No requesting player";
 		Faction faction = SCR_FactionManager.SGetFaction(user);
-		if (!m_sFaction.IsEmpty() && (!faction || faction.GetFactionKey() != m_sFaction))
+		string side = GetSide();
+		if (!side.IsEmpty() && (!faction || faction.GetFactionKey() != side))
 			return "This mission belongs to another faction";
 		if (!R3D_CrewAccess.IsFit(user))
 			return "You must be alive and awake to call it in";
@@ -1891,6 +1913,7 @@ class R3D_AirMissionRun
 
 	protected void SeatCrew()
 	{
+		m_Mission.SetCrewFaction("");	// not the last flight's
 		ResourceName crew = m_Mission.m_sCrewPrefab;
 		if (crew.IsEmpty())
 			crew = m_Def.m_sCrewPrefab;
@@ -1939,8 +1962,6 @@ class R3D_AirMissionRun
 				side = FactionAffiliationComponent.Cast(c.FindComponent(FactionAffiliationComponent));
 			if (side && m_Mission.m_bCrewJoinsFaction && !m_Mission.m_sFaction.IsEmpty() && side.GetAffiliatedFactionKey() != m_Mission.m_sFaction)
 				side.SetAffiliatedFactionByKey(m_Mission.m_sFaction);
-			if (side)
-				m_Mission.SetCrewFaction(side.GetAffiliatedFactionKey());
 			SCR_CompartmentAccessComponent acc;
 			if (c)
 				acc = SCR_CompartmentAccessComponent.Cast(c.FindComponent(SCR_CompartmentAccessComponent));
@@ -1951,6 +1972,8 @@ class R3D_AirMissionRun
 				continue;
 			}
 			m_aCrew.Insert(c);
+			if (side)
+				m_Mission.SetCrewFaction(side.GetAffiliatedFactionKey());
 		}
 	}
 

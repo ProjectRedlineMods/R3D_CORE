@@ -114,14 +114,33 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		return closest;
 	}
 	
-	static const float UNLOAD_CLEAR = 2;	// m around LoadingPos that must be free to set cargo down
+	protected IEntity m_Unloader;	// who unloads: they do not stand in their own way
+	protected bool m_bBlocked;
 
-	//! Another vehicle or pallet stands where the cargo would be set down
-	protected bool IsUnloadBlocked()
+	protected bool BlocksUnload(IEntity e)
 	{
-		targets.Clear();
-		GetGame().GetWorld().QueryEntitiesBySphere(GetOwner().CoordToParent(LoadingPos), UNLOAD_CLEAR, QueryCallback);
-		return !targets.IsEmpty();
+		if (e == GetOwner() || e == m_Unloader || e.GetParent())
+			return true;
+		if (e.Type().IsInherited(BaseVehicle) || ChimeraCharacter.Cast(e) || e.FindComponent(R3D_LoadableCargoComponent))
+			m_bBlocked = true;
+		return !m_bBlocked;
+	}
+
+	//! A vehicle, a pallet or a person is where the cargo would be set down (the cargo's own size)
+	protected bool IsUnloadBlocked(IEntity user)
+	{
+		IEntity cargo = GetCurrentCargo();
+		if (!cargo)
+			return false;
+		vector mins, maxs, mat[4];
+		cargo.GetBounds(mins, maxs);
+		cargo.GetWorldTransform(mat);
+		mat[3] = GetOwner().CoordToParent(LoadingPos);
+		m_Unloader = user;
+		m_bBlocked = false;
+		GetGame().GetWorld().QueryEntitiesByOBB(mins, maxs, mat, BlocksUnload);
+		m_Unloader = null;
+		return m_bBlocked;
 	}
 
 	override void Init(IEntity pOwnerEntity, GenericComponent pManagerComponent)
@@ -204,7 +223,7 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 
 		if (m_Cargo.GetCargo()) {
 			// down on the ground: half way it would be let go inside the hold
-			if (!IsRampGrounded() || IsUnloadBlocked())
+			if (!IsRampGrounded() || IsUnloadBlocked(pUserEntity))
 				return;
 			IEntity curCargo = m_Cargo.ReleaseCargo();
 			if (curCargo) {
@@ -286,7 +305,7 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		if (GetCurrentCargo())
 		{
 			// unloading: what is loaded, not what stands behind the ramp
-			if (!IsUnloadBlocked())
+			if (!IsUnloadBlocked(user))
 				return true;
 			SetCannotPerformReason("#R3D-UI_ClearTheSpaceBehindTheRamp");
 			return false;

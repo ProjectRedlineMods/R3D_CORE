@@ -152,6 +152,12 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 		m_iMissileGroup = -2;
 		m_fGiveUp = run.Now() + m_fTimeout * Math.Max(1, m_iPasses);
 		m_iMissileStep = 0;
+		// no side: it could tell neither whom to attack nor whom to keep clear of
+		if (run.GetMission().GetSide().IsEmpty())
+		{
+			run.Fail("Attack: the mission has no crew and no faction set");
+			return;
+		}
 		SelectPrimary(run);
 	}
 

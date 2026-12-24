@@ -1,8 +1,11 @@
 [BaseContainerProps()]
 class R3D_RampState
 {
-	[Attribute()]
+	[Attribute(desc: "What scripts and missions call it")]
 	string Name;
+
+	[Attribute("", desc: "Shown in the action menu, text or #key; empty: Name", uiwidget: UIWidgets.LocaleEditBox)]
+	string DisplayName;
 	
 	[Attribute()]
 	float RampAngle;
@@ -220,7 +223,10 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 
 		int idx = NextState(CurrentState(), IsMoving());
 		if (idx < 0) return false;
-		outName = WidgetManager.Translate("#R3D-UI_Set", m_RampName, m_RampStates[idx].Name);
+		string shown = m_RampStates[idx].DisplayName;
+		if (shown.IsEmpty())
+			shown = m_RampStates[idx].Name;
+		outName = WidgetManager.Translate("#R3D-UI_Set", m_RampName, WidgetManager.Translate(shown));
 		return true;
 	}
 	

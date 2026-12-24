@@ -69,6 +69,9 @@ Vehicle : "{62F416029692CE40}Prefabs/Vehicles/Core/Wheeled_Base.et" {
    m_fFuelConsumption 0
    m_fFuelConsumptionIdle 0
   }
+  SCR_VehiclePerceivableComponent "{566CD04B8A6107DD}" {
+   UnitType Aircraft
+  }
   RigidBody "{51DAA09FECF52BBF}" {
    LinearDamping 0
   }
