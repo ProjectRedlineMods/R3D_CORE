@@ -542,6 +542,12 @@ class ADM_AirplaneInput : ScriptComponent
 	void WheelBrake(float wheelBrake = 0.0, EActionTrigger reason = 0)
 	{
 		if (!IsControlActive()) return;
+		if (wheelBrake > 0)
+		{
+			UpdateSharedButton();
+			if (m_bSharedHeld && m_bSharedFires)
+				wheelBrake = 0;	// this press is the trigger
+		}
 		m_fWheelBrakeInput = wheelBrake;
 	}
 	
@@ -554,6 +560,10 @@ class ADM_AirplaneInput : ScriptComponent
 	void ParkingBrake(float parkingBrake = 0.0, EActionTrigger reason = 0)
 	{
 		if (!IsControlActive()) return;
+		// two quick trigger presses in the air must not set the parking brake for the landing
+		UpdateSharedButton();
+		if (IsClearOfGround() && GetGame().GetWorld().GetWorldTime() / 1000.0 - m_fSharedLast < SHARED_DOUBLE_PRESS)
+			return;
 		m_bParkingBrakeInput = !m_bParkingBrakeInput;
 	}
 	
@@ -585,8 +595,66 @@ class ADM_AirplaneInput : ScriptComponent
 
 	void WeaponFire(float value = 0.0, EActionTrigger reason = 0)
 	{
-		if (value > 0.5 && IsControlActive())
-			m_fLastFireInputTime = GetGame().GetWorld().GetWorldTime() / 1000.0;
+		if (value <= 0.5 || !IsControlActive())
+			return;
+		UpdateSharedButton();
+		if (m_bSharedHeld && !m_bSharedFires)
+			return;	// this press is the wheel brake
+		m_fLastFireInputTime = GetGame().GetWorld().GetWorldTime() / 1000.0;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The gamepad's right shoulder button is both the wheel brake and the trigger (R3D_AirplaneSharedButton reads the
+	// button itself). On the ground it only brakes, in the air it only fires. A press that started as the brake never
+	// becomes the trigger; one held through the touchdown becomes the brake. Mouse, keyboard and joystick are not affected.
+	protected bool m_bSharedHeld;
+	protected bool m_bSharedFires;
+	protected float m_fSharedLast = -1;			// [s] last time the button was seen held
+	protected float m_fLastWheelContact = -1;	// [s]
+	static const float AIR_DELAY = 1.0;				// [s] without wheel contact before the aircraft counts as flying (bounces)
+	static const float AIR_MIN_SPEED = 50;			// [km/h]
+	static const float SHARED_DOUBLE_PRESS = 0.5;	// [s]
+
+	protected bool ReadSharedButton()
+	{
+		InputManager inputManager = GetGame().GetInputManager();
+		return inputManager && inputManager.GetActionValue("R3D_AirplaneSharedButton") > 0.5;
+	}
+
+	protected void UpdateWheelContact()
+	{
+		if (!m_WheeledSim)
+			return;
+		for (int i = 0, n = m_WheeledSim.WheelCount(); i < n; i++)
+		{
+			if (m_WheeledSim.WheelHasContact(i))
+			{
+				m_fLastWheelContact = GetGame().GetWorld().GetWorldTime() / 1000.0;
+				return;
+			}
+		}
+	}
+
+	protected bool IsClearOfGround()
+	{
+		if (m_fLastWheelContact >= 0 && GetGame().GetWorld().GetWorldTime() / 1000.0 - m_fLastWheelContact < AIR_DELAY)
+			return false;
+		return m_AirplaneController && m_AirplaneController.GetSimulation() && m_AirplaneController.GetSimulation().GetSpeedKmh() > AIR_MIN_SPEED;
+	}
+
+	protected void UpdateSharedButton()
+	{
+		bool held = ReadSharedButton();
+		if (held)
+		{
+			bool flying = IsClearOfGround();
+			if (!m_bSharedHeld)
+				m_bSharedFires = flying;
+			else if (!flying)
+				m_bSharedFires = false;
+			m_fSharedLast = GetGame().GetWorld().GetWorldTime() / 1000.0;
+		}
+		m_bSharedHeld = held;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -932,6 +1000,11 @@ class ADM_AirplaneInput : ScriptComponent
 		
 		if (!m_AirplaneController) return;
 
+		if (IsControlActive())
+		{
+			UpdateWheelContact();
+			UpdateSharedButton();
+		}
 		UpdateWeaponFire();
 
 		// reverse only on the ground: lifting off (or bouncing) brings the levers back to idle
