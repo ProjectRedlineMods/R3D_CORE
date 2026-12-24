@@ -1,3 +1,34 @@
+//! What the parts of one flight model step hand on to each other (ADM_FixedWingSimulation.Simulate)
+class R3D_FlightStep
+{
+	bool m_bSimulates;
+	bool m_bLight;
+	ADM_AirplaneInput m_Input;
+	int m_iSurfaceIndex;
+	bool m_bShowDebug;
+	bool m_bKeepForces;
+	vector m_vAeroSum;
+	vector m_vCom;
+	vector m_vCoa;
+	vector m_vBodyMat[4];
+	vector m_vBodyCom;
+	vector m_vCoaApply;
+	vector m_vWind;
+	vector m_vAbsoluteVelocity;
+	vector m_vFlowVelocity;
+	vector m_vFlowVelocityLocal;
+	float m_fDensity;
+	float m_fDynamicPressure;
+	float m_fStallMargin;
+	int m_iStallSection;
+	bool m_bFlying;
+	float m_fWingStallMargin;
+	float m_fMainArea;
+	float m_fMachSqr;
+	ref map<int, float> m_mSlipPressure;
+	float m_fGroundY;
+}
+
 [EntityEditorProps(category: "GameScripted/Physics", description: "Fixed Wing Simulation Component")]
 class ADM_FixedWingSimulationClass: ScriptGameComponentClass
 {
@@ -806,8 +837,12 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	//------------------------------------------------------------------------------------------------
 	ref array<ref Shape> debugShapes = {};
 	ref array<ref DebugTextWorldSpace> debugText = {};
+	//! What the parts of one step hand on to each other
+	protected ref R3D_FlightStep m_Step = new R3D_FlightStep();
+
 	void Simulate(float timeSlice)
 	{
+		R3D_FlightStep f = m_Step;
 		IEntity owner = GetOwner();
 		if (!owner) return;
 
@@ -825,13 +860,13 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		// There the control surfaces follow the angles the owner shares (ADM_AirplaneInput), and the gear its replicated
 		// deployed state. Every machine animates them itself from that, with signals of its own: networked signals
 		// fought each machine's own values (the server's copy arriving a moment late kept pulling them back).
-		bool simulates = !m_RplComponent || m_RplComponent.IsOwner();
+		f.m_bSimulates = !m_RplComponent || m_RplComponent.IsOwner();
 		// Light copy: a machine that neither simulates the aircraft, nor is its authority (the server deals the overstress
 		// damage from the load factor), nor has its own player aboard (the g and stall signals in the cockpit), nor shows
 		// the debug forces. There only the surfaces, their signals and the stall margin are kept: no lift and drag curves.
-		bool light = !simulates && !IsAeroNeededHere(owner);
-		ADM_AirplaneInput input = m_AirplaneController.GetAirplaneInput();
-		int surfaceIndex = 0;
+		f.m_bLight = !f.m_bSimulates && !IsAeroNeededHere(owner);
+		f.m_Input = m_AirplaneController.GetAirplaneInput();
+		f.m_iSurfaceIndex = 0;
 
 		//#ifdef WORKBENCH
 		m_vDebugForcePos.Clear();
@@ -840,7 +875,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		debugShapes.Clear();
 		debugText.Clear();
 		//#endif
-		bool showDebug = DiagMenu.GetBool(SCR_DebugMenuID.DEBUGUI_R3DCORE_AIRPLANES_SHOWPLANEDEBUG);
+		f.m_bShowDebug = DiagMenu.GetBool(SCR_DebugMenuID.DEBUGUI_R3DCORE_AIRPLANES_SHOWPLANEDEBUG);
 		// -r3dKeepForces: every aircraft it simulates (not remote proxies) fills the lists from its first step (a test reading one step's forces at once)
 		if (s_iKeepForcesCli == 0)
 		{
@@ -848,91 +883,75 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			if (R3D_TestSwitch.IsOn("r3dKeepForces"))
 				s_iKeepForcesCli = 2;
 		}
-		bool keepForces = m_bKeepForces || showDebug || s_iKeepForcesCli == 2;
-		vector aeroSum;	// every aerodynamic force of this step (for the load factor)
+		f.m_bKeepForces = m_bKeepForces || f.m_bShowDebug || s_iKeepForcesCli == 2;
+		f.m_vAeroSum = vector.Zero;	// every aerodynamic force of this step (for the load factor)
 		
-		vector com = owner.CoordToParent(physics.GetCenterOfMass());
-		vector coa = owner.CoordToParent(m_vAerodynamicCenter + m_vAerodynamicCenterOffset);
+		f.m_vCom = owner.CoordToParent(physics.GetCenterOfMass());
+		f.m_vCoa = owner.CoordToParent(m_vAerodynamicCenter + m_vAerodynamicCenterOffset);
 		// where the forces are applied: the same model points carried by the physics body's own transform
 		// The body's direct world transform has its origin at the centre of mass, not the model origin (measured on the
 		// checked in the game: direct world origin = CoordToParent(GetCenterOfMass())), so model points are taken relative to it first.
 		// Without that every force moved with the centre of mass and the moment arms were the model origin's.
-		vector bodyMat[4];
-		vector bodyCom = physics.GetCenterOfMass();
-		vector coaApply = coa;
+		f.m_vBodyCom = physics.GetCenterOfMass();
+		f.m_vCoaApply = f.m_vCoa;
 		if (m_bForcesAtBody)
 		{
-			physics.GetDirectWorldTransform(bodyMat);
-			coaApply = (m_vAerodynamicCenter + m_vAerodynamicCenterOffset - bodyCom).Multiply4(bodyMat);
+			physics.GetDirectWorldTransform(f.m_vBodyMat);
+			f.m_vCoaApply = (m_vAerodynamicCenter + m_vAerodynamicCenterOffset - f.m_vBodyCom).Multiply4(f.m_vBodyMat);
 		}
 		
-		vector wind = GetWindVector();
-		vector absoluteVelocity = physics.GetVelocity();
+		f.m_vWind = GetWindVector();
+		f.m_vAbsoluteVelocity = physics.GetVelocity();
 		// turbulence: the gusts are air moving, the flow here is the aircraft's velocity plus this wind term (minus the air's)
 		// (where the aircraft is not simulated, as on the server for a player-flown one, its load factor has no gusts in it)
 		m_fGustRoll = 0;
-		if (m_fTurbulence > 0 && simulates)
-			wind = wind - Turbulence(owner, absoluteVelocity + wind, timeSlice);
+		if (m_fTurbulence > 0 && f.m_bSimulates)
+			f.m_vWind = f.m_vWind - Turbulence(owner, f.m_vAbsoluteVelocity + f.m_vWind, timeSlice);
 		else if (m_fTurbulence > 0)
 		{
 			m_vGust = vector.Zero;	// starts calm when it simulates again
 			m_fGustP = 0;
 			m_fGustSigma = 0;
 		}
-		vector flowVelocity = absoluteVelocity + wind;
-		vector flowVelocityLocal = owner.VectorToLocal(flowVelocity);
+		f.m_vFlowVelocity = f.m_vAbsoluteVelocity + f.m_vWind;
+		f.m_vFlowVelocityLocal = owner.VectorToLocal(f.m_vFlowVelocity);
 		
 		float altitude = GetAltitude();
-		float density = ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.Density); // [kg/m^3]
-		float dynamicPressure = 1/2 * density * flowVelocity.LengthSq(); // [Pa]
+		f.m_fDensity = ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.Density); // [kg/m^3]
+		f.m_fDynamicPressure = 1/2 * f.m_fDensity * f.m_vFlowVelocity.LengthSq(); // [Pa]
 
 		// stall margin: angle of attack left before the nearest lifting section (not a fin) stalls; above 20 m/s only
-		float stallMargin = 30;
-		int stallSection = -1;
-		bool flying = flowVelocity.LengthSq() > 400;
+		f.m_fStallMargin = 30;
+		f.m_iStallSection = -1;
+		f.m_bFlying = f.m_vFlowVelocity.LengthSq() > 400;
 		// the main wing's pitch-up stall only: wings of at least 3/4 of the largest wing's area, positive side. The
 		// tailplane and a negative angle of attack (pushing over) are left out: easing the nose down does not help them.
-		float wingStallMargin = 30;
-		float mainArea = 0;
+		f.m_fWingStallMargin = 30;
+		f.m_fMainArea = 0;
 		foreach (ADM_Wing w : m_Wings)
-			mainArea = Math.Max(mainArea, w.GetSurfaceArea());
-		BeginPitchStep(mainArea, flowVelocityLocal[2] > 5);
+			f.m_fMainArea = Math.Max(f.m_fMainArea, w.GetSurfaceArea());
+		BeginPitchStep(f.m_fMainArea, f.m_vFlowVelocityLocal[2] > 5);
 		m_iWingGroundOf = -1;
 
 		float speedOfSound = ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.SpeedOfSound);
-		float machSqr = flowVelocity.LengthSq() / speedOfSound / speedOfSound;
-		// propeller slipstream: each engine's extra pressure, by engine index, faded in with the airspeed
-		float slipFade = Math.Clamp((flowVelocity.Length() - 10) / 20, 0, 1) * m_fSlipstreamFactor;
-		map<int, float> slipPressure;
-		if (slipFade > 0 && m_AirplaneController)
-		{
-			foreach (ADM_EngineComponent slipEngine : m_AirplaneController.GetEngines())
-			{
-				float sp = slipEngine.GetSlipstreamPressure();
-				if (sp > 0)
-				{
-					if (!slipPressure)
-						slipPressure = new map<int, float>();
-					slipPressure.Set(slipEngine.GetIndex(), sp * slipFade);
-				}
-			}
-		}
+		f.m_fMachSqr = f.m_vFlowVelocity.LengthSq() / speedOfSound / speedOfSound;
+		WorkOutSlipstream(owner, physics, f, timeSlice);
 		// ground effect: the surface below, looked up once per step
-		float groundY = -10000;
-		if (m_fGroundEffect > 0 && !light)
+		f.m_fGroundY = -10000;
+		if (m_fGroundEffect > 0 && !f.m_bLight)
 		{
 			vector at = owner.GetOrigin();
-			groundY = owner.GetWorld().GetSurfaceY(at[0], at[2]);
+			f.m_fGroundY = owner.GetWorld().GetSurfaceY(at[0], at[2]);
 			if (owner.GetWorld().IsOcean())
-				groundY = Math.Max(groundY, owner.GetWorld().GetOceanBaseHeight());
+				f.m_fGroundY = Math.Max(f.m_fGroundY, owner.GetWorld().GetOceanBaseHeight());
 		}
 		// lift lost to damage: also on the server for a player-flown aircraft, which works out the load factor there
-		if (!light)
+		if (!f.m_bLight)
 			UpdateWingLift();
-		if (simulates && absoluteVelocity.LengthSq() > 1)
-			ApplyLoadAndDamage(owner, flowVelocity, dynamicPressure, com, timeSlice);
-		if (simulates)
-			ApplyLoadBalance(owner, physics, com, timeSlice);
+		if (f.m_bSimulates && f.m_vAbsoluteVelocity.LengthSq() > 1)
+			ApplyLoadAndDamage(owner, f.m_vFlowVelocity, f.m_fDynamicPressure, f.m_vCom, timeSlice);
+		if (f.m_bSimulates)
+			ApplyLoadBalance(owner, physics, f.m_vCom, timeSlice);
 		for (int i = 0; i < m_Wings.Count(); i++)
 		{
 			float aspectRatio = m_Wings[i].GetAspectRatio();	
@@ -940,319 +959,382 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			{
 				ADM_WingSection curSection = m_Wings[i].m_Sections[j];
 				
-				float surfaceArea = curSection.m_fSurfaceArea;
-				vector vSpan = owner.VectorToParent(curSection.m_vSpan);
-				vector aerocenter = owner.CoordToParent(curSection.m_vAerodynamicCenter);
-				// the airflow at the point the section's forces act on: the body's, when the forces are placed there
-				vector flowAt = aerocenter;
-				if (m_bForcesAtBody)
-					flowAt = (curSection.m_vAerodynamicCenter - bodyCom).Multiply4(bodyMat);
-				vector sectionFlowVelocity = physics.GetVelocityAt(flowAt) + wind;
-				// the rolling gust: air rising on one wing and sinking on the other
-				if (m_fGustRoll != 0)
-					sectionFlowVelocity = sectionFlowVelocity - owner.GetTransformAxis(1) * (m_fGustRoll * curSection.m_vAerodynamicCenter[0]);
-				vector sectionFlowVelocityLocal = owner.VectorToLocal(sectionFlowVelocity);
-				float sectionDynamicPressure = 1/2 * density * sectionFlowVelocity.LengthSq(); // [Pa]
-				// the blown share of the span feels the slipstream's pressure too, and with m_bSlipstreamFlow its turn of the flow
-				if (slipPressure && curSection.m_iSlipstreamEngine != 0 && curSection.m_fSlipstreamShare > 0)
-				{
-					sectionDynamicPressure += curSection.m_fSlipstreamShare * slipPressure.Get(curSection.m_iSlipstreamEngine);
-					if (m_bSlipstreamFlow)
-						BlowFlow(owner, curSection.m_fSlipstreamShare, slipPressure.Get(curSection.m_iSlipstreamEngine), density, sectionFlowVelocity, sectionFlowVelocityLocal);
-				}
-				
-				vector dragDir = sectionFlowVelocity.Normalized();
-				vector liftDir = dragDir * vSpan;
-				
-				// the section's own angle of attack: the body's plus its incidence (twist)
-				float angleOfAttack;
-				if (m_bSectionAoA && curSection.m_bFlowNormal)
-					angleOfAttack = Math.Atan2(-vector.Dot(sectionFlowVelocityLocal, curSection.m_vFlowNormal), sectionFlowVelocityLocal[2])*Math.RAD2DEG + curSection.GetIncidence();
-				else
-					angleOfAttack = Math.Atan2(-sectionFlowVelocityLocal[1], sectionFlowVelocityLocal[2])*Math.RAD2DEG + curSection.GetIncidence();
-				if (m_fDownwash > 0)
-					angleOfAttack -= DownwashDeg(i, curSection);
-
-				float CL = 0;
-				float CD = 0;
-				if (curSection.m_ControlSurfaces && curSection.m_ControlSurfaces.Count() > 0)
-				{
-					foreach(ADM_ControlSurface controlSurface: curSection.m_ControlSurfaces)
-					{
-						float deflectionAngle = controlSurface.GetAngle();
-						if (simulates)
-						{
-							float trimModifier = input.GetTrimModifier();
-							controlSurface.Update(timeSlice, input.GetInput(controlSurface.m_Type), trimModifier > 0, m_AirplaneController.m_fTrimVelocityAdjustment);
-						}
-						else
-						{
-							float shared;
-							if (input.GetSharedSurfaceAngle(surfaceIndex, shared))
-								controlSurface.m_fCurAngle += (shared - controlSurface.m_fCurAngle) * (1 - 1 / (1 + timeSlice / SHARED_SURFACE_FADE));
-						}
-						surfaceIndex++;
-
-						// Control surfaces effect to wing section
-						angleOfAttack += controlSurface.GetDeltaAoA(curSection, deflectionAngle, angleOfAttack);
-						CL += controlSurface.GetDeltaCL(curSection, deflectionAngle, angleOfAttack);
-						CD += controlSurface.GetDeltaCD(curSection, deflectionAngle, angleOfAttack);
-						
-						if (m_SignalsManager && controlSurface.m_bWritesSignal)
-						{
-							if (controlSurface.m_iSignalIndex == -1)
-								controlSurface.m_iSignalIndex = m_SignalsManager.AddOrFindSignal(controlSurface.m_sSignal);
-							m_SignalsManager.SetSignalValue(controlSurface.m_iSignalIndex, deflectionAngle);
-						}
-					}
-				}
-				
-				if (m_fStallLag > 0)
-					curSection.UpdateSeparation(angleOfAttack, sectionFlowVelocity.Length(), timeSlice, m_fStallLag);
-				if (flying && Math.AbsFloat(curSection.m_vSpan[1]) < 0.7 * curSection.m_vSpan.Length())
-				{
-					curSection.FindStallAngles();
-					// still separated (stall lag): the warning stays on until the flow has come back
-					float margin = Math.Min(curSection.m_fStallAoA - angleOfAttack, angleOfAttack - curSection.m_fStallAoANeg) - 10 * curSection.m_fSeparation;
-					if (margin < stallMargin)
-					{
-						stallMargin = margin;
-						stallSection = i * 100 + j;
-					}
-					// 3/4, not 1/2: a transport's tailplane can be more than half of one wing half (42 and 76 m2)
-				if (m_Wings[i].GetSurfaceArea() >= 0.75 * mainArea)
-					{
-						// still separated on the pitch-up side (stall lag): no pulling again until the flow is back
-						float wingMargin = curSection.m_fStallAoA - angleOfAttack;
-						if (angleOfAttack > 0)
-							wingMargin -= 10 * curSection.m_fSeparation;
-						wingStallMargin = Math.Min(wingStallMargin, wingMargin);
-					}
-				}
-
-				if (light)
-					continue;
-
-				//float dist = (angleOfAttack + 90) / 180;
-				// the section's own lift and what its surfaces add (a flap's lift, per unit of section area) are both 2D
-				// coefficients, so both take the finite-wing factor
-				CL = (CL + curSection.LiftWithLag(angleOfAttack, m_fStallLag)) * (aspectRatio / (aspectRatio + 2));
-				CD += LegacyCurve.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vDragCurve)[1];
-				
-				// Prandtl-Glauert compressibility factor (machSqr: once per step, above)
-				
-				// at mach 0.3 (sqrt = 0.0625) compressibility effects are greater than 5% error, in the transonic-supersonic M > 0.75 (sqrt = 0.5625) regime this correction is not valid
-				// above mach 0.75 held at its 0.75 value: it used to switch off there, a 34% lift drop from one step to the next
-				if (m_bMachLift)
-					CL = MachLift(CL, m_Wings[i].GetWholeAspectRatio(), aspectRatio, machSqr, curSection);
-				else if (machSqr > 0.0625)
-					CL = CL / Math.Sqrt(1 - Math.Min(machSqr, 0.5625));
-
-				// ground effect (level sections): the ground weakens the wingtip vortices. The share of the induced drag
-				// left at height h with wingspan b is (16 h/b)^2 / (1 + (16 h/b)^2), and the wing lifts as one of that
-				// much higher aspect ratio
-				if ((m_fGroundEffect > 0 || m_fInducedDrag > 0) && Math.AbsFloat(curSection.m_vSpan[1]) < 0.7 * curSection.m_vSpan.Length())
-				{
-					float ar = m_Wings[i].GetWholeAspectRatio();
-					float induced = CL * CL / (Math.PI * ar * 0.8);
-					float left = 1;
-					float spanB = m_Wings[i].GetWingspan();
-					float heightH = Math.Max(aerocenter[1] - groundY, 0.5);
-					// per wing: the ground under the wing's centre each step, under each section once that is within 1.5 spans
-					// (a wing over a cliff edge with the fuselage over the drop)
-					if (m_bWingGround)
-					{
-						if (m_iWingGroundOf != i)
-						{
-							m_iWingGroundOf = i;
-							vector wc = owner.CoordToParent(m_Wings[i].GetAerodynamicCenter());
-							m_fWingGroundH = wc[1] - SurfaceUnder(owner, wc);
-						}
-						if (m_fWingGroundH < spanB * 1.5)
-							heightH = Math.Max(aerocenter[1] - SurfaceUnder(owner, aerocenter), 0.5);
-					}
-					if (m_fGroundEffect > 0 && heightH < spanB)
-					{
-						float hb = 16 * heightH / spanB;
-						left = Math.Max(1 - m_fGroundEffect / (1 + hb * hb), 0.05);
-					}
-					float groundLift = (ar + 2) / (ar + 2 * left);
-					if (m_fInducedDrag > 0)
-					{
-						// from the lift it really makes: more near the ground, less on a damaged wing
-						float made = groundLift;
-						if (m_aWingLift)
-							made *= m_aWingLift[i];
-						CD += induced * made * made * m_fInducedDrag * left;
-					}
-					else
-						CD = Math.Max(CD - (1 - left) * induced, CD * 0.4);
-					CL *= groundLift;
-				}
-				
-				if (m_aWingLift)
-					CL *= m_aWingLift[i];
-				if (m_bPerWingOn && !light && IsMainLevel(i, curSection))
-					AddRootBend(curSection, sectionDynamicPressure * CL * surfaceArea * vector.Dot(liftDir, owner.GetTransformAxis(1)), surfaceArea);
-				if ((m_fDownwash > 0 || m_fWingPitchMoment != 0 || m_fFlapPitchMoment != 0) && !light)
-					SectionPitch(owner, physics, com, i, curSection, CL, sectionDynamicPressure, simulates && absoluteVelocity.LengthSq() > 1, timeSlice);
-
-				vector vLift = liftDir * sectionDynamicPressure * CL * surfaceArea; // [N]
-				vector vDrag = -dragDir * (sectionDynamicPressure * CD * surfaceArea); // [N]
-				
-				if (simulates && absoluteVelocity.LengthSq() > 1)
-				{
-					physics.ApplyImpulseAt(flowAt, (vLift + vDrag) * timeSlice);
-				}
-				
-				//#ifdef WORKBENCH
-				aeroSum += vLift;
-				aeroSum += vDrag;
-				if (keepForces)
-				{
-					KeepForce(aerocenter, vLift, Color.GREEN);
-					KeepForce(aerocenter, vDrag, Color.RED);
-				}
-				
-				if (showDebug)
-				{
-					debugShapes.Insert(Shape.CreateArrow(aerocenter, aerocenter + vSpan*3, 0.1, Color.BLACK, ShapeFlags.NOZBUFFER));
-					debugShapes.Insert(Shape.CreateArrow(aerocenter, aerocenter - dragDir*3, 0.1, Color.RED, ShapeFlags.NOZBUFFER));
-					debugShapes.Insert(Shape.CreateArrow(aerocenter, aerocenter + liftDir*3, 0.1, Color.GREEN, ShapeFlags.NOZBUFFER));
-					debugShapes.Insert(Shape.CreateArrow(aerocenter, aerocenter - sectionFlowVelocity, 0.1, Color.BLUE, ShapeFlags.NOZBUFFER));
-					
-					debugText.Insert(DebugTextWorldSpace.Create(GetGame().GetWorld(), "wing", DebugTextFlags.CENTER | DebugTextFlags.FACE_CAMERA, aerocenter[0], aerocenter[1], aerocenter[2]));
-				}
-				//#endif
+				SectionForces(owner, physics, f, i, j, curSection, aspectRatio, timeSlice);
 			}
 		}
 
-		m_fStallMargin = stallMargin;
-		m_iStallSection = stallSection;
-		m_fWingStallMargin = wingStallMargin;
+		m_fStallMargin = f.m_fStallMargin;
+		m_iStallSection = f.m_iStallSection;
+		m_fWingStallMargin = f.m_fWingStallMargin;
 		if (m_SignalsManager && m_iStallMarginSignal != -1)
 		{
-			m_SignalsManager.SetSignalValue(m_iStallMarginSignal, Math.Clamp(stallMargin, -30, 30));
-			m_SignalsManager.SetSignalValue(m_iStallWarningSignal, flying && stallMargin < m_fStallWarnMargin);
+			m_SignalsManager.SetSignalValue(m_iStallMarginSignal, Math.Clamp(f.m_fStallMargin, -30, 30));
+			m_SignalsManager.SetSignalValue(m_iStallWarningSignal, f.m_bFlying && f.m_fStallMargin < m_fStallWarnMargin);
 		}
 
-		// Fueslage Drag (not on a light copy: nothing there reads it)
-		if (!light)
+		// Fuselage drag (not on a light copy: nothing there reads it)
+		if (!f.m_bLight)
+			FuselageDrag(owner, physics, f, timeSlice);
+
+		GearStep(owner, physics, f, timeSlice);
+		// load factor: every aerodynamic force of this step along the up axis, over the weight
+		float weight = physics.GetMass() * 9.81;
+		if (f.m_bLight)
+			m_fLoadFactor = 1;
+		else if (weight > 0)
 		{
+			m_fLoadFactor = vector.Dot(f.m_vAeroSum, owner.GetTransformAxis(1)) / weight;
+			SideLoads(weight, timeSlice);
+		}
+
+		if (f.m_bSimulates)
+		{
+			foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
+				engine.Simulate(owner, timeSlice);	// thrust only
+		}
+		
+		ShowThrust(owner, physics, f, timeSlice);
+	}
+
+	//! How hard each propeller blows on the wing behind it
+	protected void WorkOutSlipstream(IEntity owner, Physics physics, R3D_FlightStep f, float timeSlice)
+	{
+		// propeller slipstream: each engine's extra pressure, by engine index, faded in with the airspeed
+		float slipFade = Math.Clamp((f.m_vFlowVelocity.Length() - 10) / 20, 0, 1) * m_fSlipstreamFactor;
+		f.m_mSlipPressure = null;
+		if (slipFade > 0 && m_AirplaneController)
+		{
+			foreach (ADM_EngineComponent slipEngine : m_AirplaneController.GetEngines())
+			{
+				float sp = slipEngine.GetSlipstreamPressure();
+				if (sp > 0)
+				{
+					if (!f.m_mSlipPressure)
+						f.m_mSlipPressure = new map<int, float>();
+					f.m_mSlipPressure.Set(slipEngine.GetIndex(), sp * slipFade);
+				}
+			}
+		}
+	}
+
+	//! One wing section: its flow, angle of attack, lift and drag
+	protected void SectionForces(IEntity owner, Physics physics, R3D_FlightStep f, int i, int j, ADM_WingSection curSection, float aspectRatio, float timeSlice)
+	{
+		float surfaceArea = curSection.m_fSurfaceArea;
+		vector vSpan = owner.VectorToParent(curSection.m_vSpan);
+		vector aerocenter = owner.CoordToParent(curSection.m_vAerodynamicCenter);
+		// the airflow at the point the section's forces act on: the body's, when the forces are placed there
+		vector flowAt = aerocenter;
+		if (m_bForcesAtBody)
+			flowAt = (curSection.m_vAerodynamicCenter - f.m_vBodyCom).Multiply4(f.m_vBodyMat);
+		vector sectionFlowVelocity = physics.GetVelocityAt(flowAt) + f.m_vWind;
+		// the rolling gust: air rising on one wing and sinking on the other
+		if (m_fGustRoll != 0)
+			sectionFlowVelocity = sectionFlowVelocity - owner.GetTransformAxis(1) * (m_fGustRoll * curSection.m_vAerodynamicCenter[0]);
+		vector sectionFlowVelocityLocal = owner.VectorToLocal(sectionFlowVelocity);
+		float sectionDynamicPressure = 1/2 * f.m_fDensity * sectionFlowVelocity.LengthSq(); // [Pa]
+		// the blown share of the span feels the slipstream's pressure too, and with m_bSlipstreamFlow its turn of the flow
+		if (f.m_mSlipPressure && curSection.m_iSlipstreamEngine != 0 && curSection.m_fSlipstreamShare > 0)
+		{
+			sectionDynamicPressure += curSection.m_fSlipstreamShare * f.m_mSlipPressure.Get(curSection.m_iSlipstreamEngine);
+			if (m_bSlipstreamFlow)
+				BlowFlow(owner, curSection.m_fSlipstreamShare, f.m_mSlipPressure.Get(curSection.m_iSlipstreamEngine), f.m_fDensity, sectionFlowVelocity, sectionFlowVelocityLocal);
+		}
+				
+		vector dragDir = sectionFlowVelocity.Normalized();
+		vector liftDir = dragDir * vSpan;
+				
+		// the section's own angle of attack: the body's plus its incidence (twist)
+		float angleOfAttack;
+		if (m_bSectionAoA && curSection.m_bFlowNormal)
+			angleOfAttack = Math.Atan2(-vector.Dot(sectionFlowVelocityLocal, curSection.m_vFlowNormal), sectionFlowVelocityLocal[2])*Math.RAD2DEG + curSection.GetIncidence();
+		else
+			angleOfAttack = Math.Atan2(-sectionFlowVelocityLocal[1], sectionFlowVelocityLocal[2])*Math.RAD2DEG + curSection.GetIncidence();
+		if (m_fDownwash > 0)
+			angleOfAttack -= DownwashDeg(i, curSection);
+
+		float CL = 0;
+		float CD = 0;
+		MoveSurfaces(owner, physics, f, curSection, angleOfAttack, CL, CD, timeSlice);
+		if (m_fStallLag > 0)
+			curSection.UpdateSeparation(angleOfAttack, sectionFlowVelocity.Length(), timeSlice, m_fStallLag);
+		NoteStall(owner, physics, f, i, j, curSection, angleOfAttack, timeSlice);
+		if (f.m_bLight)
+			return;
+
+		//float dist = (angleOfAttack + 90) / 180;
+		// the section's own lift and what its surfaces add (a flap's lift, per unit of section area) are both 2D
+		// coefficients, so both take the finite-wing factor
+		CL = (CL + curSection.LiftWithLag(angleOfAttack, m_fStallLag)) * (aspectRatio / (aspectRatio + 2));
+		CD += LegacyCurve.Curve(ECurveType.CurveProperty2D, angleOfAttack, curSection.m_vDragCurve)[1];
+				
+		// Prandtl-Glauert compressibility factor (machSqr: once per step, above)
+				
+		// at mach 0.3 (sqrt = 0.0625) compressibility effects are greater than 5% error, in the transonic-supersonic M > 0.75 (sqrt = 0.5625) regime this correction is not valid
+		// above mach 0.75 held at its 0.75 value: it used to switch off there, a 34% lift drop from one step to the next
+		if (m_bMachLift)
+			CL = MachLift(CL, m_Wings[i].GetWholeAspectRatio(), aspectRatio, f.m_fMachSqr, curSection);
+		else if (f.m_fMachSqr > 0.0625)
+			CL = CL / Math.Sqrt(1 - Math.Min(f.m_fMachSqr, 0.5625));
+
+		// ground effect (level sections): the ground weakens the wingtip vortices. The share of the induced drag
+		// left at height h with wingspan b is (16 h/b)^2 / (1 + (16 h/b)^2), and the wing lifts as one of that
+		// much higher aspect ratio
+		NearGround(owner, physics, f, i, curSection, aerocenter, CL, CD, timeSlice);
+		if (m_aWingLift)
+			CL *= m_aWingLift[i];
+		if (m_bPerWingOn && !f.m_bLight && IsMainLevel(i, curSection))
+			AddRootBend(curSection, sectionDynamicPressure * CL * surfaceArea * vector.Dot(liftDir, owner.GetTransformAxis(1)), surfaceArea);
+		if ((m_fDownwash > 0 || m_fWingPitchMoment != 0 || m_fFlapPitchMoment != 0) && !f.m_bLight)
+			SectionPitch(owner, physics, f.m_vCom, i, curSection, CL, sectionDynamicPressure, f.m_bSimulates && f.m_vAbsoluteVelocity.LengthSq() > 1, timeSlice);
+
+		vector vLift = liftDir * sectionDynamicPressure * CL * surfaceArea; // [N]
+		vector vDrag = -dragDir * (sectionDynamicPressure * CD * surfaceArea); // [N]
+				
+		if (f.m_bSimulates && f.m_vAbsoluteVelocity.LengthSq() > 1)
+		{
+			physics.ApplyImpulseAt(flowAt, (vLift + vDrag) * timeSlice);
+		}
+				
+		//#ifdef WORKBENCH
+		f.m_vAeroSum += vLift;
+		f.m_vAeroSum += vDrag;
+		if (f.m_bKeepForces)
+		{
+			KeepForce(aerocenter, vLift, Color.GREEN);
+			KeepForce(aerocenter, vDrag, Color.RED);
+		}
+				
+		ShowSection(owner, physics, f, aerocenter, vSpan, dragDir, liftDir, sectionFlowVelocity, timeSlice);
+		//#endif
+	}
+
+	//! The section's control surfaces: moved here, or shown as the machine flying it has them; what they add to the lift and drag
+	protected void MoveSurfaces(IEntity owner, Physics physics, R3D_FlightStep f, ADM_WingSection curSection, inout float angleOfAttack, inout float CL, inout float CD, float timeSlice)
+	{
+		if (curSection.m_ControlSurfaces && curSection.m_ControlSurfaces.Count() > 0)
+		{
+			foreach(ADM_ControlSurface controlSurface: curSection.m_ControlSurfaces)
+			{
+				float deflectionAngle = controlSurface.GetAngle();
+				if (f.m_bSimulates)
+				{
+					float trimModifier = f.m_Input.GetTrimModifier();
+					controlSurface.Update(timeSlice, f.m_Input.GetInput(controlSurface.m_Type), trimModifier > 0, m_AirplaneController.m_fTrimVelocityAdjustment);
+				}
+				else
+				{
+					float shared;
+					if (f.m_Input.GetSharedSurfaceAngle(f.m_iSurfaceIndex, shared))
+						controlSurface.m_fCurAngle += (shared - controlSurface.m_fCurAngle) * (1 - 1 / (1 + timeSlice / SHARED_SURFACE_FADE));
+				}
+				f.m_iSurfaceIndex++;
+
+				// Control surfaces effect to wing section
+				angleOfAttack += controlSurface.GetDeltaAoA(curSection, deflectionAngle, angleOfAttack);
+				CL += controlSurface.GetDeltaCL(curSection, deflectionAngle, angleOfAttack);
+				CD += controlSurface.GetDeltaCD(curSection, deflectionAngle, angleOfAttack);
+						
+				if (m_SignalsManager && controlSurface.m_bWritesSignal)
+				{
+					if (controlSurface.m_iSignalIndex == -1)
+						controlSurface.m_iSignalIndex = m_SignalsManager.AddOrFindSignal(controlSurface.m_sSignal);
+					m_SignalsManager.SetSignalValue(controlSurface.m_iSignalIndex, deflectionAngle);
+				}
+			}
+		}
+	}
+
+	//! How far this section is from its stall
+	protected void NoteStall(IEntity owner, Physics physics, R3D_FlightStep f, int i, int j, ADM_WingSection curSection, float angleOfAttack, float timeSlice)
+	{
+		if (f.m_bFlying && Math.AbsFloat(curSection.m_vSpan[1]) < 0.7 * curSection.m_vSpan.Length())
+		{
+			curSection.FindStallAngles();
+			// still separated (stall lag): the warning stays on until the flow has come back
+			float margin = Math.Min(curSection.m_fStallAoA - angleOfAttack, angleOfAttack - curSection.m_fStallAoANeg) - 10 * curSection.m_fSeparation;
+			if (margin < f.m_fStallMargin)
+			{
+				f.m_fStallMargin = margin;
+				f.m_iStallSection = i * 100 + j;
+			}
+			// 3/4, not 1/2: a transport's tailplane can be more than half of one wing half (42 and 76 m2)
+		if (m_Wings[i].GetSurfaceArea() >= 0.75 * f.m_fMainArea)
+			{
+				// still separated on the pitch-up side (stall lag): no pulling again until the flow is back
+				float wingMargin = curSection.m_fStallAoA - angleOfAttack;
+				if (angleOfAttack > 0)
+					wingMargin -= 10 * curSection.m_fSeparation;
+				f.m_fWingStallMargin = Math.Min(f.m_fWingStallMargin, wingMargin);
+			}
+		}
+	}
+
+	//! Induced drag, and what the ground below takes off it and adds to the lift
+	protected void NearGround(IEntity owner, Physics physics, R3D_FlightStep f, int i, ADM_WingSection curSection, vector aerocenter, inout float CL, inout float CD, float timeSlice)
+	{
+		if ((m_fGroundEffect > 0 || m_fInducedDrag > 0) && Math.AbsFloat(curSection.m_vSpan[1]) < 0.7 * curSection.m_vSpan.Length())
+		{
+			float ar = m_Wings[i].GetWholeAspectRatio();
+			float induced = CL * CL / (Math.PI * ar * 0.8);
+			float left = 1;
+			float spanB = m_Wings[i].GetWingspan();
+			float heightH = Math.Max(aerocenter[1] - f.m_fGroundY, 0.5);
+			// per wing: the ground under the wing's centre each step, under each section once that is within 1.5 spans
+			// (a wing over a cliff edge with the fuselage over the drop)
+			if (m_bWingGround)
+			{
+				if (m_iWingGroundOf != i)
+				{
+					m_iWingGroundOf = i;
+					vector wc = owner.CoordToParent(m_Wings[i].GetAerodynamicCenter());
+					m_fWingGroundH = wc[1] - SurfaceUnder(owner, wc);
+				}
+				if (m_fWingGroundH < spanB * 1.5)
+					heightH = Math.Max(aerocenter[1] - SurfaceUnder(owner, aerocenter), 0.5);
+			}
+			if (m_fGroundEffect > 0 && heightH < spanB)
+			{
+				float hb = 16 * heightH / spanB;
+				left = Math.Max(1 - m_fGroundEffect / (1 + hb * hb), 0.05);
+			}
+			float groundLift = (ar + 2) / (ar + 2 * left);
+			if (m_fInducedDrag > 0)
+			{
+				// from the lift it really makes: more near the ground, less on a damaged wing
+				float made = groundLift;
+				if (m_aWingLift)
+					made *= m_aWingLift[i];
+				CD += induced * made * made * m_fInducedDrag * left;
+			}
+			else
+				CD = Math.Max(CD - (1 - left) * induced, CD * 0.4);
+			CL *= groundLift;
+		}
+	}
+
+	//! Debug arrows of one section
+	protected void ShowSection(IEntity owner, Physics physics, R3D_FlightStep f, vector aerocenter, vector vSpan, vector dragDir, vector liftDir, vector sectionFlowVelocity, float timeSlice)
+	{
+		if (f.m_bShowDebug)
+		{
+			debugShapes.Insert(Shape.CreateArrow(aerocenter, aerocenter + vSpan*3, 0.1, Color.BLACK, ShapeFlags.NOZBUFFER));
+			debugShapes.Insert(Shape.CreateArrow(aerocenter, aerocenter - dragDir*3, 0.1, Color.RED, ShapeFlags.NOZBUFFER));
+			debugShapes.Insert(Shape.CreateArrow(aerocenter, aerocenter + liftDir*3, 0.1, Color.GREEN, ShapeFlags.NOZBUFFER));
+			debugShapes.Insert(Shape.CreateArrow(aerocenter, aerocenter - sectionFlowVelocity, 0.1, Color.BLUE, ShapeFlags.NOZBUFFER));
+					
+			debugText.Insert(DebugTextWorldSpace.Create(GetGame().GetWorld(), "wing", DebugTextFlags.CENTER | DebugTextFlags.FACE_CAMERA, aerocenter[0], aerocenter[1], aerocenter[2]));
+		}
+	}
+
+	//! Drag of the fuselage: along it, from the side and from below
+	protected void FuselageDrag(IEntity owner, Physics physics, R3D_FlightStep f, float timeSlice)
+	{
 		// against the motion along the fuselage, either way (it used to push backward always, speeding up a backward
 		// roll), and the sideslip measured from the fuselage axis the flow comes along, so it does not flip from +180 to
 		// -180 degrees moving backward
 		float axialSign = 1;
-		if (flowVelocityLocal[2] < 0)
+		if (f.m_vFlowVelocityLocal[2] < 0)
 			axialSign = -1;
-		float sideSlipAngle = Math.Atan2(-flowVelocityLocal[0], Math.AbsFloat(flowVelocityLocal[2]))*Math.RAD2DEG;	// [deg], -90 .. 90
+		float sideSlipAngle = Math.Atan2(-f.m_vFlowVelocityLocal[0], Math.AbsFloat(f.m_vFlowVelocityLocal[2]))*Math.RAD2DEG;	// [deg], -90 .. 90
 		// from the flow along the fuselage only (not the whole airspeed: a pure sideways slide has no axial drag)
 		float axialShare = 0;
-		if (flowVelocity.LengthSq() > 0.01)
-			axialShare = flowVelocityLocal[2] * flowVelocityLocal[2] / flowVelocity.LengthSq();
-		vector vLongitudinalDrag = dynamicPressure * axialShare * m_fFrontalDragArea * m_fFrontalDragCoefficient * axialSign * -owner.VectorToParent(vector.Forward);
+		if (f.m_vFlowVelocity.LengthSq() > 0.01)
+			axialShare = f.m_vFlowVelocityLocal[2] * f.m_vFlowVelocityLocal[2] / f.m_vFlowVelocity.LengthSq();
+		vector vLongitudinalDrag = f.m_fDynamicPressure * axialShare * m_fFrontalDragArea * m_fFrontalDragCoefficient * axialSign * -owner.VectorToParent(vector.Forward);
 		if (m_fMachDragRise > 0 && m_fCriticalMach < 1.05)
 		{
-			float rise = Math.Clamp((Math.Sqrt(machSqr) - m_fCriticalMach) / (1.05 - m_fCriticalMach), 0, 1);
+			float rise = Math.Clamp((Math.Sqrt(f.m_fMachSqr) - m_fCriticalMach) / (1.05 - m_fCriticalMach), 0, 1);
 			vLongitudinalDrag = vLongitudinalDrag * (1 + m_fMachDragRise * rise * rise * (3 - 2 * rise));
 		}
 		// per degree of sideslip as before for a small slip (sin x ~ x), rounded off for a large one: linear in degrees, a
 		// 90 degree slide pushed ninety times as hard as one degree (now 57)
 		float slipShape = Math.Sin(sideSlipAngle * Math.DEG2RAD) * Math.RAD2DEG;
-		vector vSideslipDrag = dynamicPressure * m_fSideDragArea * m_fSideDragCoefficient * slipShape * owner.VectorToParent(vector.Right);
+		vector vSideslipDrag = f.m_fDynamicPressure * m_fSideDragArea * m_fSideDragCoefficient * slipShape * owner.VectorToParent(vector.Right);
 		vector vVerticalDrag;
 		if (m_fVerticalDrag > 0)
-			vVerticalDrag = owner.VectorToParent(vector.Up) * (-0.5 * density * flowVelocityLocal[1] * Math.AbsFloat(flowVelocityLocal[1]) * m_fVerticalDrag);
+			vVerticalDrag = owner.VectorToParent(vector.Up) * (-0.5 * f.m_fDensity * f.m_vFlowVelocityLocal[1] * Math.AbsFloat(f.m_vFlowVelocityLocal[1]) * m_fVerticalDrag);
 		
-		if (simulates && absoluteVelocity.LengthSq() > 1)
+		if (f.m_bSimulates && f.m_vAbsoluteVelocity.LengthSq() > 1)
 		{
-			physics.ApplyImpulseAt(coaApply, (vLongitudinalDrag + vSideslipDrag + vVerticalDrag) * timeSlice);
+			physics.ApplyImpulseAt(f.m_vCoaApply, (vLongitudinalDrag + vSideslipDrag + vVerticalDrag) * timeSlice);
 		}
 		
 		//#ifdef WORKBENCH
-		aeroSum += vLongitudinalDrag;
-		aeroSum += vSideslipDrag;
-		aeroSum += vVerticalDrag;
-		if (keepForces)
+		f.m_vAeroSum += vLongitudinalDrag;
+		f.m_vAeroSum += vSideslipDrag;
+		f.m_vAeroSum += vVerticalDrag;
+		if (f.m_bKeepForces)
 		{
-			KeepForce(coa, vLongitudinalDrag, Color.ORANGE);
-			KeepForce(coa, vSideslipDrag, Color.ORANGE);
+			KeepForce(f.m_vCoa, vLongitudinalDrag, Color.ORANGE);
+			KeepForce(f.m_vCoa, vSideslipDrag, Color.ORANGE);
 			if (m_fVerticalDrag > 0)
-				KeepForce(coa, vVerticalDrag, Color.ORANGE);
+				KeepForce(f.m_vCoa, vVerticalDrag, Color.ORANGE);
 		}
 		//#endif
-		}
-		
+	}
+
+	//! The landing gear: its drag, its wheels, and its way up or down
+	protected void GearStep(IEntity owner, Physics physics, R3D_FlightStep f, float timeSlice)
+	{
 		int i = 0;
 		foreach (ADM_LandingGear gear: m_Gear)
 		{
 			// the machine simulating the aircraft moves the replicated gear; elsewhere the gear shown follows its own copy
 			// (UpdateShownGear, every frame, physics awake or not)
 			float fState = m_fGearStates[i];
-			if (!simulates)
+			if (!f.m_bSimulates)
 				fState = ShownGear(i);
-			if (fState > 0 && !light)
+			if (fState > 0 && !f.m_bLight)
 			{
 				vector gearMat[4];
 				gear.m_vPosition.GetWorldTransform(gearMat);
 				
 				// against the airflow at the gear itself (a sideslip or a steep descent turns the drag with it), at that
 				// flow's own dynamic pressure
-				vector gearFlow = physics.GetVelocityAt(gearMat[3]) + wind;
-				float fDrag = 0.5 * density * gearFlow.LengthSq() * gear.m_fDragArea * gear.m_fDragCoefficient * fState;
+				vector gearFlow = physics.GetVelocityAt(gearMat[3]) + f.m_vWind;
+				float fDrag = 0.5 * f.m_fDensity * gearFlow.LengthSq() * gear.m_fDragArea * gear.m_fDragCoefficient * fState;
 				vector vDrag = -gearFlow.Normalized() * fDrag;
 				
-				if (simulates && absoluteVelocity.LengthSq() > 1)
+				if (f.m_bSimulates && f.m_vAbsoluteVelocity.LengthSq() > 1)
 				{
 					physics.ApplyImpulseAt(gearMat[3], vDrag * timeSlice);
 				}
 				
 				//#ifdef WORKBENCH
-				aeroSum += vDrag;
-				if (keepForces)
+				f.m_vAeroSum += vDrag;
+				if (f.m_bKeepForces)
 					KeepForce(gearMat[3], vDrag, Color.RED);
 				//#endif
 			}
 			
-			if (simulates)
+			if (f.m_bSimulates)
 				WriteGearSignal(gear, fState);
 
 			UpdateGearWheels(owner, gear, fState);
 			
-			if (simulates && m_bGearDeployed[i] && m_fGearStates[i] < 1 && !(gear.m_fRotationRate <= 0 || gear.m_fRotationAngle == 0))
+			if (f.m_bSimulates && m_bGearDeployed[i] && m_fGearStates[i] < 1 && !(gear.m_fRotationRate <= 0 || gear.m_fRotationAngle == 0))
 			{
 				m_fGearStates[i] = Math.Clamp(m_fGearStates[i] + gear.m_fRotationRate/Math.AbsFloat(gear.m_fRotationAngle) * timeSlice, 0, 1);
 			}
 			
-			if (simulates && !m_bGearDeployed[i] && m_fGearStates[i] > 0 && !(gear.m_fRotationRate <= 0 || gear.m_fRotationAngle == 0))
+			if (f.m_bSimulates && !m_bGearDeployed[i] && m_fGearStates[i] > 0 && !(gear.m_fRotationRate <= 0 || gear.m_fRotationAngle == 0))
 			{
 				m_fGearStates[i] = Math.Clamp(m_fGearStates[i] - gear.m_fRotationRate/Math.AbsFloat(gear.m_fRotationAngle) * timeSlice, 0, 1);
 			}
 			
 			i++;
 		}
-		
-		// load factor: every aerodynamic force of this step along the up axis, over the weight
-		float weight = physics.GetMass() * 9.81;
-		if (light)
-			m_fLoadFactor = 1;
-		else if (weight > 0)
-		{
-			m_fLoadFactor = vector.Dot(aeroSum, owner.GetTransformAxis(1)) / weight;
-			SideLoads(weight, timeSlice);
-		}
+	}
 
-		if (simulates)
-		{
-			foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
-				engine.Simulate(owner, timeSlice);	// thrust only
-		}
-		
+	//! Thrust lever signals
+	protected void ShowThrust(IEntity owner, Physics physics, R3D_FlightStep f, float timeSlice)
+	{
 		if (m_SignalsManager)
 		{
 			// elsewhere the lever is the pilot's shared one (5 updates a second at most), followed smoothly
 			float thrustInput = m_AirplaneController.GetAirplaneInput().GetInput(ADM_InputType.Thrust);
-			if (simulates)
+			if (f.m_bSimulates)
 				m_fShownThrust = thrustInput;
 			else
 				m_fShownThrust += (thrustInput - m_fShownThrust) * (1 - 1 / (1 + timeSlice / SHARED_SURFACE_FADE));
@@ -1261,6 +1343,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			m_SignalsManager.SetSignalValue(m_iThrustLeverSignal, (thrustInput + 1) * 0.5);
 		}		
 	}
+
 	
 	//------------------------------------------------------------------------------------------------
 	protected void KeepForce(vector pos, vector force, int color)
