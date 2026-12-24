@@ -56,15 +56,12 @@ class R3D_AirDropSettings
 		Print(string.Format("R3D_AirDropSettings: %1 read: cooldown %2 s, rank %3, %4 supplies", FILE, m_iCooldownSeconds, m_iMinRank, m_iSupplies), LogLevel.NORMAL);
 	}
 
-	//! The faction's rifle squad for paradrops (mission makers may mod this class for other factions)
+	//! The faction's squad for paradrops (R3D_AirDropCatalog), "" for none
 	ResourceName SquadFor(string factionKey)
 	{
-		if (factionKey == "US")
-			return "{DDF3799FA1387848}Prefabs/Groups/BLUFOR/Group_US_RifleSquad.et";
-		if (factionKey == "USSR")
-			return "{E552DABF3636C2AD}Prefabs/Groups/OPFOR/Group_USSR_RifleSquad.et";
-		if (factionKey == "FIA")
-			return "{CE41AF625D05D0F0}Prefabs/Groups/INDFOR/Group_FIA_RifleSquad.et";
+		R3D_AirDropFaction faction = R3D_AirDropCatalog.Find(factionKey);
+		if (faction)
+			return faction.m_sSquad;
 		return "";
 	}
 }
@@ -208,13 +205,17 @@ class R3D_AirDropSystem : GameSystem
 		return null;
 	}
 
-	//! The best drop aircraft for a faction: a resupply catalog aircraft that can drop (R3D_ParatroopDropComponent)
-	static R3D_AirResupplyAircraft PickAircraft(string factionKey)
+	//! The best aircraft for a faction and this kind of drop: a resupply catalog aircraft that says it does it, and can
+	static R3D_AirResupplyAircraft PickAircraft(string factionKey, R3D_EAirDropKind kind)
 	{
 		R3D_AirResupplyAircraft best;
 		foreach (R3D_AirResupplyAircraft a : R3D_AirResupplyCatalog.GetAll())
 		{
 			if (!a.UsableBy(factionKey) || !CanDrop(a.m_sPrefab))
+				continue;
+			if (kind == R3D_EAirDropKind.PARA && !a.m_bDropsTroops)
+				continue;
+			if (kind == R3D_EAirDropKind.SUPPLY && !a.m_bDropsSupplies)
 				continue;
 			if (!best || a.m_iPriority > best.m_iPriority)
 				best = a;
@@ -247,7 +248,7 @@ class R3D_AirDropSystem : GameSystem
 	{
 		if (factionKey.IsEmpty())
 			return "No faction";
-		if (!PickAircraft(factionKey))
+		if (!PickAircraft(factionKey, kind))
 			return "No drop aircraft for your faction";
 		if (FindFlight(factionKey, kind))
 			return string.Format("A %1 is already on the way", KindName(kind));
@@ -274,7 +275,7 @@ class R3D_AirDropSystem : GameSystem
 		why = FactionBlocked(fk, kind);
 		if (!why.IsEmpty())
 			return why;
-		R3D_AirResupplyAircraft def = PickAircraft(fk);
+		R3D_AirResupplyAircraft def = PickAircraft(fk, kind);
 		R3D_AirDropFlight f = new R3D_AirDropFlight();
 		string err = f.Start(this, playerId, fk, kind, panel, def);
 		if (!err.IsEmpty())
@@ -503,7 +504,7 @@ class R3D_AirDropFlight
 		R3D_AircraftCargoComponent cargo = R3D_AircraftCargoComponent.Find(m_Aircraft);
 		if (!cargo)
 			return "The drop aircraft has no cargo hold";
-		Resource res = Resource.Load(R3D_AirDropSystem.PALLET_PREFAB);
+		Resource res = Resource.Load(R3D_AirDropCatalog.PalletFor(m_sFaction));
 		if (!res || !res.IsValid())
 			return "Cannot load the supply pallet";
 		EntitySpawnParams sp = new EntitySpawnParams();

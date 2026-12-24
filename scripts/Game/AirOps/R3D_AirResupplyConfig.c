@@ -40,6 +40,15 @@ class R3D_AirResupplyAircraft
 	[Attribute("", UIWidgets.EditBox, "Ramp state (R3D_RampState Name) for dropping in flight; empty: the same as for offloading")]
 	string m_sRampDropState;
 
+	[Attribute("1", UIWidgets.CheckBox, "Flies supplies to airfields (lands, unloads at the dump)")]
+	bool m_bLandsSupplies;
+
+	[Attribute("1", UIWidgets.CheckBox, "Drops supply pallets (needs a cargo hold: R3D_AircraftCargoComponent, and R3D_ParatroopDropComponent with a cargo exit)")]
+	bool m_bDropsSupplies;
+
+	[Attribute("1", UIWidgets.CheckBox, "Drops paratroopers (needs R3D_ParatroopDropComponent and cargo seats)")]
+	bool m_bDropsTroops;
+
 	//! The ramp state that opens it, in the air or on the ground
 	string OpenState(bool inFlight)
 	{
@@ -152,6 +161,73 @@ class R3D_AirResupplyCatalog
 				best = a;
 		}
 		return best;
+	}
+}
+
+//! What a faction's air drops leave: its squad and its supply pallet
+class R3D_AirDropFaction
+{
+	string m_sFaction;
+	ResourceName m_sSquad;		// group prefab whose members jump; empty: no paradrop for this faction
+	ResourceName m_sPallet;		// supply pallet; empty: Core's
+
+	void R3D_AirDropFaction(string faction, ResourceName squad, ResourceName pallet = "")
+	{
+		m_sFaction = faction;
+		m_sSquad = squad;
+		m_sPallet = pallet;
+	}
+}
+
+//! The factions that can have air drops. The game's own are here; a mod with a faction of its own adds it, or replaces one:
+//!   modded class R3D_AirDropCatalog
+//!   {
+//!       override void Collect(notnull array<ref R3D_AirDropFaction> factions)
+//!       {
+//!           super.Collect(factions);
+//!           factions.Insert(new R3D_AirDropFaction("MYFACTION", "{GUID}Prefabs/Groups/MySquad.et"));
+//!       }
+//!   }
+class R3D_AirDropCatalog
+{
+	protected static ref array<ref R3D_AirDropFaction> s_aFactions;
+
+	void Collect(notnull array<ref R3D_AirDropFaction> factions)
+	{
+		factions.Insert(new R3D_AirDropFaction("US", "{DDF3799FA1387848}Prefabs/Groups/BLUFOR/Group_US_RifleSquad.et"));
+		factions.Insert(new R3D_AirDropFaction("USSR", "{E552DABF3636C2AD}Prefabs/Groups/OPFOR/Group_USSR_RifleSquad.et"));
+		factions.Insert(new R3D_AirDropFaction("FIA", "{CE41AF625D05D0F0}Prefabs/Groups/INDFOR/Group_FIA_RifleSquad.et"));
+	}
+
+	static array<ref R3D_AirDropFaction> GetAll()
+	{
+		if (!s_aFactions)
+		{
+			s_aFactions = {};
+			R3D_AirDropCatalog catalog = new R3D_AirDropCatalog();
+			catalog.Collect(s_aFactions);
+		}
+		return s_aFactions;
+	}
+
+	//! The last one added for a faction, or null
+	static R3D_AirDropFaction Find(string factionKey)
+	{
+		array<ref R3D_AirDropFaction> all = GetAll();
+		for (int i = all.Count() - 1; i >= 0; i--)
+		{
+			if (all[i].m_sFaction == factionKey)
+				return all[i];
+		}
+		return null;
+	}
+
+	static ResourceName PalletFor(string factionKey)
+	{
+		R3D_AirDropFaction faction = Find(factionKey);
+		if (faction && !faction.m_sPallet.IsEmpty())
+			return faction.m_sPallet;
+		return R3D_AirDropSystem.PALLET_PREFAB;
 	}
 }
 

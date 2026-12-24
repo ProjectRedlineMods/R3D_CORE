@@ -230,17 +230,20 @@ class R3D_CrewRadioComponent : ScriptComponent
 			return null;
 
 		BaseRadioComponent radio = BaseRadioComponent.Cast(item.FindComponent(BaseRadioComponent));
-		if (radio)
+		if (!radio || radio.TransceiversCount() < 1)
 		{
-			radio.SetPower(true);
-			SCR_Faction faction = SCR_Faction.Cast(SCR_Faction.GetEntityFaction(character));
-			if (faction)
-				radio.SetEncryptionKey(faction.GetFactionRadioEncryptionKey());
-			if (intercom)
-				radio.GetTransceiver(0).SetFrequency(GetIntercomFrequency());
-			else if (faction && faction.GetFactionRadioFrequency() > 0)
-				radio.GetTransceiver(0).SetFrequency(faction.GetFactionRadioFrequency());
+			Print(string.Format("R3D crew radio: %1 is not a radio", prefab), LogLevel.WARNING);
+			SCR_EntityHelper.DeleteEntityAndChildren(item);
+			return null;
 		}
+		radio.SetPower(true);
+		SCR_Faction faction = SCR_Faction.Cast(SCR_Faction.GetEntityFaction(character));
+		if (faction)
+			radio.SetEncryptionKey(faction.GetFactionRadioEncryptionKey());
+		if (intercom)
+			radio.GetTransceiver(0).SetFrequency(GetIntercomFrequency());
+		else if (faction && faction.GetFactionRadioFrequency() > 0)
+			radio.GetTransceiver(0).SetFrequency(faction.GetFactionRadioFrequency());
 
 		if (!inv.TryInsertItem(item))
 		{
@@ -248,8 +251,7 @@ class R3D_CrewRadioComponent : ScriptComponent
 			SCR_EntityHelper.DeleteEntityAndChildren(item);
 			return null;
 		}
-		if (radio)
-			Print(string.Format("R3D crew radio: issued %1 (ch1 %2 kHz, range %3 m)", prefab.GetPath(), radio.GetTransceiver(0).GetFrequency(), radio.GetTransceiver(0).GetRange()), LogLevel.NORMAL);
+		Print(string.Format("R3D crew radio: issued %1 (ch1 %2 kHz, range %3 m)", prefab.GetPath(), radio.GetTransceiver(0).GetFrequency(), radio.GetTransceiver(0).GetRange()), LogLevel.NORMAL);
 		return item;
 	}
 

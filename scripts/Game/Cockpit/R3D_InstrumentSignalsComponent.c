@@ -28,6 +28,9 @@ class R3D_NeedleBinding
 
 	[Attribute("0", UIWidgets.EditBox, "Shown without power")]
 	float m_fUnpowered;
+
+	string m_sFrom;			// signal:<name>: that name
+	int m_iFrom = -1;		// its signal once found
 }
 
 [ComponentEditorProps(category: "R3D/Aircraft", description: "Drives the needles of the cockpit instruments")]
@@ -53,6 +56,7 @@ class R3D_InstrumentSignalsComponent : R3D_AircraftFrameComponent
 	protected ref array<ref R3D_NeedleBinding> m_aNeedles;
 
 	protected ref R3D_AircraftFlightData m_Data;
+	protected bool m_bAway;
 	protected SignalsManagerComponent m_Signals;
 	protected ADM_AirplaneControllerComponent m_Controller;
 	protected FuelManagerComponent m_Fuel;
@@ -154,12 +158,13 @@ class R3D_InstrumentSignalsComponent : R3D_AircraftFrameComponent
 			if (power || !needle.m_bNeedsPower)
 			{
 				bool ok = true;
-				if (needle.m_sSource.StartsWith("signal:"))
+				if (!needle.m_sFrom.IsEmpty())
 				{
-					int source = m_Signals.FindSignal(needle.m_sSource.Substring(7, needle.m_sSource.Length() - 7));
-					ok = source != -1;
+					if (needle.m_iFrom == -1)
+						needle.m_iFrom = m_Signals.FindSignal(needle.m_sFrom);
+					ok = needle.m_iFrom != -1;
 					if (ok)
-						value = m_Signals.GetSignalValue(source);
+						value = m_Signals.GetSignalValue(needle.m_iFrom);
 				}
 				else
 					value = m_Data.FieldValue(needle.m_sSource, ok);
@@ -181,6 +186,7 @@ class R3D_InstrumentSignalsComponent : R3D_AircraftFrameComponent
 	{
 		if (timeSlice <= 0 || !CameraNear(owner))
 		{
+			m_bAway = true;
 			OnAway();
 			return;
 		}
@@ -189,7 +195,19 @@ class R3D_InstrumentSignalsComponent : R3D_AircraftFrameComponent
 			if (!Prepare(owner))
 				return;
 			m_Data = new R3D_AircraftFlightData(owner);
+			if (m_aNeedles)
+			{
+				foreach (R3D_NeedleBinding needle : m_aNeedles)
+				{
+					if (needle.m_sSource.StartsWith("signal:"))
+						needle.m_sFrom = needle.m_sSource.Substring(7, needle.m_sSource.Length() - 7);
+				}
+			}
 		}
+		if (m_bAway)
+			m_Data.ResetHistory();	// G and ACC are worked out from one frame to the next
+		m_bAway = false;
+		m_Data.Update(timeSlice);
 		UpdateNeedles(owner, timeSlice);
 	}
 }

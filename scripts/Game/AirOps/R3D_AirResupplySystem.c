@@ -241,7 +241,7 @@ class R3D_AirResupplySystem : GameSystem
 		R3D_AirResupplyAircraft best;
 		foreach (R3D_AirResupplyAircraft a : R3D_AirResupplyCatalog.GetAll())
 		{
-			if (!a.UsableBy(factionKey) || (best && a.m_iPriority <= best.m_iPriority))
+			if (!a.m_bLandsSupplies || !a.UsableBy(factionKey) || (best && a.m_iPriority <= best.m_iPriority))
 				continue;
 			R3D_AircraftLandingProfile profile = R3D_AircraftLandingProfile.Get(a.m_sPrefab);
 			if (!profile)

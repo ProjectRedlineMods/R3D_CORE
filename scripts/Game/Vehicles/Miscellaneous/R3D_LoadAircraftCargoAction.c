@@ -114,6 +114,16 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		return closest;
 	}
 	
+	static const float UNLOAD_CLEAR = 2;	// m around LoadingPos that must be free to set cargo down
+
+	//! Another vehicle or pallet stands where the cargo would be set down
+	protected bool IsUnloadBlocked()
+	{
+		targets.Clear();
+		GetGame().GetWorld().QueryEntitiesBySphere(GetOwner().CoordToParent(LoadingPos), UNLOAD_CLEAR, QueryCallback);
+		return !targets.IsEmpty();
+	}
+
 	override void Init(IEntity pOwnerEntity, GenericComponent pManagerComponent)
 	{
 		m_AirplaneController = ADM_AirplaneControllerComponent.Cast(pOwnerEntity.FindComponent(ADM_AirplaneControllerComponent));
@@ -194,7 +204,7 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 
 		if (m_Cargo.GetCargo()) {
 			// down on the ground: half way it would be let go inside the hold
-			if (!IsRampGrounded())
+			if (!IsRampGrounded() || IsUnloadBlocked())
 				return;
 			IEntity curCargo = m_Cargo.ReleaseCargo();
 			if (curCargo) {
@@ -274,7 +284,13 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		if (!IsRampGrounded())
 			return false;
 		if (GetCurrentCargo())
-			return true;	// unloading: what is loaded, not what stands behind the ramp
+		{
+			// unloading: what is loaded, not what stands behind the ramp
+			if (!IsUnloadBlocked())
+				return true;
+			SetCannotPerformReason("Clear the space behind the ramp");
+			return false;
+		}
 		IEntity target = GetBestTarget();
 		if (!target)
 			return false;

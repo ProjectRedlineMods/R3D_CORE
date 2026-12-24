@@ -66,7 +66,11 @@ class R3D_SwivelSeatComponent : ScriptComponent
 			return false;
 		// the local signals already bound by the vehicle's animation
 		foreach (R3D_SwivelSeat seat : m_aSeats)
+		{
 			seat.m_iSignal = signals.AddOrFindSignal(seat.m_sSignal);
+			if (seat.m_iSignal < 0)
+				return false;	// tried again with the next request
+		}
 		m_Signals = signals;
 		return true;
 	}
@@ -319,7 +323,10 @@ class R3D_TurnSeatAction : CompartmentUserAction
 		if (Replication.IsServer())
 			GetSwivel().Step(GetCompartmentSlot(), pUserEntity, m_bRight, true);
 		else
-			pc.R3D_RequestSeatTurn(m_bRight);
+		{
+			R3D_SwivelSeatComponent swivel = GetSwivel();
+			pc.R3D_RequestSeatTurn(Replication.FindId(swivel), swivel.FindSeat(GetCompartmentSlot().GetCompartmentUniqueName()), m_bRight);
+		}
 	}
 }
 
@@ -328,14 +335,15 @@ modded class SCR_PlayerController
 	protected ref R3D_CallLimit m_R3DSeatTurnLimit;	// server
 
 	// Turn requests run on the player's controller: a passenger can own the character while the server or the pilot owns the
-	// aircraft. The client says only which way.
-	void R3D_RequestSeatTurn(bool turnRight)
+	// aircraft. The client says which way, and which seat it means: one that arrives after the player has changed seats
+	// turns nothing.
+	void R3D_RequestSeatTurn(RplId swivel, int seat, bool turnRight)
 	{
-		Rpc(RpcAsk_R3DSeatTurn, turnRight);
+		Rpc(RpcAsk_R3DSeatTurn, swivel, seat, turnRight);
 	}
 
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
-	protected void RpcAsk_R3DSeatTurn(bool turnRight)
+	protected void RpcAsk_R3DSeatTurn(RplId swivelId, int seatIndex, bool turnRight)
 	{
 		if (!m_R3DSeatTurnLimit)
 			m_R3DSeatTurnLimit = new R3D_CallLimit(3, 5);
@@ -346,7 +354,7 @@ modded class SCR_PlayerController
 		if (!seat || !seat.GetOwner())
 			return;
 		R3D_SwivelSeatComponent swivel = R3D_SwivelSeatComponent.Cast(seat.GetOwner().FindComponent(R3D_SwivelSeatComponent));
-		if (swivel)
+		if (swivel && swivel == Replication.FindItem(swivelId) && seatIndex == swivel.FindSeat(seat.GetCompartmentUniqueName()))
 			swivel.Step(seat, user, turnRight, true);
 	}
 }

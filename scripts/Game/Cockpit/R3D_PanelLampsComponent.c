@@ -72,6 +72,7 @@ class R3D_PanelLampsComponent : R3D_AircraftFrameComponent
 	protected SCR_DamageManagerComponent m_Damage;
 	protected ADM_AirplaneControllerComponent m_Controller;
 	protected ref array<int> m_aGear = {};
+	protected bool m_bGearGuessed;	// the usual names: those the aircraft has count. Names from the prefab must all be there
 	protected float m_fTimer;
 
 	//------------------------------------------------------------------------------------------------
@@ -87,7 +88,10 @@ class R3D_PanelLampsComponent : R3D_AircraftFrameComponent
 	protected void FindGear()
 	{
 		if (!m_aGearSignals || m_aGearSignals.IsEmpty())
+		{
 			m_aGearSignals = {"GearMainL", "GearMainR", "GearNose"};
+			m_bGearGuessed = true;
+		}
 		if (m_aGear.Count() == m_aGearSignals.Count())
 			return;
 		m_aGear.Clear();
@@ -103,9 +107,11 @@ class R3D_PanelLampsComponent : R3D_AircraftFrameComponent
 	protected bool IsGearDown()
 	{
 		FindGear();
+		if (!m_bGearGuessed && m_aGear.Count() < m_aGearSignals.Count())
+			return false;
 		foreach (int signal : m_aGear)
 		{
-			if (m_Signals.GetSignalValue(signal) >= 0.02)
+			if (Math.AbsFloat(m_Signals.GetSignalValue(signal)) >= 0.02)
 				return false;
 		}
 		return !m_aGear.IsEmpty();

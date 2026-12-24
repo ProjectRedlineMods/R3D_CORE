@@ -46,7 +46,7 @@ class R3D_PropellerAudioComponent : R3D_AircraftFrameComponent
 {
 	//! The sound graphs start the propeller loop when PropRPM > 0.15
 	static const float START_LEVEL = 0.151;
-	static const float QUIET_AFTER = 3;		// s with nothing to hear until it stops working it out
+	static const float QUIET_AFTER = 6;		// s with nothing to hear until it stops working it out
 
 	[Attribute("0.99", UIWidgets.Slider, "PropRPM at ground idle (engine at MinRPM), where the idle loop plays at its own pitch", "0.2 1.4 0.01")]
 	protected float m_fIdleLevel;
@@ -78,6 +78,8 @@ class R3D_PropellerAudioComponent : R3D_AircraftFrameComponent
 		super.OnPostInit(owner);
 		if (System.IsConsoleApp())
 			return;
+		if (!m_aProps)
+			m_aProps = {};
 
 		m_Signals = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));
 		m_Slots = SlotManagerComponent.Cast(owner.FindComponent(SlotManagerComponent));
@@ -140,6 +142,13 @@ class R3D_PropellerAudioComponent : R3D_AircraftFrameComponent
 		foreach (ADM_EngineComponent engine : m_aEngines)
 		{
 			if (engine.GetEngineStatus() || engine.GetRPM() > 0)
+				return false;
+		}
+		if (m_fLoadFadeTime <= 0)
+			return true;
+		foreach (R3D_PropSoundEntry entry : m_aProps)
+		{
+			if (entry.m_Engine && Math.AbsFloat(entry.m_fLoad - entry.m_Engine.GetPropLoad()) > 0.01)
 				return false;
 		}
 		return true;
@@ -266,8 +275,6 @@ class R3D_PropellerAudioComponent : R3D_AircraftFrameComponent
 			Resolve();
 		}
 		BeforeProps(owner, timeSlice);
-		if (!m_aProps)
-			return;
 
 		float underControl, speed;
 		if (m_iUnderControl != -1)

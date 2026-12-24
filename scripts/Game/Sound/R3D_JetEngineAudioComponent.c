@@ -67,6 +67,8 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 	protected ref array<float> m_aEngSpool = {};	// each engine: 0 stopped to 1 at idle
 	protected ref array<string> m_aLayer = {};		// four signal names for each of them
 	protected bool m_bSilent;		// nothing to hear, and the signals say so
+	protected float m_fLookAgain;	// s until a silent one looks again
+	static const float SILENT_LOOK = 0.1;
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
@@ -104,12 +106,22 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 		m_fSpool = 0;
 		m_fSpoolOn = 1;
 		m_iOn = 0;
-		m_aEngRpm.Clear();
-		m_aEngSpool.Clear();
 		array<ADM_EngineComponent> engines = m_Controller.GetEngines();
-		if (!engines || engines.IsEmpty())
+		int count;
+		if (engines)
+			count = engines.Count();
+		// a single-engine aircraft would have no engine 2: the engine-1 layers then carry it alone
+		int layers = count;
+		if (count == 1)
+			layers = 2;
+		if (m_aEngRpm.Count() != layers)
+		{
+			m_aEngRpm.Resize(layers);
+			m_aEngSpool.Resize(layers);
+		}
+		if (count == 0)
 			return;
-		foreach (ADM_EngineComponent e : engines)
+		foreach (int i, ADM_EngineComponent e : engines)
 		{
 			float r = e.GetRPM();
 			float lo = e.GetMinRPM();
@@ -129,17 +141,16 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 			if (hi > lo)
 				er = Math.Clamp((r - lo) / (hi - lo), 0, 1);
 			rpm += er;
-			m_aEngRpm.Insert(er);
-			m_aEngSpool.Insert(sp);
+			m_aEngRpm[i] = er;
+			m_aEngSpool[i] = sp;
 		}
-		// a single-engine aircraft would have no engine 2: the engine-1 layers then carry it alone
-		if (engines.Count() == 1)
+		if (count == 1)
 		{
-			m_aEngRpm.Insert(m_aEngRpm[0]);
-			m_aEngSpool.Insert(m_aEngSpool[0]);
+			m_aEngRpm[1] = m_aEngRpm[0];
+			m_aEngSpool[1] = m_aEngSpool[0];
 		}
-		m_fRpm = rpm / engines.Count();
-		m_fSpool = spool / engines.Count();
+		m_fRpm = rpm / count;
+		m_fSpool = spool / count;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -204,6 +215,14 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! As the last engine is switched off: does it still turn, so that the shutdown sound plays? The spool of the frame
+	//! before counts too: an engine stopped above idle can drop straight to zero RPM.
+	protected bool IsStillTurning(float spool, float spoolBefore)
+	{
+		return Math.Max(spool, spoolBefore) > 0.05;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! The layers of the running engines beyond idle, outside. g: how much of the loops is heard, rpm: 0 idle .. 1 maximum,
 	//! front, back: how much of the aircraft's front and back the listener hears, speed30: 0 standing .. 1 from 30 m/s.
 	//! An aircraft with layers of its own overrides this.
@@ -218,6 +237,13 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 	{
 		if (timeSlice <= 0)
 			return;
+		if (m_bSilent)
+		{
+			m_fLookAgain -= timeSlice;
+			if (m_fLookAgain > 0)
+				return;
+			m_fLookAgain = SILENT_LOOK;
+		}
 		bool destroyed = m_Damage && m_Damage.IsDestroyed();
 		ReadEngines();
 		bool on = !destroyed && m_iOn > 0;
@@ -252,8 +278,7 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 		if (!m_bStarting && m_fHandover < 1)
 			m_fHandover = Math.Min(m_fHandover + timeSlice / Math.Max(m_fStartupHandover, 0.1), 1);
 		// shutdown: the last engine switched off (still turning) plays the shutdown sample whole
-		// (the spool of the frame before counts too: an engine stopped above idle can drop straight to zero RPM)
-		if (!on && m_bWasOn && !destroyed && Math.Max(spool, m_fPrevSpool) > 0.05)
+		if (!on && m_bWasOn && !destroyed && IsStillTurning(spool, m_fPrevSpool))
 			m_fStopTime = 0;
 		if (m_fStopTime >= 0)
 		{

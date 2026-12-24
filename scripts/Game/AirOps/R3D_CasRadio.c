@@ -244,7 +244,10 @@ modded class SCR_VONMenu
 				return;
 		}
 		SCR_SelectionMenuEntry last = entries[entries.Count() - 1];
-		if (last.Type() == SCR_VONEntry && !last.IsEnabled())
+		// the game fills an odd number of radios up with one dead entry: only that one makes room, never another mod's
+		array<ref SCR_VONEntry> radios = {};
+		m_VONController.GetVONEntries(radios);
+		if (last.Type() == SCR_VONEntry && !last.IsEnabled() && entries.Count() == radios.Count() + 1 && !radios.Contains(SCR_VONEntry.Cast(last)))
 			m_RadialMenu.RemoveEntry(last);
 		R3D_CasRadioEntry support = new R3D_CasRadioEntry();
 		support.SetIcon("{FDD5423E69D007F8}UI/Textures/Icons/icons_wrapperUI-128.imageset", "VON_radio");

@@ -1064,7 +1064,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 
 	protected IEntity FindTarget(R3D_AirMissionRun run, vector p, bool vehiclesOnly = false)
 	{
-		s_Own = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().m_sFaction);
+		s_Own = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().GetSide());
 		if (!s_Own)
 			return null;
 		s_eSearch = m_eTarget;
@@ -1152,7 +1152,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 
 	protected IEntity SearchSquare(R3D_AirMissionRun run, vector center, R3D_EAirAttackTarget kind)
 	{
-		Faction own = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().m_sFaction);
+		Faction own = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().GetSide());
 		if (!own)
 			return null;
 		vector extent = Vector(m_fRadioHalfWidth, 200, m_fRadioHalfWidth);
@@ -1248,7 +1248,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 			if ((m_fRadioHalfWidth > 0 && !Vehicle.Cast(m_Target)) || vector.DistanceXZ(p, center) > m_fSearchRadius)
 				return false;
 		}
-		Faction own = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().m_sFaction);
+		Faction own = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().GetSide());
 		return own && RadioCandidate(m_Target, own, m_eTarget);
 	}
 
@@ -1286,7 +1286,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 
 	protected bool FriendlyNear(R3D_AirMissionRun run, vector p, float r)
 	{
-		s_Own = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().m_sFaction);
+		s_Own = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().GetSide());
 		if (m_bRadio)
 			return RadioFriendliesNear(s_Own, p, r);
 		if (!s_Own)

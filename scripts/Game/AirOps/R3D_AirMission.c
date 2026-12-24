@@ -709,7 +709,7 @@ class R3D_AirAction_Notify : R3D_AirAction
 	{
 		string key = m_sFaction;
 		if (key.IsEmpty())
-			key = run.GetMission().m_sFaction;
+			key = run.GetMission().GetSide();
 		run.Log("notify " + key + ": " + m_sText);
 		array<int> players = {};
 		GetGame().GetPlayerManager().GetPlayers(players);
@@ -779,8 +779,22 @@ class R3D_AirMissionEntity : GenericEntity
 	[Attribute("", UIWidgets.ResourceNamePicker, "Aircraft prefab (needs R3D_AutopilotComponent), from an aircraft mod", "et", category: "Aircraft")]
 	ResourceName m_sAircraft;
 
-	[Attribute("US", UIWidgets.EditBox, "Faction key (crew, messages)", category: "Aircraft")]
+	[Attribute("", UIWidgets.EditBox, "Faction key (who may call it in, messages, whom it attacks for); empty: its crew's", category: "Aircraft")]
 	string m_sFaction;
+	protected string m_sCrewFaction;	// of the crew last seated
+
+	void SetCrewFaction(string key)
+	{
+		m_sCrewFaction = key;
+	}
+
+	//! The side it flies for: the one set, else its crew's
+	string GetSide()
+	{
+		if (m_sFaction.IsEmpty())
+			return m_sCrewFaction;
+		return m_sFaction;
+	}
 
 	[Attribute("", UIWidgets.ResourceNamePicker, "Crew character (empty: the aircraft's air resupply catalog entry)", "et", category: "Aircraft")]
 	ResourceName m_sCrewPrefab;
@@ -1920,12 +1934,13 @@ class R3D_AirMissionRun
 			if (seat.GetOccupant())
 				continue;
 			IEntity c = GetGame().SpawnEntityPrefab(res, m_Aircraft.GetWorld(), sp);
-			if (c && m_Mission.m_bCrewJoinsFaction)
-			{
-				FactionAffiliationComponent side = FactionAffiliationComponent.Cast(c.FindComponent(FactionAffiliationComponent));
-				if (side && side.GetAffiliatedFactionKey() != m_Mission.m_sFaction)
-					side.SetAffiliatedFactionByKey(m_Mission.m_sFaction);
-			}
+			FactionAffiliationComponent side;
+			if (c)
+				side = FactionAffiliationComponent.Cast(c.FindComponent(FactionAffiliationComponent));
+			if (side && m_Mission.m_bCrewJoinsFaction && !m_Mission.m_sFaction.IsEmpty() && side.GetAffiliatedFactionKey() != m_Mission.m_sFaction)
+				side.SetAffiliatedFactionByKey(m_Mission.m_sFaction);
+			if (side)
+				m_Mission.SetCrewFaction(side.GetAffiliatedFactionKey());
 			SCR_CompartmentAccessComponent acc;
 			if (c)
 				acc = SCR_CompartmentAccessComponent.Cast(c.FindComponent(SCR_CompartmentAccessComponent));

@@ -1443,7 +1443,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	{
 		BaseWorld world = GetOwner().GetWorld();
 		float ground = GroundBelow(pos);
-		if (pos[1] - ground > NO_ROOF_ABOVE + 60)
+		if (!m_bJumper && pos[1] - ground > NO_ROOF_ABOVE + 60)
 			return ground;
 		TraceParam trace = new TraceParam();
 		trace.Start = pos + Vector(0, 1, 0);

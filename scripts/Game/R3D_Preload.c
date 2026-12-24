@@ -37,6 +37,11 @@ class R3D_Preload
 	{
 		R3D_ParachuteCatalog.CollectPrefabs(prefabs);	// what the settings use now
 		prefabs.Insert(R3D_AirDropSystem.PALLET_PREFAB);
+		foreach (R3D_AirDropFaction faction : R3D_AirDropCatalog.GetAll())
+		{
+			if (!faction.m_sPallet.IsEmpty() && !prefabs.Contains(faction.m_sPallet))
+				prefabs.Insert(faction.m_sPallet);
+		}
 	}
 
 	//------------------------------------------------------------------------------------------------
