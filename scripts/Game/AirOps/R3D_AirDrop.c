@@ -639,7 +639,19 @@ class R3D_AirDropFlight
 				{
 					// far beside the panel: round again, once
 					vector off = Flat(m_Aircraft.GetOrigin()) - Flat(m_vTarget);
-					if ((off - m_vDir * along).Length() > MAX_BESIDE && !m_bSecondRun)
+					if ((off - m_vDir * along).Length() > MAX_BESIDE && m_bSecondRun)
+					{
+						// not somewhere in the woods: home again with everything aboard
+						Print("R3D_AirDrop: past the panel twice, too far beside it: no drop", LogLevel.WARNING);
+						sys.NotifyFaction(GetFaction(), string.Format("The %1 could not reach the panel and turns back", R3D_AirDropSystem.KindName(m_eKind)));
+						m_Drop.SetJumpLight(R3D_EJumpLight.OFF);
+						OpenRamp(false);
+						SetFlaps(0);
+						SetPhase(R3D_EAirDropPhase.OUTBOUND, now);
+						FlyOut(st);
+						return true;
+					}
+					if ((off - m_vDir * along).Length() > MAX_BESIDE)
 					{
 						m_bSecondRun = true;
 						Print(string.Format("R3D_AirDrop: %1 m beside the panel: another run", Math.Round((off - m_vDir * along).Length())), LogLevel.NORMAL);
@@ -650,12 +662,13 @@ class R3D_AirDropFlight
 					m_Drop.SetJumpLight(R3D_EJumpLight.GREEN);
 					SetPhase(R3D_EAirDropPhase.DROP, now);
 					Release(now);
+					m_fStickTime = 20 + m_Drop.StickTime();
 				}
 				return true;
 			}
 			case R3D_EAirDropPhase.DROP:
 			{
-				if (m_eKind == R3D_EAirDropKind.PARA && m_Drop.IsDropping() && now - m_fPhaseAt < 20)
+				if (m_eKind == R3D_EAirDropKind.PARA && m_Drop.IsDropping() && now - m_fPhaseAt < m_fStickTime)
 					return true;
 				if (m_eKind == R3D_EAirDropKind.PARA)
 					JumpLeftovers();
@@ -707,6 +720,7 @@ class R3D_AirDropFlight
 
 	static const float MAX_BESIDE = 400;	// m
 	protected bool m_bSecondRun;
+	protected float m_fStickTime = 20;	// s for the squad to leave
 
 	//! Anyone of the squad still aboard after the stick (an exit was busy) goes now
 	protected void JumpLeftovers()

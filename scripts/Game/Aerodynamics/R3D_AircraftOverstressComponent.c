@@ -287,14 +287,19 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 		// every physics step since the last frame (often several) for the time it lasted, so the same manoeuvre does the same
 		// damage at any frame rate
 		m_Sim.TakeLoadSteps(m_aSteps);
-		if (m_aSteps.IsEmpty())
+		// a frame between two steps deals nothing; only a copy that works out no loads of its own shows the shared one
+		if (m_aSteps.IsEmpty() && m_Rpl && m_Rpl.IsProxy() && !m_Rpl.IsOwner())
 		{
 			// no step this frame (a light copy): the aircraft's, also for the wings, so a stale wing load does not linger
 			for (int n = 0; n < 3; n++)
 				m_aSteps.Insert(m_Sim.GetLoadFactor());
 			m_aSteps.Insert(timeSlice);
 		}
-		float frac = 0;
+		float frac = GetLimitFraction();
+		if (m_bPerWing)
+			frac = Math.Max(frac, Math.Max(Fraction(m_fSideLoadSmooth[0]), Fraction(m_fSideLoadSmooth[1])));
+		if (!m_aSteps.IsEmpty())
+			frac = 0;
 		float owed = 0;
 		float wingOwed[2];
 		wingOwed[0] = 0;

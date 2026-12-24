@@ -21,6 +21,24 @@ class R3D_RackSlotSyncComponent : ScriptComponent
 	protected int m_iWrongBefore;	// what was wrong at the last check (0: nothing)
 	protected int m_iKnownBefore;	// launchers of the server's that were streamed in then
 	protected int m_iTries;
+	protected static const int SLOTS_KEPT = 10;		// checks
+	protected static const int QUIET_CHECKS = 5;	// checks from one look to the next when nothing is wrong (client)
+	protected ref array<WeaponSlotComponent> m_aSlots;
+	protected int m_iSlotsFor;
+	protected ref array<int> m_aNow = {};
+	protected int m_iQuiet;
+
+	//! Launchers on the server's list, times three
+	protected int CountListed()
+	{
+		int n;
+		for (int i = 2; i < m_aLaunchers.Count(); i += 3)
+		{
+			if (m_aLaunchers[i] != 0)
+				n += 3;
+		}
+		return n;
+	}
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
@@ -47,8 +65,14 @@ class R3D_RackSlotSyncComponent : ScriptComponent
 			return;
 		if (Replication.IsServer())
 			Send(owner);
-		else if (!m_aLaunchers.IsEmpty())
+		else if (!m_aLaunchers.IsEmpty() && (m_iWrongBefore != 0 || --m_iQuiet <= 0))
+		{
+			// everything where it belongs: less often, until the server sends something else
 			Repair(owner);
+			m_iQuiet = 1;
+			if (m_iWrongBefore == 0 && m_iKnownBefore * 3 >= CountListed())
+				m_iQuiet = QUIET_CHECKS;
+		}
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -56,6 +80,7 @@ class R3D_RackSlotSyncComponent : ScriptComponent
 	{
 		m_iWrongBefore = 0;
 		m_iTries = 0;
+		m_iQuiet = 0;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -79,11 +104,21 @@ class R3D_RackSlotSyncComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	protected void Send(IEntity owner)
 	{
-		array<WeaponSlotComponent> slots = {};
-		FindSlots(owner, slots);
-		array<int> now = {};
+		// looked for again now and then only: racks do not come and go
+		if (!m_aSlots || m_iSlotsFor <= 0)
+		{
+			m_aSlots = {};
+			FindSlots(owner, m_aSlots);
+			m_iSlotsFor = SLOTS_KEPT;
+		}
+		m_iSlotsFor--;
+		array<WeaponSlotComponent> slots = m_aSlots;
+		array<int> now = m_aNow;
+		now.Clear();
 		foreach (WeaponSlotComponent slot : slots)
 		{
+			if (!slot)
+				continue;
 			now.Insert(IdOf(slot.GetOwner()));
 			now.Insert(slot.GetWeaponSlotIndex());
 			now.Insert(IdOf(slot.GetWeaponEntity()));
@@ -93,7 +128,7 @@ class R3D_RackSlotSyncComponent : ScriptComponent
 			same = now[i] == m_aLaunchers[i];
 		if (same)
 			return;
-		m_aLaunchers = now;
+		m_aLaunchers.Copy(now);
 		Replication.BumpMe();
 	}
 

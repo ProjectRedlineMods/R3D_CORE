@@ -441,6 +441,12 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		return BOARD_WAIT;
 	}
 
+	//! Server: made for somebody who has not got into it yet
+	bool IsWaitingForJumper()
+	{
+		return m_bJumper && !m_bWasAboard && !m_bCut && !m_bAborted && !JumperAboard();
+	}
+
 	//! The jumper sits in this canopy (as every machine sees the replicated seat)
 	bool JumperAboard()
 	{
@@ -788,10 +794,14 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		return ground;
 	}
 
+	static const float NO_ROOF_ABOVE = 120;	// m above the ground: nothing to land on up there, so nothing is traced
+
 	//! Height and slope of a roof or a deck below a point, above the given ground height; else that ground height
 	protected float RoofBelow(vector pos, float ground, out vector normal)
 	{
 		normal = vector.Up;
+		if (pos[1] - ground > NO_ROOF_ABOVE)
+			return ground;
 		TraceParam trace = new TraceParam();
 		trace.Start = pos + Vector(0, 1, 0);
 		trace.End = Vector(pos[0], Math.Clamp(ground, pos[1] - 20, pos[1]) - 0.5, pos[2]);
@@ -841,6 +851,20 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 
 	//! Height above the ground or the sea: of the jumper's seat, or of the bottom of the cargo
 	protected float HeightAboveGround()
+	{
+		// asked for several times a frame
+		float now = GetOwner().GetWorld().GetWorldTime();
+		if (now != m_fHeightAt)
+		{
+			m_fHeightAt = now;
+			m_fHeight = WorkOutHeight();
+		}
+		return m_fHeight;
+	}
+	protected float m_fHeightAt = -1;
+	protected float m_fHeight;
+
+	protected float WorkOutHeight()
 	{
 		if (m_bJumper)
 		{
@@ -1417,6 +1441,9 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	protected float SurfaceBelow(vector pos)
 	{
 		BaseWorld world = GetOwner().GetWorld();
+		float ground = GroundBelow(pos);
+		if (pos[1] - ground > NO_ROOF_ABOVE + 60)
+			return ground;
 		TraceParam trace = new TraceParam();
 		trace.Start = pos + Vector(0, 1, 0);
 		trace.End = pos - Vector(0, 60, 0);
@@ -1429,8 +1456,8 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		float hit = world.TraceMove(trace, null);
 		float y = trace.Start[1] + (trace.End[1] - trace.Start[1]) * hit;
 		if (hit >= 1)
-			y = GroundBelow(pos);
-		return Math.Max(y, GroundBelow(pos));
+			y = ground;
+		return Math.Max(y, ground);
 	}
 
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]

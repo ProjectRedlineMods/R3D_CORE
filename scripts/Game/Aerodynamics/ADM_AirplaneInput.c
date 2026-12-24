@@ -882,6 +882,8 @@ class ADM_AirplaneInput : ScriptComponent
 		float frameTime = GetGame().GetWorld().GetWorldTime() / 1000.0;
 		if (frameTime - m_fLastFrameTime > FRAME_GAP)
 		{
+			if (m_bWasControlActive && !active)
+				ClearHeldInputs();	// nobody here has them any more
 			m_bWasControlActive = false;
 			m_bWasSimOwner = false;
 			m_ThrottleLever.Reset();

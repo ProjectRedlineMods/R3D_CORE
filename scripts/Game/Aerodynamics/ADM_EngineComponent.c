@@ -207,6 +207,7 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	{
 		if (m_fPropDiameter <= 0)
 			return 0;
+		// the same step pushes with it: worked out once for both, as long as speed and power are the same
 		float t = GetThrustNewtons();
 		if (t <= 0)
 			return 0;
@@ -270,6 +271,14 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 			lowest = -1;
 		m_fThrottle = Math.Clamp(m_fThrottle, lowest, m_fMaxThrottle);
 		
+		// switched off, stopped and its blades feathered: nothing moves until it is started
+		if (m_bIsEngineOn || m_fRPM > 0 || m_fPower != 0 || !m_bFirstFrameDone)
+			m_fStoppedFor = 0;
+		else if (m_fStoppedFor > STOPPED_AFTER && !m_bUpToSpeed)
+			return;
+		else
+			m_fStoppedFor += timeSlice;
+
 		// a machine that first sees the aircraft with this engine already running (streamed in, joined late) starts it
 		// at its running speed, the way HotStart does, instead of spooling the propeller up from a standstill
 		if (!m_bFirstFrameDone)
@@ -324,6 +333,9 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		#endif
 	}
 	
+	static const float STOPPED_AFTER = 30;	// s, longer than the blades take to feather
+	protected float m_fStoppedFor;
+
 	//! Moves m_fPower toward the throttle over m_fThrottleResponseTime. It stays at idle (0) while the engine is off
 	//! or still spooling up to m_fMinRPM, so the aircraft cannot pull away before the engine is running.
 	protected void UpdatePower(float timeSlice)
@@ -373,6 +385,28 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	{
 		if (m_fMaxThrust <= 0)
 			return pull;
+		IEntity owner = GetOwner();
+		if (!owner || !owner.GetPhysics())
+			return pull;
+		vector velocity = owner.GetPhysics().GetVelocity();
+		float now = owner.GetWorld().GetWorldTime();
+		if (pull == m_fPullFor && now == m_fPullAt && velocity == m_vPullVelocity && m_bIsEngineOn == m_bPullOn)
+			return m_fPull;
+		m_fPullFor = pull;
+		m_fPullAt = now;
+		m_vPullVelocity = velocity;
+		m_bPullOn = m_bIsEngineOn;
+		m_fPull = WorkOutPull(pull, owner, velocity);
+		return m_fPull;
+	}
+	protected float m_fPull;			// the last one, and what it was worked out for
+	protected float m_fPullFor = -1;
+	protected float m_fPullAt = -1;
+	protected vector m_vPullVelocity;
+	protected bool m_bPullOn;
+
+	protected float WorkOutPull(float pull, IEntity owner, vector velocity)
+	{
 		bool idleDrag = m_fPropIdleDrag > 0 && m_fPropDiameter > 0 && m_bIsEngineOn;
 		if (pull < 0)
 			return pull - IdleDiscDrag(1);	// reverse: on top of the idle disc drag, so more reverse never brakes less
@@ -380,11 +414,8 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 			return pull;
 		if (m_fShaftPower <= 0 && m_fThrustMachLapse <= 0 && m_fThrustDensityExp <= 0 && !idleDrag)
 			return pull;
-		IEntity owner = GetOwner();
-		if (!owner || !owner.GetPhysics())
-			return pull;
 		// airspeed along the thrust line (the wind the wing sees too)
-		vector air = owner.GetPhysics().GetVelocity();
+		vector air = velocity;
 		if (!m_FixedWingSim)
 			m_FixedWingSim = ADM_FixedWingSimulation.Cast(owner.FindComponent(ADM_FixedWingSimulation));
 		float altitude = 0;

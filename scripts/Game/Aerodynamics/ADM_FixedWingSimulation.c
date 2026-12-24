@@ -569,10 +569,50 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			FollowSharedSurfaces(timeSlice);
 		
 		// only the machine that simulates it: a woken proxy body only fights the replicated movement
-		if (isOwner && (m_AirplaneController.GetAirplaneInput().HasAnyInput() || GearTravelling()) && !owner.GetPhysics().IsActive())
+		if (isOwner)
+			RestOrWake(owner, owner.GetPhysics(), timeSlice);
+	}
+
+	static const float REST_AFTER = 5;		// s of standing still
+	static const float REST_SPEED = 0.05;	// m/s
+	static const float REST_TURN = 0.01;	// rad/s
+	protected float m_fStill;				// s it has stood still
+	protected float m_fRestMass = -1;		// kg it went to sleep with
+
+	//! An aircraft that stands on its wheels with nothing running sleeps: its physics is the dearest part of it, and the
+	//! springs of its wheels never let the engine put it to sleep by itself. The controls, an engine, the gear or a
+	//! different load wake it; a push or a hit does so by itself.
+	protected void RestOrWake(IEntity owner, Physics physics, float timeSlice)
+	{
+		bool working = m_AirplaneController.GetAirplaneInput().HasAnyInput() || GearTravelling() || m_AirplaneController.IsAnyEngineOn();
+		if (!physics.IsActive())
 		{
-			owner.GetPhysics().SetActive(true);
+			if (working || (m_fRestMass >= 0 && Math.AbsFloat(physics.GetMass() - m_fRestMass) > 5))
+			{
+				m_fStill = 0;
+				m_fRestMass = -1;
+				physics.SetActive(ActiveState.ACTIVE);
+			}
+			return;
 		}
+		m_fRestMass = -1;
+		if (working || owner.GetParent() || physics.GetVelocity().LengthSq() > REST_SPEED * REST_SPEED || physics.GetAngularVelocity().LengthSq() > REST_TURN * REST_TURN)
+		{
+			m_fStill = 0;
+			return;
+		}
+		m_fStill += timeSlice;
+		if (m_fStill < REST_AFTER || !StandsOnWheels(owner))
+			return;
+		m_fStill = 0;
+		m_fRestMass = physics.GetMass();
+		physics.SetActive(ActiveState.INACTIVE);
+	}
+
+	protected bool StandsOnWheels(IEntity owner)
+	{
+		VehicleWheeledSimulation wheels = VehicleWheeledSimulation.Cast(owner.FindComponent(VehicleWheeledSimulation));
+		return wheels && wheels.HasAnyGroundContact();
 	}
 	
 	protected IEntity m_LocalAboardCheckedFor;

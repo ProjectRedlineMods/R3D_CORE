@@ -3379,6 +3379,13 @@ class R3D_AutopilotComponent : ScriptComponent
 			m_Input.SetPilotBrakes(1, true);
 			if (IsAuthority())
 			{
+				if (!IsAtEndOf(R3D_EAutopilotMode.TAXI, here))
+				{
+					// stopped past the end, far beside it: no takeoff from there
+					Print("R3D_AutopilotComponent: TAXI ended away from its place", LogLevel.WARNING);
+					m_NextTakeoffRunway = null;
+					m_NextTaxiAirfield = null;
+				}
 				if (!StartQueuedTakeoff())
 					Disengage();
 			}

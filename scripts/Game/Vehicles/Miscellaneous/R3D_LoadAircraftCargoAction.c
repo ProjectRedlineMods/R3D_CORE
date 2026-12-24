@@ -193,10 +193,11 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		UpdateRampBoneAngle();
 
 		if (m_Cargo.GetCargo()) {
-			if (!IsRampOpen())
+			// down on the ground: half way it would be let go inside the hold
+			if (!IsRampGrounded())
 				return;
 			IEntity curCargo = m_Cargo.ReleaseCargo();
-			if (curCargo && IsRampGrounded()) { // For now, if we have cargo on the ground, just move it out. In flight, leave it be for physics to handle.
+			if (curCargo) {
 				vector LoadWorldPos = GetOwner().CoordToParent(LoadingPos);
 				curCargo.SetOrigin(LoadWorldPos);
 			}
@@ -269,9 +270,6 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 			return false;
 		}
 		UpdateRampBoneAngle();
-		
-		if (GetCurrentCargo())
-			return IsRampOpen();
 		
 		if (!IsRampGrounded())
 			return false;

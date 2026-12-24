@@ -95,6 +95,7 @@ class R3D_HUDComponent : ScriptComponent
 	protected R3D_HUDUnit m_ActiveUnit;
 	protected float m_fFade;
 	protected bool m_bLayoutFailed;
+	protected bool m_bDataLive;		// m_Data was updated last frame
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
@@ -203,7 +204,6 @@ class R3D_HUDComponent : ScriptComponent
 			return;
 		if (!m_Data)
 			m_Data = new R3D_AircraftFlightData(owner);
-		m_Data.Update(timeSlice);
 
 		m_ActiveUnit = null;
 		vector cam[4];
@@ -220,7 +220,19 @@ class R3D_HUDComponent : ScriptComponent
 			}
 		}
 
-		if (!m_ActiveUnit || !(m_bIgnorePower || m_Data.HasPower()) || m_fBrightness <= 0 || IsStowed(m_ActiveUnit, owner))
+		// the flight data only for the aircraft one sits in
+		if (!m_ActiveUnit)
+		{
+			m_bDataLive = false;
+			Show(false);
+			return;
+		}
+		if (!m_bDataLive)
+			m_Data.ResetHistory();
+		m_bDataLive = true;
+		m_Data.Update(timeSlice);
+
+		if (!(m_bIgnorePower || m_Data.HasPower()) || m_fBrightness <= 0 || IsStowed(m_ActiveUnit, owner))
 		{
 			Show(false);
 			return;

@@ -280,6 +280,12 @@ class R3D_AirAction_JumpLight : R3D_AirAction
 	[Attribute("1", UIWidgets.ComboBox, "Light", "", ParamEnumArray.FromEnum(R3D_EJumpLight))]
 	R3D_EJumpLight m_eLight;
 
+	//! Green sends the stick
+	override bool IsDrop()
+	{
+		return m_eLight == R3D_EJumpLight.GREEN;
+	}
+
 	override void Begin(R3D_AirMissionRun run)
 	{
 		if (run.GetDrop())
@@ -327,7 +333,7 @@ class R3D_AirAction_DropCargo : R3D_AirAction
 	}
 }
 
-//! Every passenger jumps (the stick goes on the green light); done when the last is out (or after 30 s)
+//! Every passenger jumps (the stick goes on the green light); done when the last is out (or some time after that is due)
 [BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
 class R3D_AirAction_Paradrop : R3D_AirAction
 {
@@ -336,13 +342,17 @@ class R3D_AirAction_Paradrop : R3D_AirAction
 		return true;
 	}
 
+	protected float m_fBegan;
 	protected float m_fGiveUp;
 
 	override void Begin(R3D_AirMissionRun run)
 	{
-		m_fGiveUp = run.Now() + 30;
-		if (run.GetDrop())
-			run.GetDrop().SetJumpLight(R3D_EJumpLight.GREEN);
+		m_fBegan = run.Now();
+		m_fGiveUp = m_fBegan + 30;
+		if (!run.GetDrop())
+			return;
+		run.GetDrop().SetJumpLight(R3D_EJumpLight.GREEN);
+		m_fGiveUp += run.GetDrop().StickTime();
 	}
 
 	override bool Update(R3D_AirMissionRun run)
@@ -350,7 +360,7 @@ class R3D_AirAction_Paradrop : R3D_AirAction
 		R3D_ParatroopDropComponent drop = run.GetDrop();
 		if (!drop)
 			return true;
-		if (run.Now() - (m_fGiveUp - 30) < 2 || (drop.IsDropping() && run.Now() < m_fGiveUp))
+		if (run.Now() - m_fBegan < 2 || (drop.IsDropping() && run.Now() < m_fGiveUp))
 			return false;
 		drop.SetJumpLight(R3D_EJumpLight.OFF);
 		return true;
@@ -1646,7 +1656,7 @@ class R3D_AirMissionRun
 			// flying back for another run at it: straight on once far enough before it again
 			if (m_bGoingBack)
 			{
-				if (ahead > GO_BACK * 0.8)
+				if (ahead > GO_BACK * 0.8 || Now() > m_fGoBackUntil)
 					m_bGoingBack = false;
 				return;
 			}
@@ -1690,11 +1700,12 @@ class R3D_AirMissionRun
 				return;
 			m_Active = null;
 			m_iAction++;
-			if (m_bAirborneAfterFail && m_iAction < count)
+			if (m_bAirborneAfterFail)
 			{
-				Fail(string.Format("WP %1: no landing, the rest of it left out", m_iIndex));
-				m_iAction = count;
 				m_bNoLanding = true;
+				if (m_iAction < count)
+					Fail(string.Format("WP %1: no landing, the rest of it left out", m_iIndex));
+				m_iAction = count;
 			}
 			m_bAirborneAfterFail = false;
 			if (m_iAction >= count)
@@ -1752,7 +1763,9 @@ class R3D_AirMissionRun
 
 	static const float GO_BACK = 6000;		// m before the waypoint
 	static const int GO_BACK_TRIES = 2;
+	static const float GO_BACK_TIME = 600;	// s to get there
 	protected bool m_bGoingBack;
+	protected float m_fGoBackUntil;
 	protected int m_iGoneBack;
 	protected bool m_bSkipDrops;			// at this waypoint
 
@@ -1761,6 +1774,7 @@ class R3D_AirMissionRun
 	{
 		vector p = GetWaypointPos(m_iIndex);
 		m_bGoingBack = true;
+		m_fGoBackUntil = Now() + GO_BACK_TIME;
 		m_AP.EngageRoute({p - m_vLegDir * GO_BACK, p, p + m_vLegDir * 5000}, m_fSpeedKmh);
 	}
 
@@ -1772,6 +1786,15 @@ class R3D_AirMissionRun
 		vector p = GetWaypointPos(m_iIndex);
 		m_vLegDir = p - from;
 		m_vLegDir[1] = 0;
+		if (m_vLegDir.LengthSq() < 1)
+		{
+			// two waypoints at one place: from where the aircraft is now, or straight ahead
+			m_vLegDir = p - m_Aircraft.GetOrigin();
+			m_vLegDir[1] = 0;
+			if (m_vLegDir.LengthSq() < 10000)
+				m_vLegDir = m_Aircraft.GetTransformAxis(2);
+			m_vLegDir[1] = 0;
+		}
 		m_vLegDir.Normalize();
 		array<vector> pts = {p};
 		if (m_iIndex + 1 < m_Mission.CountWaypoints() && !m_Mission.IsGroundPoint(m_iIndex + 1))

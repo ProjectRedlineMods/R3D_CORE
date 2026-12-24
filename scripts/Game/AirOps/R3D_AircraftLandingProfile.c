@@ -202,7 +202,7 @@ class R3D_AircraftLandingProfile
 	{
 		float room = MaxLandingMass(runwayLength, touchdown) - m_fEmptyKg - m_fFuelKg - crew * m_fPersonKg;
 		if (m_fMaxPayloadKg > 0)
-			room = Math.Min(room, m_fMaxPayloadKg);
+			room = Math.Min(room, m_fMaxPayloadKg - crew * m_fPersonKg);	// the crew counts as payload (R3D_AircraftMassComponent)
 		if (room <= 0 || m_fKgPerSupply <= 0)
 			return 0;
 		return Math.Floor(room / m_fKgPerSupply);

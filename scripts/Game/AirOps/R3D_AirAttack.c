@@ -273,6 +273,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 		if (run.Now() > m_fGiveUp)
 		{
 			ReleaseWeapons(run);
+			if (run.GetInput())
+				run.GetInput().CancelStores();
 			if (m_Impacts)
 				m_Impacts.Stop();
 			run.Fail("Attack: timed out");
@@ -984,14 +986,16 @@ class R3D_AirAction_Attack : R3D_AirAction
 			if (!slots.IsIndexValid(id) || !slots[id].GetWeaponEntity())
 				continue;
 			BaseWeaponComponent weapon = BaseWeaponComponent.Cast(slots[id].GetWeaponEntity().FindComponent(BaseWeaponComponent));
-			if (!weapon || !weapon.GetCurrentMuzzle() || weapon.GetCurrentMuzzle().GetAmmoCount() <= 0)
+			if (!weapon || !weapon.GetCurrentMuzzle())
 				continue;
 			BaseMuzzleComponent muzzle = weapon.GetCurrentMuzzle();
+			// (one store in the group, spent or not, and the trigger releases stores, not the gun)
+			if (gunsOnly && (RocketEjectorMuzzleComponent.Cast(muzzle) || MuzzleInMagComponent.Cast(muzzle)))
+				return false;
+			if (muzzle.GetAmmoCount() <= 0)
+				continue;
 			if (!gunsOnly)
 				return true;
-			// (one store in the group and the trigger releases stores, not the gun)
-			if (RocketEjectorMuzzleComponent.Cast(muzzle) || MuzzleInMagComponent.Cast(muzzle))
-				return false;
 			guns = true;
 		}
 		return guns;

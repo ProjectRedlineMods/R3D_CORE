@@ -313,8 +313,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		}
 		// already on the way out: a remote player's move into the canopy takes a moment to come back
 		float now = GetOwner().GetWorld().GetWorldTime() / 1000.0;
-		float sentAt;
-		if (m_mJumpedAt.Find(character, sentAt) && now - sentAt < 10)
+		if (IsOnTheWay(character))
 		{
 			Print(string.Format("R3D_ParatroopDropComponent: no jump: %1 is already jumping", character), LogLevel.NORMAL);
 			return null;
@@ -347,6 +346,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		{
 			PruneJumped();
 			m_mJumpedAt.Set(character, now);
+			m_mCanopyOf.Set(character, canopy);
 			m_iJumped++;
 			Print(string.Format("R3D_ParatroopDropComponent: %1 jumped through %2 (%3 so far)", character, exit.m_sName, m_iJumped), LogLevel.NORMAL);
 		}
@@ -388,18 +388,42 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		return n;
 	}
 
+	//! Sent out a moment ago, or their canopy still waits for them: a second one would pull them out of the first
+	protected bool IsOnTheWay(IEntity who)
+	{
+		float sentAt;
+		if (!m_mJumpedAt.Find(who, sentAt))
+			return false;
+		if (GetOwner().GetWorld().GetWorldTime() / 1000.0 - sentAt < 4)
+			return true;
+		IEntity canopy = m_mCanopyOf.Get(who);
+		if (!canopy)
+			return false;
+		ZEL_ParachuteComponent chute = ZEL_ParachuteComponent.Cast(canopy.FindComponent(ZEL_ParachuteComponent));
+		return chute && chute.IsWaitingForJumper();
+	}
+	protected ref map<IEntity, IEntity> m_mCanopyOf = new map<IEntity, IEntity>();
+
+	//! Seconds until the last of the stick is due out
+	float StickTime()
+	{
+		return m_aQueue.Count() * m_fJumpInterval / Math.Max(1, OpenExitCount());
+	}
+
 	//! Reservations of jumpers long gone (or deleted) are dropped: an aircraft that lives long does not collect them
 	protected void PruneJumped()
 	{
-		float now = GetOwner().GetWorld().GetWorldTime() / 1000.0;
 		array<IEntity> stale = {};
 		foreach (IEntity who, float sentAt : m_mJumpedAt)
 		{
-			if (!who || now - sentAt >= 10)
+			if (!who || !IsOnTheWay(who))
 				stale.Insert(who);
 		}
 		foreach (IEntity who : stale)
+		{
 			m_mJumpedAt.Remove(who);
+			m_mCanopyOf.Remove(who);
+		}
 	}
 
 	protected void JumpNext()
@@ -408,8 +432,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		{
 			IEntity who = m_aQueue[0];
 			m_aQueue.RemoveOrdered(0);
-			float sentAt;
-			if (who && m_mJumpedAt.Find(who, sentAt) && GetOwner().GetWorld().GetWorldTime() / 1000.0 - sentAt < 10)
+			if (who && IsOnTheWay(who))
 				continue;
 			if (!who || !IsPassenger(who))
 			{
@@ -640,7 +663,16 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		}
 		float canopies = Math.Max(1, mass / m_fMassPerCanopy);
 		IEntity canopy = ZEL_ParachuteComponent.DeployAt(cargo, CargoCanopy(cargo), m_fCargoChuteDelay, mat, velocity);
-		if (canopy)
+		if (!canopy)
+		{
+			// (looked at beforehand, so this should not happen) back into the hold rather than let it fall
+			Print("R3D_ParatroopDropComponent: no airdrop: no canopy", LogLevel.ERROR);
+			if (cp)
+				cp.SetVelocity(vector.Zero);
+			R3D_AircraftCargoComponent.Find(owner).SetCargo(cargo);
+			return null;
+		}
+		else
 		{
 			ZEL_ParachuteComponent chute = ZEL_ParachuteComponent.Cast(canopy.FindComponent(ZEL_ParachuteComponent));
 			if (chute)

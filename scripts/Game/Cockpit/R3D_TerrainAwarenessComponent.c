@@ -170,6 +170,7 @@ class R3D_TerrainAwarenessComponent : R3D_AircraftFrameComponent
 	protected RplComponent m_Rpl;
 	protected SoundComponent m_Sound;
 	protected ref R3D_AircraftFlightData m_Data;
+	protected bool m_bParked;		// the last look was at an aircraft whose physics sleeps
 	protected int m_iStateSignal = -1;
 	protected int m_iTimeSignal = -1;
 	protected int m_iRadarSignal = -1;
@@ -297,6 +298,12 @@ class R3D_TerrainAwarenessComponent : R3D_AircraftFrameComponent
 			}
 		}
 
+		// parked and asleep: the ground has not moved either
+		Physics body = owner.GetPhysics();
+		if (m_bParked && body && !body.IsActive())
+			return;
+		m_bParked = false;
+
 		if (!m_Data)
 			m_Data = new R3D_AircraftFlightData(owner);
 		m_Data.Update(timeSlice);	// load factor, for the fly-up
@@ -310,6 +317,7 @@ class R3D_TerrainAwarenessComponent : R3D_AircraftFrameComponent
 				Bench(owner, now);
 			PublishSignals();
 			PlaySounds(now);
+			m_bParked = body && !body.IsActive() && m_eState == R3D_ETAWSState.INHIBITED && !m_bFlyingUp;
 		}
 		if (m_bFlyingUp)
 			FlyUp(owner, timeSlice);

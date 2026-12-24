@@ -84,29 +84,82 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	static const float STREAM_RANGE_MARGIN = 1.1;	// let go past this times the range
 	protected ref set<int> m_aStreamedTo = new set<int>();	// player ids this aircraft is always sent to
 
+	// Where the players are, looked up once for all aircraft in the same moment instead of by each of them
+	protected static ref array<int> s_aPlayerIds = {};
+	protected static ref array<vector> s_aPlayerAt = {};
+	protected static ref array<IEntity> s_aPlayerIn = {};	// the vehicle, null on foot
+	protected static int s_iPlayersAt;
+	static const int PLAYERS_KEPT = 200;	// ms
+
+	protected static void LookAtPlayers(notnull PlayerManager players)
+	{
+		int now = System.GetTickCount();
+		if (s_iPlayersAt != 0 && now - s_iPlayersAt >= 0 && now - s_iPlayersAt < PLAYERS_KEPT)
+			return;
+		s_iPlayersAt = now;
+		s_aPlayerIds.Clear();
+		s_aPlayerAt.Clear();
+		s_aPlayerIn.Clear();
+		array<int> ids = {};
+		players.GetPlayers(ids);
+		foreach (int id : ids)
+		{
+			IEntity who = players.GetPlayerControlledEntity(id);
+			if (!who)
+				continue;
+			s_aPlayerIds.Insert(id);
+			s_aPlayerAt.Insert(who.GetOrigin());
+			s_aPlayerIn.Insert(VehicleOf(who));
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Server: how often the movement goes out. A machine carries an aircraft on along its velocity between updates, so
+	// with fewer of them it is off by half its acceleration times the gap squared: 0.6 m in a 3 g turn at 5 a second.
+	// From 1.5 km that cannot be seen. The nearest player decides for all: an update is broadcast, not sent one by one.
+	// The distance is looked at once a second, so an aircraft coming in at 300 m/s is back at the full rate long before
+	// anyone could tell.
+	[Attribute(defvalue: "1500", desc: "With no player aboard or within this many metres, the movement is sent less often (m_fFarDelay). 0: always at the full rate", params: "0 10000")]
+	protected float m_fNearRange;
+
+	[Attribute(defvalue: "200", desc: "Milliseconds between two updates then (near: 50)", params: "50 500")]
+	protected float m_fFarDelay;
+
+	protected bool m_bAllFar;
+	protected float m_fLastRelay = -float.MAX;	// ms, an owner's update was last passed on
+
 	protected void KeepAboardStreamed()
 	{
 		if (!m_Owner || !m_RplComponent)
 			return;
 		PlayerManager players = GetGame().GetPlayerManager();
 		set<int> keep = new set<int>();
+		float nearestSq = float.MAX;
 		if (players)
 		{
 			vector here = m_Owner.GetOrigin();
-			array<int> ids = {};
-			players.GetPlayers(ids);
-			foreach (int pid : ids)
+			LookAtPlayers(players);
+			foreach (int i, int pid : s_aPlayerIds)
 			{
-				IEntity who = players.GetPlayerControlledEntity(pid);
-				if (!who)
-					continue;
 				float range = m_fStreamRange;
 				if (m_aStreamedTo.Contains(pid))
 					range *= STREAM_RANGE_MARGIN;
-				if (IsAboard(who) || vector.DistanceSq(who.GetOrigin(), here) < range * range)
+				bool aboard = s_aPlayerIn[i] == m_Owner;
+				float distSq = vector.DistanceSq(s_aPlayerAt[i], here);
+				if (aboard)
+					distSq = 0;
+				nearestSq = Math.Min(nearestSq, distSq);
+				if (aboard || distSq < range * range)
 					keep.Insert(pid);
 			}
 		}
+		// (the one flying it always counts as near: aboard)
+		m_bAllFar = m_fNearRange > 0 && nearestSq > m_fNearRange * m_fNearRange;
+		bool same = keep.Count() == m_aStreamedTo.Count();
+		foreach (int kept : keep)
+			same = same && m_aStreamedTo.Contains(kept);
+		if (same)
+			return;
 		set<int> streamed = new set<int>();
 		foreach (int id : keep)
 		{
@@ -137,15 +190,17 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 			m_RplComponent.EnableStreamingConNode(pc.GetRplIdentity(), true);
 	}
 
-	//! Seated in this aircraft, by seat rather than by the seat list: a seat on a child part counts however its
+	//! What they sit in (null on foot), by seat rather than by the seat list: a seat on a child part counts however its
 	//! compartments are registered
-	protected bool IsAboard(IEntity who)
+	protected static IEntity VehicleOf(IEntity who)
 	{
 		ChimeraCharacter character = ChimeraCharacter.Cast(who);
 		if (!character || !character.GetCompartmentAccessComponent())
-			return false;
+			return null;
 		BaseCompartmentSlot seat = character.GetCompartmentAccessComponent().GetCompartment();
-		return seat && seat.GetOwner() && seat.GetOwner().GetRootParent() == m_Owner;
+		if (!seat || !seat.GetOwner())
+			return null;
+		return seat.GetOwner().GetRootParent();
 	}
 
 	override protected void OnDelete(IEntity owner)
@@ -169,7 +224,7 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	
 	override event protected bool OnTicksOnRemoteProxy() { return true; };
 	
-	private float m_fLastSendTime = -float.MAX;
+	protected float m_fLastSendTime = -float.MAX;
 	private float m_fUpdateDelay = 50;
 	private float m_fRestDelay = 2000;		// ms between updates while at rest
 	private int m_iRestSends;				// updates sent since it came to rest
@@ -234,7 +289,11 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 					delay = m_fRestDelay;
 			}
 			else
+			{
 				m_iRestSends = 0;
+				if (m_bAllFar)
+					delay = Math.Max(delay, m_fFarDelay);	// (only the server knows: a player's machine sends to it alone)
+			}
 			float dtSend = curTime - m_fLastSendTime;
 			if (dtSend > delay)
 			{
@@ -462,6 +521,11 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 		m_vGoodVel = velocity;
 		m_bGood = true;
 		ApplyUpdate(pos, turn, turnW, velocity, angularVelocity, stamp);
+		// passed on to the others: less often while they are all far away
+		float tick = System.GetTickCount();
+		if (m_bAllFar && tick - m_fLastRelay < m_fFarDelay && velocity.LengthSq() > 1)
+			return;
+		m_fLastRelay = tick;
 		Rpc(Rpc_Broadcast_ReceiveNewStates, pos, turn, turnW, velocity, angularVelocity, stamp);
 	}
 
