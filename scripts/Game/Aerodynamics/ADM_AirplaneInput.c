@@ -462,14 +462,17 @@ class ADM_AirplaneInput : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	// AI trigger (R3D air missions): the server holds the trigger for an AI crew, without the player gate
 	protected bool m_bAutopilotFire;
+	protected bool m_bAutopilotGunsOnly;
 	protected bool m_bAutopilotRackHeld;	// the rack's trigger was set by the autopilot last frame (released once more)
 
 	//! Authority: hold (true) or release the trigger of the selected weapon group for an AI-flown aircraft.
 	//! Stores (bombs, rocket pods) release once per press, as for a player; guns fire while held.
-	void SetAutopilotFire(bool held)
+	//! gunsOnly: never releases stores, whatever the selected group holds.
+	void SetAutopilotFire(bool held, bool gunsOnly = false)
 	{
 		if (m_RplComponent && m_RplComponent.IsProxy())
 			return;
+		m_bAutopilotGunsOnly = gunsOnly;
 		m_bAutopilotFire = held;
 	}
 
@@ -504,7 +507,12 @@ class ADM_AirplaneInput : ScriptComponent
 		// once per press: the game's own weapon-group firing does nothing under the car controller
 		bool stores = R3D_StoresFire.HasGroupStores(GetOwner());
 		if (fire && !m_bWeaponFireInput && stores)
-			RequestFireStores();
+		{
+			if (m_bAutopilotFire && m_bAutopilotGunsOnly)
+				Print("ADM_AirplaneInput: the weapon group selected for a gun attack holds stores, nothing released", LogLevel.WARNING);
+			else
+				RequestFireStores();
+		}
 
 		m_bWeaponFireInput = fire;
 		// an AI crew's rack may not be taken over by the pilot compartment: the autopilot trigger drives it directly
@@ -532,7 +540,11 @@ class ADM_AirplaneInput : ScriptComponent
 	protected void RequestFireStores()
 	{
 		if (!m_RplComponent || !m_RplComponent.IsProxy())
-			m_StoresFire.Fire();
+		{
+			// an AI crew's autopilot decides for itself; a player on this machine is held to the same rules as one on a client
+			if (m_bAutopilotFire || MayPilotRelease())
+				m_StoresFire.Fire();
+		}
 		else
 			Rpc(RpcAsk_FireStores);
 	}
@@ -544,23 +556,20 @@ class ADM_AirplaneInput : ScriptComponent
 			m_StoresFire.Fire();
 	}
 
-	static const float STORES_CALL_GAP = 100;	// ms, server: a press sooner after the last one is not a finger's
-	protected float m_fStoresCallAt = -STORES_CALL_GAP;
+	protected ref R3D_CallLimit m_StoresLimit = new R3D_CallLimit(10, 4);	// presses taken from a pilot
+	protected ref R3D_CallLimit m_LeverLimit = new R3D_CallLimit(8, 40);	// lever positions from the machine flying it
 
 	//! Server: whether a release a pilot's machine asks for is one that pilot could make: awake at the controls of an
 	//! aircraft in one piece, with electrical power (the battery switch, or an engine running)
 	protected bool MayPilotRelease()
 	{
-		float now = GetOwner().GetWorld().GetWorldTime();
-		if (now - m_fStoresCallAt < STORES_CALL_GAP)
+		if (!m_StoresLimit.TakeNow())
 			return false;
-		m_fStoresCallAt = now;
 
 		Vehicle vehicle = Vehicle.Cast(GetOwner());
 		if (!vehicle)
 			return false;
-		ChimeraCharacter pilot = ChimeraCharacter.Cast(vehicle.GetPilot());
-		if (!pilot || !pilot.GetCharacterController() || pilot.GetCharacterController().GetLifeState() != ECharacterLifeState.ALIVE)
+		if (!R3D_CrewAccess.IsFit(vehicle.GetPilot()))
 			return false;
 		SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.Cast(GetOwner().FindComponent(SCR_DamageManagerComponent));
 		if (damage && damage.IsDestroyed())
@@ -874,6 +883,9 @@ class ADM_AirplaneInput : ScriptComponent
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_ShareLevers(float thrust, bool parkingBrake, array<float> zeros, array<float> angles)
 	{
+		// it sends at most 5 a second; the burst is for those a slow connection delivers together
+		if (!m_LeverLimit.TakeNow())
+			return;
 		// from a client: replicated to everyone, so it has to fit this aircraft
 		array<ADM_ControlSurface> surfaces = {};
 		GetControlSurfaces(surfaces);

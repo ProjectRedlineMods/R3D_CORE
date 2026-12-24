@@ -159,7 +159,7 @@ class R3D_AircraftMassComponent : ScriptComponent
 		if (m_fInertiaMass > 0 && m_vInertia[0] > 0 && m_vInertia[1] > 0 && m_vInertia[2] > 0 && (Math.AbsFloat(mass - m_fInertiaSetFor) > 50 || moved))
 		{
 			m_fInertiaSetFor = mass;
-			if (moved && System.IsCLIParam("r3dMassDebug"))
+			if (moved && R3D_TestSwitch.IsOn("r3dMassDebug"))
 				Print("R3D_AircraftMassComponent: load moved, " + DebugState(), LogLevel.NORMAL);
 			m_vInertiaMoment = m_vLoadMoment;
 			m_vInertiaSquares = m_vLoadSquares;

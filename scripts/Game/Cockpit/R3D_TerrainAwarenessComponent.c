@@ -206,7 +206,7 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 				AddRay(m_fSideAzimuth, sel);
 			}
 		}
-		if (System.IsCLIParam("r3dTawsNoSweep"))
+		if (R3D_TestSwitch.IsOn("r3dTawsNoSweep"))
 			m_iSweepRays = 0;
 		// aircraft spawned together do not all sense in the same frame
 		m_fNextUpdate = owner.GetWorld().GetWorldTime() / 1000.0 + Math.RandomFloat01() / Math.Max(m_fUpdateRate, 1);
@@ -306,7 +306,7 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 		{
 			m_fNextUpdate = now + 1 / Math.Max(m_fUpdateRate, 1);
 			UpdateState(owner, now);
-			if (System.IsCLIParam("r3dTawsBench"))
+			if (R3D_TestSwitch.IsOn("r3dTawsBench"))
 				Bench(owner, now);
 			PublishSignals();
 			PlaySounds(now);

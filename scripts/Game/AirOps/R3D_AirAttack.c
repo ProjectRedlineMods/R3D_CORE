@@ -481,7 +481,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 			{
 				run.Log(string.Format("Attack impacts pass %1: %2", m_iPass + 1, m_Impacts.Report(m_vAim, m_vDir)));
 				// the next pass aims off by most of the miss this one saw (a pilot walking the rounds onto the target)
-				if (m_iPass + 1 < m_iPasses && m_Impacts.m_iLastCount >= 8 && !System.IsCLIParam("r3dCasNoWalk"))
+				if (m_iPass + 1 < m_iPasses && m_Impacts.m_iLastCount >= 8 && !R3D_TestSwitch.IsOn("r3dCasNoWalk"))
 				{
 					vector missMedian = m_Impacts.m_vLastMedian;
 					// The initial approach has a different turn-in. Learn its range error, but
@@ -565,7 +565,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 		bool smokeHold;
 		if (m_bRadio && m_fSmokeRadius > 0)
 			smokeHold = !m_bHitKnown || !hitBefore || ProtectedBySmoke(m_vHit, SMOKE_MARGIN + vector.DistanceXZ(m_vHit, hitWas));
-		if (smokeHold)
+		if (smokeHold || m_bGuardHold)
 			m_fBurstUntil = 0;	// a later burst has to come onto the target again
 		bool inWindow = !m_bGuardHold && !smokeHold && onTarget && slant > 0 && slant <= m_fFireMax;
 		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
@@ -840,7 +840,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 		{
 			float tof;
 			vector impact = R3D_GunSolution.PredictImpact(mp, aircraft.GetPhysics().GetVelocity() + md * m_fGunSpeed, m_fGunDrag, m_vAim[1], tof);
-			m_bGunAimed = tof > 0 && !System.IsCLIParam("r3dCasNoGunsight");
+			m_bGunAimed = tof > 0 && !R3D_TestSwitch.IsOn("r3dCasNoGunsight");
 			// for the friendly smoke: on the real terrain, and off the attack line too
 			m_bHitKnown = m_fSmokeRadius > 0 && LandingPoint(aircraft, m_vHit);
 			if (m_Impacts)
@@ -941,7 +941,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 		ADM_AirplaneInput input = run.GetInput();
 		if (!input || input.IsAutopilotFiring() == held)
 			return;
-		input.SetAutopilotFire(held);
+		// an order from a player for the gun must not release stores through a wrongly numbered weapon group
+		input.SetAutopilotFire(held, m_bRadio && m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD && !MissileSelected());
 		if (held)
 			WatchBurst(run);
 		else
@@ -958,7 +959,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 	}
 
 	//! Check the whole group without changing the rack selection. A spent station can have a loaded partner.
-	protected static bool GroupLoaded(R3D_AirMissionRun run, int group)
+	//! gunsOnly: released stores (R3D_StoresFire) do not count
+	protected static bool GroupLoaded(R3D_AirMissionRun run, int group, bool gunsOnly = false)
 	{
 		SCR_FireModeManagerComponent modes;
 		TurretControllerComponent rack = R3D_StoresFire.FindRack(run.GetAircraft(), modes);
@@ -976,7 +978,10 @@ class R3D_AirAction_Attack : R3D_AirAction
 			if (!slots.IsIndexValid(id) || !slots[id].GetWeaponEntity())
 				continue;
 			BaseWeaponComponent weapon = BaseWeaponComponent.Cast(slots[id].GetWeaponEntity().FindComponent(BaseWeaponComponent));
-			if (weapon && weapon.GetCurrentMuzzle() && weapon.GetCurrentMuzzle().GetAmmoCount() > 0)
+			if (!weapon || !weapon.GetCurrentMuzzle() || weapon.GetCurrentMuzzle().GetAmmoCount() <= 0)
+				continue;
+			BaseMuzzleComponent muzzle = weapon.GetCurrentMuzzle();
+			if (!gunsOnly || !(RocketEjectorMuzzleComponent.Cast(muzzle) || MuzzleInMagComponent.Cast(muzzle)))
 				return true;
 		}
 		return false;
@@ -991,7 +996,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 			run.Log("Attack: no matching target, leaving the area");
 			return false;
 		}
-		m_bRadioPrimaryLoaded = GroupLoaded(run, m_iWeaponGroup);
+		m_bRadioPrimaryLoaded = GroupLoaded(run, m_iWeaponGroup, m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD);
 		if (m_bRadioPrimaryLoaded || (Vehicle.Cast(m_Target) && MissilesAvailable(run)))
 			return true;
 		run.Log("Attack: no usable ammunition, leaving the area");

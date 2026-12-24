@@ -76,7 +76,7 @@ class ZEL_PilotHelmet : GameEntity
 		m_OriginalVolume = AudioSystem.GetMasterVolume(0);
 		// another helmet already muffles: its stored value is the players own one, not the muffled 0.1
 		ZEL_PilotHelmet other = ZEL_PilotHelmet.Cast(activeHelmet);
-		if(other)
+		if(other && Math.AbsFloat(m_OriginalVolume - other.m_fAppliedVolume) < 0.001)
 			m_OriginalVolume = other.m_OriginalVolume;
 		m_fAppliedVolume = Math.Min(m_OriginalVolume, MUFFLED_VOLUME);
 		AudioSystem.SetMasterVolume(0,m_fAppliedVolume);

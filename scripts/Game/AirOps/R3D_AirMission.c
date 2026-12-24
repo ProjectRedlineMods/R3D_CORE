@@ -433,7 +433,7 @@ class R3D_AirAction_Land : R3D_AirAction
 			return false;
 		}
 		run.Fail("Land: called off on " + m_sAirfield + " " + m_sRunway);
-		run.m_bAirborneAfterFail = true;
+		run.m_bAirborneAfterFail = true;	// what follows at this airfield is off
 		return true;
 	}
 
@@ -496,13 +496,14 @@ class R3D_AirAction_Taxi : R3D_AirAction
 		if (!run.OnGround())
 		{
 			run.Fail("Taxi: not on the ground");
-			m_fGiveUp = 0;
+			m_fGiveUp = 0;	// flying: on along the route
 			return;
 		}
 		if (!af || !run.GetAutopilot() || !run.GetAutopilot().EngageTaxiTo(af, node))
 		{
 			run.Fail("cannot taxi to " + m_sAirfield + " " + m_sNode);
 			m_fGiveUp = 0;
+			EndMission(run);
 		}
 	}
 
@@ -525,6 +526,7 @@ class R3D_AirAction_Taxi : R3D_AirAction
 					run.GetInput().SetPilotBrakes(1, true);
 				}
 			}
+			EndMission(run);
 			return true;
 		}
 		if (run.Now() < m_fBegun + 2)
@@ -532,10 +534,30 @@ class R3D_AirAction_Taxi : R3D_AirAction
 		if (ap.IsTurningBackOnRunway())
 			return false;	// the turn at the runway's end: the taxi itself comes after it
 		if (ap.GetMode() != R3D_EAutopilotMode.TAXI)
+		{
+			// the autopilot also lets go when it finds no way on: only at the node is it done
+			R3D_AirfieldData af = R3D_AirMissionEntity.FindAirfield(m_sAirfield);
+			int node = -1;
+			if (af)
+				node = af.FindNode(GetNode(af));
+			if (node >= 0 && run.GetAircraft() && vector.DistanceXZ(run.GetAircraft().GetOrigin(), af.GetNodePosition(GetNode(af))) > TAXI_REACH)
+			{
+				run.Fail("Taxi: stopped short of " + m_sAirfield + " " + m_sNode);
+				EndMission(run);
+			}
 			return true;
+		}
 		// still taxiing: the autopilot hands back once it has stopped at the node (on a server whose client flies the
 		// aircraft, when that client reports it)
 		return false;
+	}
+
+	static const float TAXI_REACH = 100;	// m from the node
+
+	//! What comes after a taxi (ramp, cargo, takeoff) belongs to the place it did not reach
+	protected void EndMission(R3D_AirMissionRun run)
+	{
+		run.Finish("taxi failed", run.GetMission().m_bDespawnAtEnd);
 	}
 
 	override string Describe()
@@ -613,10 +635,18 @@ class R3D_AirAction_Takeoff : R3D_AirAction
 			return true;	// could not begin, or was flying already
 		if (ap.GetMode() == R3D_EAutopilotMode.HOLD)
 			return true;
-		if (run.Now() > m_fGiveUp && run.OnGround())
+		if (run.Now() > m_fGiveUp && run.IsParked())
 		{
 			run.Fail("Takeoff: not off the ground in time on " + m_sAirfield + " " + m_sRunway);
 			run.Finish("no takeoff", true);
+			return true;
+		}
+		// rolling or climbing out by then: two minutes more to get to height
+		if (run.Now() > m_fGiveUp + 120)
+		{
+			run.Fail("Takeoff: not at height in time from " + m_sAirfield + " " + m_sRunway);
+			if (run.OnGround())
+				run.Finish("no takeoff", true);
 			return true;
 		}
 		if (ap.GetMode() == R3D_EAutopilotMode.OFF && run.Now() > m_fBegun + 3 && run.OnGround())
@@ -760,6 +790,15 @@ class R3D_AirMissionEntity : GenericEntity
 	[Attribute("3600", UIWidgets.EditBox, "Hard limit: the aircraft is removed this many seconds after the start", category: "Start")]
 	float m_fMaxSeconds;
 
+	[Attribute("60", UIWidgets.EditBox, "Players calling it in (RequestMission): seconds from one start to the next", category: "Player requests")]
+	float m_fRequestWait;
+
+	[Attribute("0", UIWidgets.EditBox, "Players calling it in: how often in all; 0: no limit", category: "Player requests")]
+	int m_iRequestLimit;
+
+	[Attribute("-1", UIWidgets.ComboBox, "Players calling it in: lowest rank; INVALID: any", enums: ParamEnumArray.FromEnum(SCR_ECharacterRank), category: "Player requests")]
+	SCR_ECharacterRank m_iRequestMinRank;
+
 	[Attribute("60", UIWidgets.EditBox, "Validation: least height above the ground on a leg, metres", category: "Validation")]
 	float m_fMinClearance;
 
@@ -823,6 +862,9 @@ class R3D_AirMissionEntity : GenericEntity
 		return why;
 	}
 
+	protected int m_iRequests;		// started for players so far
+	protected float m_fRequestAt;	// world time (s) of the last one
+
 	//! For a radio or user action, resolve the actual requester on the server before the flight starts.
 	string RequestMission(IEntity user)
 	{
@@ -834,7 +876,24 @@ class R3D_AirMissionEntity : GenericEntity
 		Faction faction = SCR_FactionManager.SGetFaction(user);
 		if (!m_sFaction.IsEmpty() && (!faction || faction.GetFactionKey() != m_sFaction))
 			return "This mission belongs to another faction";
-		return StartMission(id);
+		if (!R3D_CrewAccess.IsFit(user))
+			return "You must be alive and awake to call it in";
+		if (m_iRequestMinRank >= 0 && m_iRequestMinRank != SCR_ECharacterRank.INVALID && !R3D_VF17PanelComponent.RankAllows(user, m_iRequestMinRank))
+			return string.Format("Only %1 and above can call it in", R3D_AirResupplySystem.RankName(m_iRequestMinRank));
+		if (m_iRequestLimit > 0 && m_iRequests >= m_iRequestLimit)
+			return "Not available any more";
+		if (m_Run && !m_Run.IsOver())
+			return "Already flying";
+		float now = GetWorld().GetWorldTime() * 0.001;
+		if (m_iRequests > 0 && now < m_fRequestAt + m_fRequestWait)
+			return "Next one available in " + R3D_AirResupplySystem.FormatTime(m_fRequestAt + m_fRequestWait - now);
+		string why = StartMission(id);
+		if (why.IsEmpty())
+		{
+			m_iRequests++;
+			m_fRequestAt = now;
+		}
+		return why;
 	}
 
 	R3D_AirMissionRun GetRun()
@@ -1265,7 +1324,7 @@ class R3D_AirMissionRun
 	protected vector m_vLegDir;
 	ref array<string> m_aFailed = {};
 	bool m_bTaxiFromLanding;	//!< the landing just done is already taxiing on to the next action's node
-	bool m_bAirborneAfterFail;	//!< actions that could not do their job (the log has why)
+	bool m_bAirborneAfterFail;	//!< a landing was given up in the air: the rest of its waypoint, on the ground, is left out
 	protected bool m_bOver;
 	protected R3D_AirAction_Attack m_RadioAttack;
 	protected FuelManagerComponent m_RadioFuel;
@@ -1332,6 +1391,8 @@ class R3D_AirMissionRun
 		vector p = m_Aircraft.GetOrigin();
 		return p[1] - m_Aircraft.GetWorld().GetSurfaceY(p[0], p[2]) < 6;
 	}
+
+	static const float GROUND_POINT_REACH = 200;	// m: a parked aircraft is at a waypoint on the ground within this
 
 	//! On the ground and not on its way into the air
 	bool IsParked()
@@ -1564,6 +1625,12 @@ class R3D_AirMissionRun
 				return;
 			m_Active = null;
 			m_iAction++;
+			if (m_bAirborneAfterFail && m_iAction < count)
+			{
+				Fail(string.Format("WP %1: no landing, the rest of it left out", m_iIndex));
+				m_iAction = count;
+			}
+			m_bAirborneAfterFail = false;
 			if (m_iAction >= count)
 				break;
 			R3D_AirAction next = wp.m_aActions[m_iAction];
@@ -1592,8 +1659,22 @@ class R3D_AirMissionRun
 		// a taxi or takeoff that failed, or a route with no takeoff in it: a parked aircraft is not sent along the route
 		if (IsParked())
 		{
+			vector next = GetWaypointPos(m_iIndex);
+			if (m_Mission.IsGroundPoint(m_iIndex) && vector.DistanceXZ(next, m_Aircraft.GetOrigin()) < GROUND_POINT_REACH)
+			{
+				m_bFlying = false;	// it stands there already: that point's actions next
+				m_iAction = -1;
+				return;
+			}
 			Fail(string.Format("still on the ground, cannot fly to WP %1", m_iIndex));
 			Finish("no takeoff", true);
+			return;
+		}
+		// flying (a landing was given up), and the next point is on the ground: there is no way there
+		if (m_Mission.IsGroundPoint(m_iIndex) && !OnGround())
+		{
+			Fail(string.Format("in the air, cannot go to WP %1 on the ground", m_iIndex));
+			Finish("no landing", true);
 			return;
 		}
 		FlyLeg(from);

@@ -14,7 +14,7 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 	
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (!Replication.IsServer())
+		if (!m_AirplaneController || !m_AirplaneController.TakeAction())
 			return;
 		if (idx >= 0)
 		{
@@ -56,8 +56,20 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 		return true;
 	}
 	
+	//! The pilots' switch. Aircraft mods with other start rules ask this first.
+	protected bool IsAllowed(IEntity user)
+	{
+		string crew = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.PILOT);
+		if (crew.IsEmpty())
+			return true;
+		SetCannotPerformReason(crew);
+		return false;
+	}
+
 	override bool CanBePerformedScript(IEntity user)
 	{
+		if (!IsAllowed(user))
+			return false;
 		// one switch for every engine (idx -1) still works for the good ones when another has failed
 		bool usable;
 		string why;
@@ -85,6 +97,6 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 	
 	override bool CanBeShownScript(IEntity user)
 	{
-		return true; // todo pilot/copilot check
+		return true;
 	}
 }

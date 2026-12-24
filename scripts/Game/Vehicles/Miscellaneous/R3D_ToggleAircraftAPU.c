@@ -11,7 +11,7 @@ class R3D_ToggleAircraftAPU : ScriptedUserAction
 	
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (Replication.IsServer())
+		if (m_AirplaneController && m_AirplaneController.TakeAction())
 		{
 			m_AirplaneController.Rpc_Server_ToggleAPU();
 		}
@@ -37,6 +37,10 @@ class R3D_ToggleAircraftAPU : ScriptedUserAction
 	
 	override bool CanBePerformedScript(IEntity user)
 	{
-		return true; // todo pilot/copilot check
+		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.PILOT);
+		if (why.IsEmpty())
+			return true;
+		SetCannotPerformReason(why);
+		return false;
 	}
 }

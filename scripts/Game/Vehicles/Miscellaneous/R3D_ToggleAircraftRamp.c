@@ -147,6 +147,8 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 
 		int idx = NextState(CurrentState(), IsMoving());
 		if (idx < 0) return;
+		if (Replication.IsServer() && !m_AirplaneController.TakeAction())
+			return;
 		m_CurrentState = idx;
 		if (Replication.IsServer())
 		{
@@ -200,7 +202,15 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 			SetCannotPerformReason("Crew only");
 			return false;
 		}
-		return true;
+		// standing: anyone, from inside or behind it. Moving: the crew
+		R3D_ECrewRole who = R3D_ECrewRole.ANYONE;
+		if (IsMoving())
+			who = R3D_ECrewRole.CREW;
+		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, who);
+		if (why.IsEmpty())
+			return true;
+		SetCannotPerformReason(why);
+		return false;
 	}
 
 	override bool GetActionNameScript(out string outName)

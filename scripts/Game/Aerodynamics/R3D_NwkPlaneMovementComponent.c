@@ -50,7 +50,7 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 			m_Check.m_fMaxSpeed = m_fMaxOwnerSpeed;
 			m_Check.m_fSettledSpeed = m_fMaxSettledSpeed;
 			m_Airplane = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
-			m_Check.Restart(owner.GetOrigin(), vector.Zero, owner.GetWorld().GetWorldTime());
+			m_Check.Restart(owner.GetOrigin(), vector.Zero, CheckTime());
 		}
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
 		
@@ -432,14 +432,8 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 		// handed over before its first frame here (a canopy): it starts from where it was made
 		if (!m_bGood && m_Owner.GetPhysics())
 			RestartCheck(m_Owner, m_Owner.GetPhysics());
-		RplIdentity sender = Replication.FindOwner(m_RplComponent.Id());
-		if (sender != m_Sender)
-		{
-			m_Sender = sender;
-			m_Check.NewOwner();
-			m_fRefusedSince = -1;
-		}
-		float now = m_Owner.GetWorld().GetWorldTime();
+		LookUpSender();
+		float now = CheckTime();
 		if (!m_Airplane || m_Airplane.IsAnyEngineOn())
 			m_fPoweredAt = now;
 		m_Check.m_bPowered = !m_bNoEngine && now - m_fPoweredAt < ENGINE_RUNDOWN;
@@ -505,7 +499,7 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 		m_vGoodVel = physics.GetVelocity();
 		m_bGood = true;
 		m_fRefusedSince = -1;
-		m_Check.Restart(m_vGoodPos, m_vGoodVel, owner.GetWorld().GetWorldTime());
+		m_Check.Restart(m_vGoodPos, m_vGoodVel, CheckTime());
 	}
 
 	protected void OnRefused(float now)
@@ -529,8 +523,29 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	//! Server: it is being moved to this place on purpose (game master), so its owner's updates may jump there
 	void AllowJump(vector pos)
 	{
-		if (m_Check && m_Owner)
-			m_Check.AllowJump(pos, m_Owner.GetWorld().GetWorldTime());
+		if (!m_Check || !m_Owner)
+			return;
+		LookUpSender();	// a new owner that has not sent anything yet: the permission is for that one
+		m_Check.AllowJump(pos, CheckTime());
+	}
+
+	//! Server: whether another client simulates it than before
+	protected void LookUpSender()
+	{
+		RplIdentity sender = Replication.FindOwner(m_RplComponent.Id());
+		if (sender == m_Sender)
+			return;
+		m_Sender = sender;
+		m_Check.NewOwner();
+		m_fRefusedSince = -1;
+	}
+
+	protected static int s_iCheckTimeBase = System.GetTickCount();
+
+	//! ms of real time for the check. The world's time stands still while the server is held up; the owner flies on
+	protected static float CheckTime()
+	{
+		return System.GetTickCount(s_iCheckTimeBase);
 	}
 
 	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]

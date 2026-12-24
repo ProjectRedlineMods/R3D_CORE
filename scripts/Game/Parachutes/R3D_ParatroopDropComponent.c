@@ -881,6 +881,12 @@ class R3D_JumpLightAction : ScriptedUserAction
 	{
 		if (!m_Drop)
 			return false;
+		string crew = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.CREW);
+		if (!crew.IsEmpty())
+		{
+			SetCannotPerformReason(crew);
+			return false;
+		}
 		// green needs a way out and a safe height and speed (the passengers would be refused one by one)
 		if (m_eSetTo == R3D_EJumpLight.GREEN)
 		{
@@ -909,7 +915,7 @@ class R3D_JumpLightAction : ScriptedUserAction
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (m_Drop && Replication.IsServer())
+		if (m_Drop && R3D_CrewAccess.TakeAction(pOwnerEntity))
 			m_Drop.SetJumpLight(m_eSetTo);
 	}
 }
@@ -933,6 +939,15 @@ class R3D_JumpModeAction : ScriptedUserAction
 		return m_Drop && m_Drop.GetJumpMode() != m_eSetTo;
 	}
 
+	override bool CanBePerformedScript(IEntity user)
+	{
+		string crew = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.CREW);
+		if (crew.IsEmpty())
+			return true;
+		SetCannotPerformReason(crew);
+		return false;
+	}
+
 	override bool GetActionNameScript(out string outName)
 	{
 		if (m_eSetTo == R3D_EJumpMode.FREE)
@@ -944,7 +959,7 @@ class R3D_JumpModeAction : ScriptedUserAction
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (m_Drop && Replication.IsServer())
+		if (m_Drop && R3D_CrewAccess.TakeAction(pOwnerEntity))
 			m_Drop.SetJumpMode(m_eSetTo);
 	}
 }
@@ -969,7 +984,9 @@ class R3D_AirdropCargoAction : ScriptedUserAction
 	{
 		if (!m_Drop)
 			return false;
-		string why = m_Drop.WhyNoAirdrop();
+		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.CREW);
+		if (why.IsEmpty())
+			why = m_Drop.WhyNoAirdrop();
 		if (!why.IsEmpty())
 		{
 			SetCannotPerformReason(why);
@@ -986,7 +1003,7 @@ class R3D_AirdropCargoAction : ScriptedUserAction
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (m_Drop && Replication.IsServer())
+		if (m_Drop && R3D_CrewAccess.TakeAction(pOwnerEntity))
 			m_Drop.DropCargo();
 	}
 }

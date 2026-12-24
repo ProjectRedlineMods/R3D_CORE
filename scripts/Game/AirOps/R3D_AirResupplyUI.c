@@ -161,9 +161,15 @@ modded class SCR_PlayerController
 			Rpc(R3D_RpcAsk_AirResupply, id);
 	}
 
+	protected ref R3D_CallLimit m_R3DResupplyLimit;	// server
+
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void R3D_RpcAsk_AirResupply(RplId stationId)
 	{
+		if (!m_R3DResupplyLimit)
+			m_R3DResupplyLimit = new R3D_CallLimit(1, 5);
+		if (!m_R3DResupplyLimit.TakeNow())
+			return;
 		R3D_AirResupplyStationComponent station = R3D_AirResupplyStationComponent.Cast(Replication.FindItem(stationId));
 		R3D_AirResupplySystem sys = R3D_AirResupplySystem.Get();
 		string why = "Not available";

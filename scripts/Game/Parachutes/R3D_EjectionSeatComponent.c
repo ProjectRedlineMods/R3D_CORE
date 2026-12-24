@@ -216,10 +216,14 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 			Rpc(RpcAsk_Eject);
 	}
 
+	protected ref R3D_CallLimit m_EjectLimit = new R3D_CallLimit(2, 4);
+
 	//! Only the machine that owns the aircraft (its pilot's) can send this
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_Eject()
 	{
+		if (!m_EjectLimit.TakeNow())
+			return;
 		// the pilot may have passed out, gone under water or left since they asked
 		array<BaseCompartmentSlot> seats = {};
 		GetSeats(seats);

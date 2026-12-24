@@ -51,7 +51,7 @@ class R3D_WiperModeAction : ScriptedUserAction
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (!Replication.IsServer() || !m_Controller || !m_Signals)
+		if (!m_Controller || !m_Signals || !m_Controller.TakeAction())
 			return;
 		m_Controller.Rpc_Server_SetSignalValue(m_sSignal, NextMode());
 	}
@@ -78,23 +78,13 @@ class R3D_WiperModeAction : ScriptedUserAction
 			SetCannotPerformReason("No wiper control");
 			return false;
 		}
-		if (!m_bCrewOnly)
+		R3D_ECrewRole who = R3D_ECrewRole.ABOARD;
+		if (m_bCrewOnly)
+			who = R3D_ECrewRole.PILOT;
+		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, who);
+		if (why.IsEmpty())
 			return true;
-		ChimeraCharacter ch = ChimeraCharacter.Cast(user);
-		if (!ch || !ch.IsInVehicle())
-		{
-			SetCannotPerformReason("Pilot seat only");
-			return false;
-		}
-		CompartmentAccessComponent access = ch.GetCompartmentAccessComponent();
-		BaseCompartmentSlot slot;
-		if (access)
-			slot = access.GetCompartment();
-		if (!slot || slot.GetOwner().GetRootParent() != GetOwner().GetRootParent() || !PilotCompartmentSlot.Cast(slot))
-		{
-			SetCannotPerformReason("Pilot seat only");
-			return false;
-		}
-		return true;
+		SetCannotPerformReason(why);
+		return false;
 	}
 }

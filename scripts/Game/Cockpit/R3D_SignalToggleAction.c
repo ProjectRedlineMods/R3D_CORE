@@ -12,6 +12,9 @@ class R3D_SignalToggleAction : ScriptedUserAction
 	[Attribute("Deploy HUD", UIWidgets.EditBox, "Action name when the signal is 1 (performing sets it to 0)")]
 	protected string m_sOffName;
 
+	[Attribute("0", UIWidgets.ComboBox, "Who may use it (ANYONE: only people aboard while the aircraft moves)", enums: ParamEnumArray.FromEnum(R3D_ECrewRole))]
+	protected R3D_ECrewRole m_eWho;
+
 	protected ADM_AirplaneControllerComponent m_Controller;
 	protected SignalsManagerComponent m_Signals;
 
@@ -34,12 +37,21 @@ class R3D_SignalToggleAction : ScriptedUserAction
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (!Replication.IsServer() || !m_Controller)
+		if (!m_Controller || !m_Controller.TakeAction())
 			return;
 		float value = 1;
 		if (IsOn(m_Signals, m_sSignal))
 			value = 0;
 		m_Controller.Rpc_Server_SetSignalValue(m_sSignal, value);
+	}
+
+	override bool CanBePerformedScript(IEntity user)
+	{
+		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, m_eWho);
+		if (why.IsEmpty())
+			return true;
+		SetCannotPerformReason(why);
+		return false;
 	}
 
 	override bool GetActionNameScript(out string outName)

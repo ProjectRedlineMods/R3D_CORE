@@ -24,9 +24,13 @@ class R3D_OwnerMoveCheck
 	static const float SPEED_MARGIN = 1.2;
 	static const float ACCELERATION = 60;		// m/s2 it may have gained and lost again between two updates
 	static const float ACCELERATION_TIME = 2;	// s it can keep that up
-	static const float SPEED_STEP = 40;			// m/s it may be faster than at the last accepted update, beside ACCELERATION
+	static const float SPEED_STEP = 40;			// m/s of speed gained beyond ACCELERATION in all ...
+	static const float SPEED_DRAIN = 10;		// ... of which this much is forgotten a second
+	static const float BACKLOG = 1;				// s the sender's time between two updates may exceed the server's ...
+	static const float BACKLOG_ACCELERATION = 15;	// ... at full allowance; the rest counts as flight as it was, with this much
 	static const float SLACK = 60;				// m of unexplained movement in all ...
 	static const float SLACK_DRAIN = 20;		// ... of which this much is forgotten a second
+	static const float OWNED_SLACK = 0.5;		// s a new owner's updates may cover beyond the time it has had it
 	static const float HANDOVER_SLACK = 150;	// m for the first update of a new owner, whose copy was a little elsewhere
 	static const float HANDOVER_TIME = 2;		// s the same
 	static const float MAX_TURN = 60;			// rad/s
@@ -70,8 +74,11 @@ class R3D_OwnerMoveCheck
 	protected int m_iJumps;				// jumps still allowed
 	protected float m_fJumpCarry;		// m/s, as the server knew it when the jump was allowed
 	protected float m_fRestartAt;		// ms, server's time it last had it
+	protected float m_fOwnerSince;		// ms, server's time the last owner's last update got here (or the server let go)
+	protected float m_fOwnTime;			// ms, sender's time counted for this owner since then
 	protected float m_fEnergy = -1;		// J/kg an unpowered one had, -1: not looked at yet
-	protected float m_fOddSince = -1;	// ms, server's time of the first of a row of updates with another clock
+	protected float m_fOverSpeed;		// m/s of SPEED_STEP in use
+	protected float m_fOddSince = -1;	// ms, server's time of the first of a row of updates from too far ahead
 	protected float m_fResyncAt = -RESYNC_EVERY;
 	protected float m_fOddBase;			// ms, server's time minus that clock
 
@@ -82,6 +89,7 @@ class R3D_OwnerMoveCheck
 		m_vVel = velocity;
 		m_fAt = now;
 		m_fUsed = 0;
+		m_fOverSpeed = 0;
 		m_fRestartAt = now;
 		NewOwner();
 	}
@@ -90,6 +98,8 @@ class R3D_OwnerMoveCheck
 	void NewOwner()
 	{
 		m_bNewOwner = true;
+		m_fOwnerSince = m_fAt;
+		m_fOwnTime = 0;
 		m_fJumpUntil = -1;	// what the last owner was told is not for this one
 		m_iJumps = 0;
 		m_fEnergy = -1;
@@ -130,9 +140,8 @@ class R3D_OwnerMoveCheck
 		return 9.81 * pos[1] + 0.5 * velocity.LengthSq();
 	}
 
-	//! An update of the same owner with a clock that does not fit: older than the last accepted one, or too far ahead.
-	//! One such is late or odd and dropped. When they keep coming, steady among themselves, the clocks have moved apart
-	//! (the server stood still for a while): true, take the new one.
+	//! An update of the same owner whose clock is too far ahead. One such is odd and dropped. When they keep coming, steady
+	//! among themselves, the clocks have moved apart: true, take the new one.
 	protected bool IsNewClock(float sample, float now)
 	{
 		if (m_fOddSince < 0 || Math.AbsFloat(sample - m_fOddBase) > RESYNC_SPREAD)
@@ -213,25 +222,36 @@ class R3D_OwnerMoveCheck
 			float earliest = m_fClockBase - CLOCK_SLACK;
 			if (IsSettling(now))
 				earliest = m_fFirstBase - SETTLE_SLACK;
-			// older than the last accepted one: overtaken on the way (the updates are unreliable). Too far ahead: kept, it
-			// would make every later one look old
-			if (stamp <= m_fStamp || sample < earliest)
+			// overtaken on the way (the updates are unreliable). One owner's clock never goes back
+			if (stamp <= m_fStamp)
+				return R3D_EMoveCheck.SKIP;
+			// too far ahead: kept, it would make every later one look old
+			if (sample < earliest)
 			{
 				if (!IsNewClock(sample, now))
 					return R3D_EMoveCheck.SKIP;
 				time = since;
 				resync = true;
 			}
+			// however long its first updates were held up: it has not flown for longer than it has had the aircraft
+			else if (IsSettling(now))
+				time = Math.Clamp((now - m_fOwnerSince - m_fOwnTime) * 0.001 + OWNED_SLACK, 0, time);
 		}
-		float gain = ACCELERATION * Math.Max(time, since);
-		bool tooFast = speed > known + SPEED_STEP + gain;
+		// the time that really passed counts in full. More than that by the sender's clock (updates held up before this one)
+		// counts at the speed the server knew: what the update says of itself must not buy distance in time nobody saw
+		float seen = Math.Min(time, since + BACKLOG);
+		float backlog = Math.Max(time - seen, 0);
+		float gain = ACCELERATION * Math.Max(seen, since) + BACKLOG_ACCELERATION * backlog;
+		float over = Math.Max(m_fOverSpeed - SPEED_DRAIN * since, 0) + Math.Max(speed - known - gain, 0);
+		bool tooFast = over > SPEED_STEP;
 
 		float reach;
 		if (m_bNewOwner)
 			reach = known * SPEED_MARGIN * time + 0.5 * ACCELERATION * since * Math.Min(since, ACCELERATION_TIME) + Math.Max(speed - known, 0) * since;
 		else
-			reach = Math.Max(speed, known) * SPEED_MARGIN * time + 0.5 * ACCELERATION * time * Math.Min(time, ACCELERATION_TIME);
-		reach = Math.Min(reach, m_fMaxSpeed * SPEED_MARGIN * time);
+			reach = Math.Max(speed, known) * SPEED_MARGIN * seen + 0.5 * ACCELERATION * seen * Math.Min(seen, ACCELERATION_TIME)
+				+ known * SPEED_MARGIN * backlog + 0.5 * BACKLOG_ACCELERATION * backlog * backlog;
+		reach = Math.Min(reach, Math.Max(top, known) * SPEED_MARGIN * time);
 		float used = Math.Max(m_fUsed - SLACK_DRAIN * since, 0);
 		float moved = vector.Distance(pos, m_vPos);
 		if (moved > reach)
@@ -244,7 +264,13 @@ class R3D_OwnerMoveCheck
 		if (used > limit || tooFast || climbs)
 		{
 			float carry = m_fJumpCarry * SPEED_MARGIN * Math.Min((now - m_fJumpAt) * 0.001, JUMP_CARRY);
-			if (m_iJumps <= 0 || now > m_fJumpUntil || vector.Distance(pos, m_vJump) > m_fJumpRadius + carry)
+			// the jump explains another place, not more speed than it had
+			bool jumped = m_iJumps > 0 && now <= m_fJumpUntil && vector.Distance(pos, m_vJump) <= m_fJumpRadius + carry
+				&& speed <= m_fJumpCarry + SPEED_STEP + ACCELERATION * Math.Min((now - m_fJumpAt) * 0.001, 1);
+			// (nor more of it than an engineless thing can have there)
+			if (jumped && coasting)
+				jumped = energy <= 9.81 * (m_vJump[1] + m_fJumpRadius) + 0.5 * m_fJumpCarry * m_fJumpCarry + COAST_SLACK + COAST_WIND * Math.Max(m_fJumpCarry, 10);
+			if (!jumped)
 			{
 				if (used > limit)
 					return Refuse(string.Format("%1 m in %2 s", Math.Round(moved), time));
@@ -256,6 +282,7 @@ class R3D_OwnerMoveCheck
 			// reached the owner
 			m_iJumps--;
 			used = 0;
+			over = 0;
 			m_fEnergy = Math.Max(energy, 0);
 		}
 		if (coasting)
@@ -294,11 +321,14 @@ class R3D_OwnerMoveCheck
 		}
 		else
 			m_fDrift = 0;
+		if (!newClock)
+			m_fOwnTime += time * 1000;
 		m_vPos = pos;
 		m_vVel = velocity;
 		m_fStamp = stamp;
 		m_fAt = now;
 		m_fUsed = Math.Min(used, SLACK);
+		m_fOverSpeed = over;
 		m_bNewOwner = false;
 		m_fOddSince = -1;
 		if (m_iSettle > 0)

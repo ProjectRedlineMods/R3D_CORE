@@ -124,6 +124,8 @@ class R3D_StoresFire
 	//! Server: release the selected group's stores for one press of the fire button
 	void Fire()
 	{
+		if (!Replication.IsServer())
+			return;
 		SCR_FireModeManagerComponent fireModes;
 		TurretControllerComponent rack = FindRack(m_Vehicle, fireModes);
 		if (!rack || !fireModes)

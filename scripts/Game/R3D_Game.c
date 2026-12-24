@@ -20,6 +20,7 @@ modded class ArmaReforgerScripted
 	
 	void ArmaReforgerScripted()
 	{
+		#ifdef ENABLE_DIAG
 		// Primary Menu
 		DiagMenu.RegisterMenu(SCR_DebugMenuID.DEBUGUI_R3DCORE_MENU, DEBUGUI_R3DCORE_MENU, "");
 
@@ -32,6 +33,7 @@ modded class ArmaReforgerScripted
 		DiagMenu.RegisterBool(SCR_DebugMenuID.DEBUGUI_R3DCORE_AIRPLANES_SHOWNORMALSDEBUG, "", "Show Normals", DEBUGUI_R3DCORE_AIRPLANES_MENU);
 		DiagMenu.RegisterBool(SCR_DebugMenuID.DEBUGUI_R3DCORE_AIRPLANES_SHOWINPUT, "", "Show Input", DEBUGUI_R3DCORE_AIRPLANES_MENU);
 		DiagMenu.RegisterBool(SCR_DebugMenuID.DEBUGUI_R3DCORE_AIRPLANES_SHOWENGINEDEBUG, "", "Show Engine Debug", DEBUGUI_R3DCORE_AIRPLANES_MENU);
+		#endif
 	}
 	
 	override bool OnGameStart()

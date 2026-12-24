@@ -16,9 +16,8 @@ class R3D_CasAccess
 	{
 		if (!user)
 			return "No active character";
-		CharacterControllerComponent controller = CharacterControllerComponent.Cast(user.FindComponent(CharacterControllerComponent));
-		if (!controller || controller.IsDead())
-			return "You must be alive to request CAS";
+		if (!R3D_CrewAccess.IsFit(user))
+			return "You must be alive and awake to request CAS";
 		faction = SCR_FactionManager.SGetFaction(user);
 		if (faction)
 			aircraft = R3D_AirSupportCatalog.FindFor(faction.GetFactionKey());

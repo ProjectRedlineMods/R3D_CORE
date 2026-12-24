@@ -361,6 +361,12 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		return PullAtSpeed(m_fMaxThrust * GetThrustFraction());
 	}
 	
+	//! Static thrust at full power, N
+	float GetMaxThrust()
+	{
+		return m_fMaxThrust;
+	}
+
 	//! A forward pull limited by the shaft power at the current airspeed along the thrust line: efficiency x power x
 	//! the power share / speed (the static pull below the speed where that crosses it). Reverse and no power: as given
 	protected float PullAtSpeed(float pull)
@@ -688,7 +694,7 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	//! Authority: the engine went under water (ditching). It stops and never starts again; the engine state replicates.
 	void Flood()
 	{
-		if (m_bFlooded)
+		if (m_bFlooded || !Replication.IsServer())
 			return;
 		m_bFlooded = true;
 		Replication.BumpMe();
@@ -723,8 +729,20 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	{
 		if (!m_bIsEngineOn || !UsesFuel())
 			return 0;
-		float power = Math.Min(Math.AbsFloat(m_fPower), 1);
-		return m_fFuelBurnIdle + (m_fFuelBurnMax - m_fFuelBurnIdle) * power;
+		return m_fFuelBurnIdle + (m_fFuelBurnMax - m_fFuelBurnIdle) * Math.Min(Math.AbsFloat(m_fPower), 1);
+	}
+
+	protected float m_fPowerSum;	// power told since the last settlement, times s
+	protected float m_fPowerTime;	// s
+
+	//! Flown on a player's machine, its throttle is what that machine says. The way the aircraft moved since the last call
+	//! needed at least this power on average: the fuel for what is missing is burnt too.
+	void SettlePower(float least)
+	{
+		if (m_fPowerTime > 0 && m_bIsEngineOn && UsesFuel())
+			m_fFuelPending += Math.Max(least - m_fPowerSum / m_fPowerTime, 0) * (m_fFuelBurnMax - m_fFuelBurnIdle) * SCR_FuelConsumptionComponent.GetGlobalFuelConsumptionScale() * m_fPowerTime / 3600;
+		m_fPowerSum = 0;
+		m_fPowerTime = 0;
 	}
 
 	//! Adds up the fuel this engine burns and takes it from the tanks every FUEL_INTERVAL seconds (and when the engine
@@ -735,7 +753,15 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		if (!UsesFuel())
 			return false;
 		if (m_bIsEngineOn)
+		{
 			m_fFuelPending += GetFuelFlow() * SCR_FuelConsumptionComponent.GetGlobalFuelConsumptionScale() * timeSlice / 3600;
+			m_fPowerSum += Math.Min(Math.AbsFloat(m_fPower), 1) * timeSlice;
+			m_fPowerTime += timeSlice;
+			if (!m_FuelController)
+				m_FuelController = ADM_AirplaneControllerComponent.Cast(GetOwner().FindComponent(ADM_AirplaneControllerComponent));
+			if (m_FuelController)
+				m_FuelController.GetLeastPower();
+		}
 		m_fFuelTimer += timeSlice;
 		if (m_bIsEngineOn && m_fFuelTimer < FUEL_INTERVAL)
 			return false;
@@ -747,6 +773,7 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		TakeFuel(litres);
 		return !HasFuel();
 	}
+	protected ADM_AirplaneControllerComponent m_FuelController;
 	protected const float FUEL_INTERVAL = 0.5;
 	protected float m_fFuelPending;		// litres burned since the last take
 	protected float m_fFuelTimer;
@@ -788,7 +815,7 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	//! Authority: the engine is already running at this throttle (an aircraft that starts in the air)
 	void HotStart(float throttle)
 	{
-		if (IsFailed() || !HasFuel())
+		if (IsFailed() || !HasFuel() || !Replication.IsServer())
 			return;
 		m_bIsEngineOn = true;
 		m_iHotStarts++;

@@ -336,8 +336,8 @@ class R3D_AirResupplySystem : GameSystem
 		if (!m_bServer || !station)
 			return "Not available";
 		IEntity character = GetGame().GetPlayerManager().GetPlayerControlledEntity(playerId);
-		if (!character)
-			return "You must be alive to call it in";
+		if (!R3D_CrewAccess.IsFit(character))
+			return "You must be alive and awake to call it in";
 		if (vector.Distance(character.GetOrigin(), station.GetOwner().GetOrigin()) > 15)
 			return "Too far from the radio";
 		if (!station.IsBuilt())
@@ -351,11 +351,12 @@ class R3D_AirResupplySystem : GameSystem
 		SCR_CampaignMilitaryBaseComponent base;
 		R3D_AirResupplyAircraft aircraft;
 		string why = CheckStation(station, supplies, af, base, aircraft);
+		// (first: what is wrong with it is the owning side's business)
+		Faction playerFaction = SCR_FactionManager.SGetPlayerFaction(playerId);
+		if (!playerFaction || (base && playerFaction != base.GetFaction()))
+			return "This is not your faction's base";
 		if (!why.IsEmpty())
 			return why;
-		Faction playerFaction = SCR_FactionManager.SGetPlayerFaction(playerId);
-		if (!playerFaction || playerFaction != base.GetFaction())
-			return "This is not your faction's base";
 		ChimeraWorld world = ChimeraWorld.CastFrom(GetWorld());
 		WorldTimestamp now = world.GetServerTimestamp();
 		WorldTimestamp ready = GetReadyAt(base);
@@ -480,8 +481,8 @@ class R3D_AirResupplyFlight
 	protected float m_fOffloadAt;
 	protected float m_fInterval;
 	protected float m_fPalletSeconds;
-	protected ref array<int> m_aMoveOff = {};
-	protected float m_fLastMoveOff = -100;	// world time (s) a player was last put off	// players taken out of a seat, moved clear on the next check
+	protected ref map<int, IEntity> m_mMoveOff = new map<int, IEntity>();
+	protected float m_fLastMoveOff = -100;	// world time (s) a player was last put off (above: players taken out of a seat, with the character that was, moved clear on the next check)
 	protected int m_iTaxiRetries;
 	protected bool m_bDumpTurning;		// on the turn off the taxilane at the dump (arrived from the far side)
 	protected bool m_bDumpTurned;		// stands turned off the lane: the turn back onto it starts the taxi out
@@ -919,7 +920,7 @@ class R3D_AirResupplyFlight
 				PutPlayersOff();	// anyone who ran up the closing ramp, or just taken out of a seat
 				// leave only once nobody has had to be put off for a few seconds (the move reaching a client takes a moment)
 				float sinceMove = GetGame().GetWorld().GetWorldTime() / 1000.0 - m_fLastMoveOff;
-				bool waitPlayers = !m_aMoveOff.IsEmpty() || sinceMove < 3;
+				bool waitPlayers = !m_mMoveOff.IsEmpty() || sinceMove < 3;
 				if (!RampDone(now) || (waitPlayers && now - m_fStepAt < 30))
 					return true;
 				Print(string.Format("R3D_AirResupply: ramp closed (%1), taxiing out", RampValue()), LogLevel.NORMAL);
@@ -976,10 +977,13 @@ class R3D_AirResupplyFlight
 	{
 		array<int> players = {};
 		GetGame().GetPlayerManager().GetPlayers(players);
-		for (int k = m_aMoveOff.Count() - 1; k >= 0; k--)
+		for (int k = m_mMoveOff.Count() - 1; k >= 0; k--)
 		{
-			if (!players.Contains(m_aMoveOff[k]) || !GetGame().GetPlayerManager().GetPlayerControlledEntity(m_aMoveOff[k]))
-				m_aMoveOff.Remove(k);
+			// left the game, or plays someone else by now
+			int gone = m_mMoveOff.GetKey(k);
+			IEntity was = m_mMoveOff.GetElement(k);
+			if (!was || !players.Contains(gone) || GetGame().GetPlayerManager().GetPlayerControlledEntity(gone) != was)
+				m_mMoveOff.Remove(gone);
 		}
 		int n;
 		foreach (int id : players)
@@ -993,7 +997,12 @@ class R3D_AirResupplyFlight
 				onBoard = true;
 			SCR_CompartmentAccessComponent acc = SCR_CompartmentAccessComponent.Cast(ch.FindComponent(SCR_CompartmentAccessComponent));
 			bool seated = acc && acc.GetVehicle() == m_Aircraft;
-			bool pending = m_aMoveOff.Contains(id);
+			bool pending = m_mMoveOff.Contains(id);
+			if (acc && acc.GetVehicle() && !seated)
+			{
+				m_mMoveOff.Remove(id);	// in a vehicle of their own: not ours to move
+				continue;
+			}
 			if (!onBoard && !seated && !pending)
 				continue;
 			if (seated)
@@ -1004,10 +1013,10 @@ class R3D_AirResupplyFlight
 				if (spc && m_Offload)
 					spc.R3D_MoveOwnCharacter(ch, m_Aircraft, OnGroundAt(m_Offload.GetClearSpot()));
 				if (!pending)
-					m_aMoveOff.Insert(id);
+					m_mMoveOff.Set(id, ch);
 				continue;	// out of the seat now; moved clear on the next check
 			}
-			m_aMoveOff.RemoveItem(id);
+			m_mMoveOff.Remove(id);
 			vector spot;
 			if (m_Offload)
 				spot = m_Offload.GetClearSpot();

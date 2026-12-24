@@ -157,7 +157,7 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 	{
 		// the server loads and unloads; R3D_AircraftCargoComponent passes the load to every machine. The ramp is
 		// checked again here, from where it is on the server.
-		if (!Replication.IsServer() || !m_Cargo)
+		if (!Replication.IsServer() || !m_Cargo || IsInFlight() || R3D_CrewAccess.IsMoving(pOwnerEntity) || (m_AirplaneController && !m_AirplaneController.TakeAction()))
 			return;
 		R3D_LoadableCargoSlot slot = GetCargoSlot();
 		if (!slot || !slot.IsEnabled()) return;
@@ -229,6 +229,16 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 			SetCannotPerformReason("AI supply flight");
 			return false;
 		}
+		string who = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.ANYONE);
+		if (who.IsEmpty() && IsInFlight())
+			who = "Not in flight";
+		if (who.IsEmpty() && R3D_CrewAccess.IsMoving(GetOwner()))
+			who = "Stop the aircraft first";
+		if (!who.IsEmpty())
+		{
+			SetCannotPerformReason(who);
+			return false;
+		}
 		UpdateRampBoneAngle();
 		
 		if (GetCurrentCargo())
@@ -256,11 +266,13 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 	}
 		override bool CanBeShownScript(IEntity user)
 	{
-		// TODO: Check for JM/Pilot role to prevent people from trolling and throwing cargo out, lol
 		// in flight the cargo leaves under a canopy (R3D_AirdropCargoAction), not by letting go of it
+		return !GetCurrentCargo() || !IsInFlight();
+	}
+
+	protected bool IsInFlight()
+	{
 		R3D_ParatroopDropComponent drop = R3D_ParatroopDropComponent.Cast(GetOwner().GetRootParent().FindComponent(R3D_ParatroopDropComponent));
-		if (GetCurrentCargo() && drop && drop.IsAirborne())
-			return false;
-		return true;
+		return drop && drop.IsAirborne();
 	}
 }

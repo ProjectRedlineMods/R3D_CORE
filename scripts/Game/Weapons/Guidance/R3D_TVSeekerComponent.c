@@ -149,9 +149,17 @@ class R3D_TVSeekerComponent : R3D_LaserDesignatorComponent
 		return Designate();
 	}
 
+	protected ref R3D_CallLimit m_LockLimit = new R3D_CallLimit(5, 10);	// each lock is a long trace here
+
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_Lock(float az, float el, bool lock)
 	{
+		if (!m_LockLimit.TakeNow() || !R3D_OwnerMoveCheck.IsUsableNumber(az) || !R3D_OwnerMoveCheck.IsUsableNumber(el))
+			return;
+		// the pilot of this aircraft, awake (letting go of a lock is always possible)
+		Vehicle vehicle = Vehicle.Cast(GetOwner().GetRootParent());
+		if (lock && (!vehicle || !R3D_CrewAccess.IsFit(vehicle.GetPilot())))
+			return;
 		m_bAnglesSet = true;
 		m_fAz = Math.Clamp(az, -m_fAzimuthLimit, m_fAzimuthLimit);
 		m_fEl = Math.Clamp(el, -m_fElevationDown, m_fElevationUp);

@@ -413,35 +413,36 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected bool m_bStallProtection;
 
 	// commands: set on the authority, flown by the machine simulating the aircraft
+	// (where it is going is sent to that machine only: the others only need the mode)
 	[RplProp()]
 	protected R3D_EAutopilotMode m_eMode;
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected float m_fAltitude;		// above sea level, metres
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected float m_fSpeed;			// km/h
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected float m_fHeading;			// HOLD: degrees
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected ref array<vector> m_aRoute = {};	// ROUTE: x, altitude above sea level, z
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected bool m_bLoop;				// ROUTE: start again after the last point; otherwise orbit it
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected int m_iRouteIndex;
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected vector m_vOrbitCentre;
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected float m_fOrbitRadius;
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected bool m_bOrbitRight;
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected vector m_vRwyThreshold;	// LAND: runway threshold on the centreline (y: runway elevation)
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected float m_fRwyHeading;		// LAND: landing direction, degrees
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected float m_fRwyLength;		// LAND, TAKEOFF: metres from the threshold
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected float m_fRwyTouchdown;	// LAND: where the wheels should touch, metres past the threshold (0: the aircraft's own aim point)
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected ref array<vector> m_aTaxiPath = {};	// TAXI: points to follow, the last one is where it stops
 	[RplProp()]
 	protected int m_iTaxiSeq;			// bumped by every taxi command: the simulating owner starts it afresh
@@ -451,9 +452,9 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected int m_iColdStartSeq;		// bumped by every cold start: each machine arms its wait once per start
 	[RplProp()]
 	protected int m_iTakeoffSeq;		// bumped by every takeoff command
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected vector m_vAimPoint;		// AIM: the point the flight path is put on
-	[RplProp()]
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected float m_fAimFloor;		// AIM: lowest wheel height above the ground, metres
 	[RplProp()]
 	protected int m_iAimSeq;			// bumped by every EngageAim
@@ -602,9 +603,9 @@ class R3D_AutopilotComponent : ScriptComponent
 	{
 		// test hooks: climb and descent limits for an aircraft without them set (-r3dApMaxClimb N, -r3dApMaxDescent N)
 		string cliClimb;
-		if (System.GetCLIParam("r3dApMaxClimb", cliClimb) && cliClimb.ToFloat() > 0)
+		if (R3D_TestSwitch.Get("r3dApMaxClimb", cliClimb) && cliClimb.ToFloat() > 0)
 			m_fMaxClimb = cliClimb.ToFloat();
-		if (System.GetCLIParam("r3dApMaxDescent", cliClimb) && cliClimb.ToFloat() > 0)
+		if (R3D_TestSwitch.Get("r3dApMaxDescent", cliClimb) && cliClimb.ToFloat() > 0)
 			m_fMaxDescent = cliClimb.ToFloat();
 		super.OnPostInit(owner);
 		m_Controller = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
@@ -992,8 +993,108 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected void RpcAsk_AbortLanding(int landingSeq)
 	{
 		// a late request from an earlier landing does not replace a newer command with an orbit
-		if (landingSeq == m_iLandingSeq && m_eMode == R3D_EAutopilotMode.LAND)
+		if (m_ReportLimit.TakeNow() && landingSeq == m_iLandingSeq && m_eMode == R3D_EAutopilotMode.LAND)
 			AbortLanding();
+	}
+
+	// Reports of the simulating owner (a client). The server takes one once the aircraft is, by what it knows itself, where
+	// the report says; until then (the movement may still be on its way) it waits, and a newer command makes it void.
+	protected ref R3D_CallLimit m_ReportLimit = new R3D_CallLimit(5, 20);
+	protected R3D_EAutopilotMode m_eReported = R3D_EAutopilotMode.OFF;	// the command reported finished
+	protected int m_iReportedSeq;
+	protected bool m_bReportedRejected;
+
+	protected void HoldReport(R3D_EAutopilotMode mode, int seq, bool rejected = false)
+	{
+		if (!m_ReportLimit.TakeNow() || mode != m_eMode || seq != SeqOf(mode))
+			return;	// (late: a newer command runs, and its own report may be waiting)
+		m_fReportedAt = Seconds();
+		m_eReported = mode;
+		m_iReportedSeq = seq;
+		m_bReportedRejected = rejected;
+		TryReport();
+	}
+
+	protected float m_fReportedAt;
+	static const float REPORT_AGAIN = 3;	// s after which the simulating owner repeats a report nothing came of
+	static const float REPORT_KEPT = 8;		// s a report that does not fit is kept (the owner repeats it)
+
+	protected float Seconds()
+	{
+		return GetOwner().GetWorld().GetWorldTime() * 0.001;
+	}
+
+	//! Which command of its kind runs
+	protected int SeqOf(R3D_EAutopilotMode mode)
+	{
+		if (mode == R3D_EAutopilotMode.TAXI)
+			return m_iTaxiSeq;
+		if (mode == R3D_EAutopilotMode.TAKEOFF)
+			return m_iTakeoffSeq;
+		return m_iLandingSeq;
+	}
+
+	//! Simulating owner (a client): report now? Again every few seconds, until the server has moved on
+	protected bool MayReport(bool reported)
+	{
+		float now = Seconds();
+		if (reported && now - m_fReportSentAt < REPORT_AGAIN)
+			return false;
+		m_fReportSentAt = now;
+		return true;
+	}
+	protected float m_fReportSentAt;
+
+	//! Server: where the finished command was to end, by its own record of it
+	protected bool IsAtEndOf(R3D_EAutopilotMode mode, vector pos)
+	{
+		if (mode == R3D_EAutopilotMode.TAXI)
+			return m_aTaxiPath.IsEmpty() || vector.DistanceXZ(pos, m_aTaxiPath[m_aTaxiPath.Count() - 1]) < 80;
+		if (mode != R3D_EAutopilotMode.LAND)
+			return true;
+		// (well beside and past the runway too: a landing can run off it)
+		vector dir, right;
+		RunwayAxes(dir, right);
+		vector to = pos - m_vRwyThreshold;
+		float along = vector.Dot(to, dir);
+		return along > -500 && along < m_fRwyLength + 500 && Math.AbsFloat(vector.Dot(to, right)) < 200;
+	}
+
+	//! Server: act on the report held, when it fits
+	protected void TryReport()
+	{
+		if (m_eReported == R3D_EAutopilotMode.OFF)
+			return;
+		R3D_EAutopilotMode mode = m_eReported;
+		if (m_eMode != mode || SeqOf(mode) != m_iReportedSeq || Seconds() - m_fReportedAt > REPORT_KEPT)
+		{
+			m_eReported = R3D_EAutopilotMode.OFF;	// late: a newer command runs
+			return;
+		}
+		IEntity owner = GetOwner();
+		Physics ph = owner.GetPhysics();
+		if (!ph)
+			return;
+		vector pos = owner.GetOrigin();
+		float height = pos[1] - Math.Max(owner.GetWorld().GetSurfaceY(pos[0], pos[2]), 0) - m_fWheelHeight;
+		bool stopped = ph.GetVelocity().Length() < 3 && height < 5;
+		if (mode == R3D_EAutopilotMode.TAKEOFF && !m_bReportedRejected)
+		{
+			if (height < m_fTakeoffClearHeight * 0.5 && pos[1] < m_fAltitude - 50)
+				return;
+		}
+		else if (!stopped || !IsAtEndOf(mode, pos))
+			return;
+		m_eReported = R3D_EAutopilotMode.OFF;
+		if (mode == R3D_EAutopilotMode.TAKEOFF)
+			TakeoffDone(m_bReportedRejected);
+		else if (mode == R3D_EAutopilotMode.TAXI)
+		{
+			if (!StartQueuedTakeoff())
+				Disengage();
+		}
+		else if (!StartQueuedTaxi())
+			Disengage();
 	}
 
 	//! Simulating owner (a client) reached waypoint index: the authority moves on (only if it is still that one)
@@ -1001,7 +1102,13 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected void RpcAsk_NextRoutePoint(int index, int routeSeq)
 	{
 		// a late request from an earlier route does not move the new one on
-		if (m_eMode == R3D_EAutopilotMode.ROUTE && routeSeq == m_iRouteSeq && index == m_iRouteIndex)
+		if (!m_ReportLimit.TakeNow() || m_eMode != R3D_EAutopilotMode.ROUTE || routeSeq != m_iRouteSeq || index != m_iRouteIndex || !m_aRoute.IsIndexValid(index))
+			return;
+		// near it, by the widest pass the flight code takes and three seconds of flight (it asks again after 3 s)
+		float speed;
+		if (GetOwner().GetPhysics())
+			speed = GetOwner().GetPhysics().GetVelocity().Length();
+		if (vector.DistanceXZ(GetOwner().GetOrigin(), m_aRoute[index]) < Math.Max(m_fArriveRadius * 2.5, TurnRadius(speed * 3.6) * 2.5) + speed * 3 + 100)
 			NextRoutePoint();
 	}
 
@@ -1009,7 +1116,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_AimPullOut(int aimSeq)
 	{
-		if (m_eMode == R3D_EAutopilotMode.AIM && aimSeq == m_iAimSeq && !m_bAimPulling)
+		if (m_ReportLimit.TakeNow() && m_eMode == R3D_EAutopilotMode.AIM && aimSeq == m_iAimSeq && !m_bAimPulling)
 		{
 			m_bAimPulling = true;
 			Replication.BumpMe();
@@ -1021,7 +1128,12 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected void RpcAsk_AimDone(int aimSeq, float heading, float altitude)
 	{
 		// only after a pull-out it was told of, and to a height near the aircraft's
-		if (m_eMode != R3D_EAutopilotMode.AIM || aimSeq != m_iAimSeq || !m_bAimPulling)
+		if (!m_ReportLimit.TakeNow() || m_eMode != R3D_EAutopilotMode.AIM || aimSeq != m_iAimSeq || !m_bAimPulling)
+			return;
+		// climbing here too (its movement may still be on the way: it asks again)
+		if (GetOwner().GetPhysics() && GetOwner().GetPhysics().GetVelocity()[1] < 0)
+			return;
+		if (!R3D_OwnerMoveCheck.IsUsableNumber(heading) || !R3D_OwnerMoveCheck.IsUsableNumber(altitude))
 			return;
 		float y = GetOwner().GetOrigin()[1];
 		EngageHold(Math.Repeat(heading, 360), Math.Clamp(altitude, y, y + Math.Max(m_fAimClimbAfter, 0) + 200), m_fSpeed);
@@ -1031,12 +1143,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_LandingStopped(int landingSeq)
 	{
-		// a late report from an earlier landing does not end a new one
-		if (landingSeq != m_iLandingSeq)
-			return;
-		Print(string.Format("R3D_AutopilotComponent: the simulating client reports the landing stopped (mode here %1)", typename.EnumToString(R3D_EAutopilotMode, m_eMode)), LogLevel.NORMAL);
-		if (m_eMode == R3D_EAutopilotMode.LAND && !StartQueuedTaxi())
-			Disengage();
+		HoldReport(R3D_EAutopilotMode.LAND, landingSeq);
 	}
 
 	//! Authority: landing called off, circle the airfield at the gate altitude
@@ -1060,6 +1167,8 @@ class R3D_AutopilotComponent : ScriptComponent
 	//! Authority: players cannot get into this aircraft (AI-only flights such as supply flights); replicated
 	void SetNoBoarding(bool noBoarding)
 	{
+		if (!Replication.IsServer())
+			return;
 		m_bNoBoarding = noBoarding;
 		Replication.BumpMe();
 	}
@@ -1518,7 +1627,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		foreach (int i, string turnoff : turnoffs)
 		{
 			string miss;
-			if (System.IsCLIParam("r3dMissTurnoff") && (i == 0 || (System.GetCLIParam("r3dMissTurnoff", miss) && miss == "2")))
+			if (R3D_TestSwitch.IsOn("r3dMissTurnoff") && (i == 0 || (R3D_TestSwitch.Get("r3dMissTurnoff", miss) && miss == "2")))
 			{
 				missed = true;	// test hook: as if it had just rolled past the primary one (value 2: both)
 				continue;
@@ -1540,7 +1649,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		}
 		// none set, or none that can be made: any other one ahead that leads there and fits, rather than turning back
 		string exit;
-		if (!System.IsCLIParam("r3dMissTurnoff") && af.FindExitPath(rwy, pos, minAhead, node, GetSpan(), path, exit))
+		if (!R3D_TestSwitch.IsOn("r3dMissTurnoff") && af.FindExitPath(rwy, pos, minAhead, node, GetSpan(), path, exit))
 		{
 			PreparePath(af, node, path);
 			EngageTaxi(path);
@@ -1564,7 +1673,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	{
 		float turnR = m_fGroundTurnRadius;
 		string cli;
-		if (turnR <= 0 && System.GetCLIParam("r3dGroundTurnRadius", cli))
+		if (turnR <= 0 && R3D_TestSwitch.Get("r3dGroundTurnRadius", cli))
 			turnR = cli.ToFloat();	// test hook: the radius for an aircraft that has none set
 		if (turnR <= 0 || m_fRwyWidth <= 0 || !af)
 		{
@@ -1763,6 +1872,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	//! and a taxi on to its queued takeoff on its last stretch
 	protected void UpdateQueued(IEntity owner)
 	{
+		TryReport();
 		if (m_eMode != R3D_EAutopilotMode.LAND && m_eMode != R3D_EAutopilotMode.TAXI)
 			return;
 		Physics ph = owner.GetPhysics();
@@ -2049,24 +2159,36 @@ class R3D_AutopilotComponent : ScriptComponent
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_PilotTookOver(int mode)
 	{
-		if (m_eMode == mode)	// (not a newer engagement a late request would cut off)
+		// (not a newer engagement a late request would cut off), and only for a player awake at the controls
+		Vehicle vehicle = Vehicle.Cast(GetOwner());
+		if (m_eMode != mode)
+			return;
+		if (m_ReportLimit.TakeNow() && vehicle && R3D_CrewAccess.IsFit(vehicle.GetPilot()))
 			Disengage();
+		else
+			Rpc(RpcDo_StillEngaged, mode);
+	}
+
+	//! Simulating owner: the server did not take the hand-over, so the command it let go of still runs
+	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
+	protected void RpcDo_StillEngaged(int mode)
+	{
+		if (m_eMode == R3D_EAutopilotMode.OFF)
+			m_eMode = mode;
 	}
 
 	//! Simulating owner (a client): the taxi reached its last point
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_TaxiDone(int taxiSeq)
 	{
-		if (taxiSeq == m_iTaxiSeq && m_eMode == R3D_EAutopilotMode.TAXI && !StartQueuedTakeoff())
-			Disengage();
+		HoldReport(R3D_EAutopilotMode.TAXI, taxiSeq);
 	}
 
 	//! Simulating owner (a client): the takeoff climbed out (or was rejected and stopped)
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_TakeoffDone(int takeoffSeq, bool rejected)
 	{
-		if (takeoffSeq == m_iTakeoffSeq && m_eMode == R3D_EAutopilotMode.TAKEOFF)
-			TakeoffDone(rejected);
+		HoldReport(R3D_EAutopilotMode.TAKEOFF, takeoffSeq, rejected);
 	}
 
 	//! Authority: climbed out, hold the runway heading at the clear height; or rejected, stopped on the runway
@@ -2530,7 +2652,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			hdgGain *= 1 + Math.Clamp((Math.AbsFloat(hdgErr) - 3) / 5, 0, 1);
 		float bankTarget = Math.Clamp(bankFF + hdgErr * hdgGain + m_fAimBankBias, -bankLimit, bankLimit);
 		m_fWantBank = Slew(m_fWantBank, bankTarget, m_fBankSlew * timeSlice);
-		if (aim && System.IsCLIParam("r3dApAimDebug") && GetGame().GetWorld().GetWorldTime() > m_fAimDbgAt)
+		if (aim && R3D_TestSwitch.IsOn("r3dApAimDebug") && GetGame().GetWorld().GetWorldTime() > m_fAimDbgAt)
 		{
 			m_fAimDbgAt = GetGame().GetWorld().GetWorldTime() + 1000;
 			Print(string.Format("R3D_AutopilotComponent AIMDBG: hdgErr %1 bankFF %2 bias %3 target %4 limit %5 want %6 roll %7 stallEase %8 pull %9", hdgErr, bankFF, m_fAimBankBias, bankTarget, bankLimit, m_fWantBank, roll, stallEase, AimPullingLocal()), LogLevel.NORMAL);
@@ -3110,7 +3232,7 @@ class R3D_AutopilotComponent : ScriptComponent
 				if (!StartQueuedTaxi())
 					Disengage();
 			}
-			else if (!m_bStopSent)
+			else if (MayReport(m_bStopSent))
 			{
 				m_bStopSent = true;
 				Print("R3D_AutopilotComponent: landing stopped; telling the server", LogLevel.NORMAL);
@@ -3247,7 +3369,7 @@ class R3D_AutopilotComponent : ScriptComponent
 				if (!StartQueuedTakeoff())
 					Disengage();
 			}
-			else if (!m_bTaxiDoneSent)
+			else if (MayReport(m_bTaxiDoneSent))
 			{
 				m_bTaxiDoneSent = true;
 				Rpc(RpcAsk_TaxiDone, m_iTaxiSeqSeen);
@@ -3472,7 +3594,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			{
 				if (IsAuthority())
 					TakeoffDone(false);
-				else if (!m_bTakeoffDoneSent)
+				else if (MayReport(m_bTakeoffDoneSent))
 				{
 					m_bTakeoffDoneSent = true;
 					Rpc(RpcAsk_TakeoffDone, m_iTakeoffSeqSeen, false);
@@ -3673,7 +3795,7 @@ class R3D_AutopilotComponent : ScriptComponent
 						TakeoffDone(true);
 						return true;
 					}
-					if (!m_bTakeoffDoneSent)
+					if (MayReport(m_bTakeoffDoneSent))
 					{
 						m_bTakeoffDoneSent = true;
 						Rpc(RpcAsk_TakeoffDone, m_iTakeoffSeqSeen, true);
@@ -3878,7 +4000,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		{
 			m_fProbeAt = -1;
 			string v;
-			if (System.GetCLIParam("r3dPitchProbe", v) && v.ToFloat() > 0)
+			if (R3D_TestSwitch.Get("r3dPitchProbe", v) && v.ToFloat() > 0)
 				m_fProbeAt = v.ToFloat();
 		}
 		if (m_fProbeAt < 0 || !m_Sim || !ph)

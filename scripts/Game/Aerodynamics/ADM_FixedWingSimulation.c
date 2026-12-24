@@ -210,7 +210,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		m_SignalsManager = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));	
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
 		// test hook: every aircraft with its forces on the physics body (to try an aircraft tuned without it)
-		if (System.IsCLIParam("r3dForcesAtBody"))
+		if (R3D_TestSwitch.IsOn("r3dForcesAtBody"))
 			m_bForcesAtBody = true;
 		m_DamageManager = SCR_VehicleDamageManagerComponent.Cast(owner.FindComponent(SCR_VehicleDamageManagerComponent));
 		
@@ -767,7 +767,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		if (s_iKeepForcesCli == 0)
 		{
 			s_iKeepForcesCli = 1;
-			if (System.IsCLIParam("r3dKeepForces"))
+			if (R3D_TestSwitch.IsOn("r3dKeepForces"))
 				s_iKeepForcesCli = 2;
 		}
 		bool keepForces = m_bKeepForces || showDebug || s_iKeepForcesCli == 2;
@@ -1726,9 +1726,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		m_fTurbSigmaHigh = 0;
 		m_fTurbWind = 0;
 		m_fTurbRain = 0;
-		m_bTurbDebug = System.IsCLIParam("r3dTurbDebug");
+		m_bTurbDebug = R3D_TestSwitch.IsOn("r3dTurbDebug");
 		string force;
-		if (System.GetCLIParam("r3dTurbForce", force) && force.ToFloat() > 0)
+		if (R3D_TestSwitch.Get("r3dTurbForce", force) && force.ToFloat() > 0)
 		{
 			m_fTurbSigmaHigh = force.ToFloat();
 			m_fTurbWind = 15;

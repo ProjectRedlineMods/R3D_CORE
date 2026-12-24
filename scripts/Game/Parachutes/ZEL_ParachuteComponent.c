@@ -384,6 +384,23 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		return rpl.GetEntity();
 	}
 
+	protected bool m_bWasAboard;				// server: the jumper has been in the seat
+	static const float LEAVE_SEAT_WITHIN = 3;	// s: later than this nobody is taken out of the aircraft's seat any more
+	static const float BOARD_WAIT = 8;			// s the server waits for a jumper still in the aircraft (longer: a slow connection)
+	static const float BOARD_WAIT_OUT = 25;		// s for one already out of it
+	protected float m_fFirstTryAt = -1;			// jumper's machine: s, first try to get in
+
+	//! Server: s until the canopy of a jumper who does not get in is taken away
+	protected float BoardWait()
+	{
+		ChimeraCharacter c = ChimeraCharacter.Cast(GetLoad());
+		if (!c || !c.GetCharacterController() || c.GetCharacterController().IsDead())
+			return 4;
+		if (!c.GetCompartmentAccessComponent() || !c.GetCompartmentAccessComponent().GetCompartment())
+			return BOARD_WAIT_OUT;
+		return BOARD_WAIT;
+	}
+
 	//! The jumper sits in this canopy (as every machine sees the replicated seat)
 	bool JumperAboard()
 	{
@@ -499,6 +516,11 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			return;
 		// a request is in progress (getting in takes a moment): ask again only after a second
 		float now = Now();
+		// too late to leave the aircraft: the server is about to take this canopy away
+		if (m_fFirstTryAt < 0)
+			m_fFirstTryAt = now;
+		if (inOther && now - m_fFirstTryAt > LEAVE_SEAT_WITHIN)
+			return;
 		float again = 1;
 		// launched out of an aircraft: the first request is lost while they are still getting out of that seat, so it is
 		// repeated as soon as they are out (a whole second behind at speed leaves them far from the aircraft)
@@ -578,8 +600,26 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_Opened()
 	{
-		if (m_bOpen)
+		if (m_bOpen || m_bLanded || m_bCut || !m_CallLimit.TakeNow())
 			return;
+		OpenAsked();
+	}
+
+	protected ref R3D_CallLimit m_CallLimit = new R3D_CallLimit(2, 6);	// server: calls from the jumper's machine
+
+	//! Server: the jumper's machine opened it
+	protected void OpenAsked()
+	{
+		if (m_bOpen || m_bLanded || m_bCut)
+			return;
+		// launched (an ejection seat): not while it is still being pushed out
+		float wait = m_fLaunchTime - (Now() - m_fDeployedAt);
+		if (m_fLaunchTime > 0 && wait > 0.2)
+		{
+			GetGame().GetCallqueue().Remove(OpenAsked);
+			GetGame().GetCallqueue().CallLater(OpenAsked, wait * 1000);
+			return;
+		}
 		m_bOpen = true;
 		ShowCanopy(true);
 		Replication.BumpMe();
@@ -981,11 +1021,14 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 				LetJumperOut();
 			return;
 		}
-		// server: a jumper who never got aboard (still in the aircraft) is not left with a canopy flying off empty
-		if (m_bJumper && !m_bCut && Replication.IsServer() && !m_bAborted && Now() - m_fDeployedAt > 4 && !JumperAboard())
+		// server: a jumper who never got aboard is not left with a canopy flying off empty: soon when still in the
+		// aircraft's seat (they can be sent again); one already out of it is falling, and gets much longer to reach it
+		if (Replication.IsServer() && !m_bWasAboard)
+			m_bWasAboard = JumperAboard();
+		if (m_bJumper && !m_bWasAboard && !m_bCut && Replication.IsServer() && !m_bAborted && m_fLandAskedAt < 0 && Now() - m_fDeployedAt > BoardWait())
 		{
 			m_bAborted = true;
-			Print(string.Format("ZEL_ParachuteComponent: %1 did not get into the canopy within 4 s; canopy removed", GetLoad()), LogLevel.WARNING);
+			Print(string.Format("ZEL_ParachuteComponent: %1 did not get into the canopy within %2 s; canopy removed", GetLoad(), BoardWait()), LogLevel.WARNING);
 			SCR_EntityHelper.DeleteEntityAndChildren(GetOwner());
 			return;
 		}
@@ -1113,7 +1156,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_Cut()
 	{
-		if (!m_bJumper || m_bCut || m_bLanded)
+		if (!m_bJumper || !m_bOpen || m_bCut || m_bLanded || !m_CallLimit.TakeNow())
 			return;
 		m_bCut = true;
 		m_fLoadMass = 0;
@@ -1353,7 +1396,43 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_Landed()
 	{
-		Land();
+		if (m_bLanded || m_fLandAskedAt >= 0 || !m_CallLimit.TakeNow())
+			return;
+		m_fLandAskedAt = Now();
+		CheckLanded();
+	}
+
+	protected float m_fSlowSince = -1;
+	protected float m_fLandAskedAt = -1;	// server: world time, s, the jumper's machine reported the landing
+	static const float LAND_WAIT = 3;		// s for its last movement to get here
+
+	//! Server: the reported landing, once the canopy is near the ground (or a roof, a tree) or has stopped here too
+	protected void CheckLanded()
+	{
+		if (m_bLanded)
+			return;
+		Physics ph = GetOwner().GetPhysics();
+		vector at = GetOwner().GetOrigin();
+		// near the ground, a roof or a tree, or at rest here too for a while (one slow moment is not a landing)
+		if (!ph || Math.AbsFloat(ph.GetVelocity()[1]) >= 0.5)
+			m_fSlowSince = -1;
+		else if (m_fSlowSince < 0)
+			m_fSlowSince = Now();
+		bool down = m_bCut || at[1] - SurfaceBelow(at) < m_fLandHeight + 5 || (m_fSlowSince >= 0 && Now() - m_fSlowSince >= 1);
+		if (down)
+		{
+			Land();
+			return;
+		}
+		if (Now() - m_fLandAskedAt < LAND_WAIT)
+		{
+			GetGame().GetCallqueue().CallLater(CheckLanded, 200);
+			return;
+		}
+		Print(string.Format("ZEL_ParachuteComponent: landing of %1 reported %2 m above the ground: canopy taken away", GetLoad(), Math.Round(HeightAboveGround())), LogLevel.WARNING);
+		m_bLanded = true;
+		Replication.BumpMe();
+		RemoveCanopy();
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -1796,6 +1875,8 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	override void OnDelete(IEntity owner)
 	{
 		GetGame().GetCallqueue().Remove(RemoveCanopy);
+		GetGame().GetCallqueue().Remove(RpcAsk_Opened);
+		GetGame().GetCallqueue().Remove(CheckLanded);
 	}
 }
 

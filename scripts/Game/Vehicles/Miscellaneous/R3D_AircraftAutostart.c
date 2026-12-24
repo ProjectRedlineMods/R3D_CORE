@@ -11,7 +11,7 @@ class R3D_AircraftAutostart : ScriptedUserAction
 	
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (Replication.IsServer())
+		if (m_AirplaneController && m_AirplaneController.TakeAction())
 		{
 			m_AirplaneController.Rpc_Server_TogglePower();
 		}
@@ -25,7 +25,7 @@ class R3D_AircraftAutostart : ScriptedUserAction
 	
 	override bool CanBePerformedScript(IEntity user)
 	{
-		return !m_AirplaneController.IsAirplaneEngineOn();
+		return !m_AirplaneController.IsAirplaneEngineOn() && R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.PILOT).IsEmpty();
 	}
 	
 	override bool CanBeShownScript(IEntity user)
