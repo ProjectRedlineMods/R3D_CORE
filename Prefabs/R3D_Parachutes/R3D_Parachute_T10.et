@@ -17,6 +17,8 @@ GenericEntity {
   }
   R3D_NwkPlaneMovementComponent "{C9F738688825CB7C}" {
    m_bInterpolate 1
+   m_fMaxSettledSpeed 110
+   m_bNoEngine 1
    m_fStreamRange 0
   }
   ZEL_ParachuteComponent "{7CA6E51ECC528DBD}" {

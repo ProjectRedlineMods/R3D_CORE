@@ -1,0 +1,31 @@
+Vehicle : "{87ED4395C8467417}Prefabs/Vehicles/Core/R3D_Airplane_Base.et" {
+ ID "5C1D2E90B6E84C28"
+ components {
+  R3D_AircraftCargoComponent "{6C130E0A1E740000}" {
+  }
+  R3D_CargoOffloadComponent "{6C130E0A1E750000}" {
+   m_sPalletPrefab "{1F83CE19F6915A98}Prefabs/Props/Military/MilitaryCrates/CrateStack_01/CrateStack_01_NoDecals.et"
+   m_fPalletSeconds 6
+  }
+  R3D_ParatroopDropComponent "{6C130E0A1E710000}" {
+  }
+  R3D_TerrainAwarenessComponent "{6C130E0A1E400000}" {
+   m_fFlyUpBuffer 40
+   m_fAutoDelay 1
+   m_iPullSign -1
+  }
+  R3D_TouchdownEffectsComponent "{6C130E0A1E600000}" {
+  }
+  R3D_AircraftDitchingComponent "{6C130E0A1E800000}" {
+  }
+  R3D_PropBlurComponent "{51321B3CA6C6F3FF}" {
+  }
+  R3D_CockpitControlsAnimComponent "{6A11C0A1C0C0A0B0}" {
+  }
+  R3D_LightInterlockComponent "{6A11C0A1E1000600}" {
+  }
+  R3D_PropellerAudioComponent "{9ABDEB4559DE177F}" {
+  }
+ }
+ coords 0 0 0
+}

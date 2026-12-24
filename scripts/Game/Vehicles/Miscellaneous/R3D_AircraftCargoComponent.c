@@ -59,22 +59,22 @@ class R3D_AircraftCargoComponent : ScriptComponent
 	static string WhyNotLoadable(IEntity cargo)
 	{
 		if (!cargo)
-			return "Nothing to load";
+			return "#R3D-UI_NothingToLoad";
 		RplComponent rpl = RplComponent.Cast(cargo.FindComponent(RplComponent));
 		if (!rpl || !rpl.Id().IsValid())
-			return "Cannot be loaded";
+			return "#R3D-UI_CannotBeLoaded";
 		SCR_BaseCompartmentManagerComponent seats = SCR_BaseCompartmentManagerComponent.Cast(cargo.FindComponent(SCR_BaseCompartmentManagerComponent));
 		if (seats)
 		{
 			array<IEntity> occupants = {};
 			seats.GetOccupants(occupants);
 			if (!occupants.IsEmpty())
-				return "Everyone out first";
+				return "#R3D-UI_EveryoneOutFirst";
 		}
 		// a player's machine still simulates it: the server sees that it does not own it, and that player's machine sees
 		// that it does (the menu shows the reason); another player's machine cannot tell, the server still refuses
 		if (Replication.IsServer() != rpl.IsOwner())
-			return "Everyone out first";
+			return "#R3D-UI_EveryoneOutFirst";
 		return "";
 	}
 

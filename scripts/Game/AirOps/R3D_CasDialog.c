@@ -181,8 +181,17 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 	{
 		if (!m_bBuilt)
 			return;
+		string asked = m_sFactionKey;
 		UpdateWeapons();
 		m_bWaiting = false;
+		if (state != R3D_ECasReply.ACCEPTED && asked != m_sFactionKey)
+		{
+			// the answer is for the side the player was on when asking: ask again
+			m_iState = -1;
+			m_Review = null;
+			Poll();
+			return;
+		}
 		m_fSinceReply = 0;
 		m_iState = state;
 		m_sStatus = text;

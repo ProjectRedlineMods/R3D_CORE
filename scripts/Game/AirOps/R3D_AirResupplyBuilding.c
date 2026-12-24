@@ -31,12 +31,12 @@ class R3D_AirResupplyBuildables
 	static string WhyNotAt(SCR_MilitaryBaseComponent base)
 	{
 		if (!base)
-			return "The resupply radio can only be built at a base";
+			return "#R3D-UI_TheResupplyRadioCanOnlyBeBuiltAtABas";
 		if (!R3D_AirResupplySystem.FindAirfieldForBase(base))
-			return "The resupply radio can only be built at a base with a runway";
+			return "#R3D-UI_TheResupplyRadioCanOnlyBeBuiltAtABas2";
 		bool needDepot = NeedsDepot();
 		if (needDepot && !base.GetServiceByType(SCR_EServicePointType.SUPPLY_DEPOT))
-			return "Build a supply depot at this base first";
+			return "#R3D-UI_BuildASupplyDepotAtThisBaseFirst";
 		return "";
 	}
 }
@@ -110,7 +110,7 @@ modded class SCR_CampaignBuildingPlacingEditorComponent
 	protected string R3D_StationWhyNot()
 	{
 		if (!m_Provider)
-			return "The resupply radio can only be built at a base";
+			return "#R3D-UI_TheResupplyRadioCanOnlyBeBuiltAtABas";
 		// the provider is often a separate building table registered to the base, not the base entity itself
 		SCR_MilitaryBaseComponent base;
 		SCR_CampaignBuildingProviderComponent provider = SCR_CampaignBuildingProviderComponent.Cast(m_Provider.FindComponent(SCR_CampaignBuildingProviderComponent));
@@ -146,7 +146,7 @@ modded class SCR_GetInUserAction
 	{
 		if (R3D_NoBoarding.Blocks(GetOwner()))
 		{
-			SetCannotPerformReason("AI supply flight");
+			SetCannotPerformReason("#R3D-UI_AISupplyFlight");
 			return false;
 		}
 		return super.CanBePerformedScript(user);
@@ -159,7 +159,7 @@ modded class SCR_OpenVehicleDoorUserAction
 	{
 		if (R3D_NoBoarding.Blocks(GetOwner()))
 		{
-			SetCannotPerformReason("AI supply flight");
+			SetCannotPerformReason("#R3D-UI_AISupplyFlight");
 			return false;
 		}
 		return super.CanBePerformedScript(user);
@@ -172,7 +172,7 @@ modded class SCR_CloseVehicleDoorUserAction
 	{
 		if (R3D_NoBoarding.Blocks(GetOwner()))
 		{
-			SetCannotPerformReason("AI supply flight");
+			SetCannotPerformReason("#R3D-UI_AISupplyFlight");
 			return false;
 		}
 		return super.CanBePerformedScript(user);

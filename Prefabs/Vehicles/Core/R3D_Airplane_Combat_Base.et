@@ -1,0 +1,31 @@
+Vehicle : "{87ED4395C8467417}Prefabs/Vehicles/Core/R3D_Airplane_Base.et" {
+ ID "5C1D2E90A4B73F12"
+ components {
+  R3D_RackSlotSyncComponent "{A10A07091EEC0006}" {
+  }
+  R3D_EjectionSeatComponent "{A10A07091EEC0001}" {
+   m_sCanopyBones "v_canopy"
+  }
+  R3D_WeaponRecoilComponent "{5E34250665CC06E1}" {
+   Enabled 1
+  }
+  SCR_VehicleDustPerWheel "{5476BC43E4910F64}" {
+   m_fDustStartSpeed 10
+   m_fDustTopSpeed 80
+  }
+  RplComponent "{517AACDFA78F5EE7}" {
+   "Rpl State Override" None
+   Streamable Enabled
+   AutoHierarchy 0
+  }
+  R3D_JetEngineAudioComponent "{A10E5A0D10C0FFE1}" {
+  }
+  BaseVehicleNodeComponent "{20FB66C5B2237133}" {
+   components {
+    BaseWeaponManagerComponent "{5E341A834ADEBA6F}" {
+    }
+   }
+  }
+ }
+ coords 0 0 0
+}

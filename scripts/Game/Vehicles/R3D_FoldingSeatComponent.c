@@ -205,13 +205,23 @@ class R3D_FoldSeatAction : ScriptedUserAction
 	}
 
 	//------------------------------------------------------------------------------------------------
+	override bool CanBePerformedScript(IEntity user)
+	{
+		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.ANYONE);
+		if (why.IsEmpty())
+			return true;
+		SetCannotPerformReason(why);
+		return false;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	override bool GetActionNameScript(out string outName)
 	{
 		R3D_FoldingSeatComponent seat = GetSeat();
 		if (seat && seat.IsLowered())
-			outName = "Raise " + m_sSeatName;
+			outName = WidgetManager.Translate("#R3D-UI_Raise", m_sSeatName);
 		else
-			outName = "Lower " + m_sSeatName;
+			outName = WidgetManager.Translate("#R3D-UI_Lower", m_sSeatName);
 		return true;
 	}
 
@@ -219,7 +229,7 @@ class R3D_FoldSeatAction : ScriptedUserAction
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
 		R3D_FoldingSeatComponent seat = GetSeat();
-		if (seat)
+		if (seat && R3D_CrewAccess.TakeAction(pOwnerEntity))
 			seat.SetLoweredServer(!seat.IsLowered());
 	}
 }

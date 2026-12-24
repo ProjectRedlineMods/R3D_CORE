@@ -1,8 +1,11 @@
 [BaseContainerProps()]
 class R3D_RampState
 {
-	[Attribute()]
+	[Attribute(desc: "What scripts and missions call it")]
 	string Name;
+
+	[Attribute("", desc: "Shown in the action menu, text or #key; empty: Name", uiwidget: UIWidgets.LocaleEditBox)]
+	string DisplayName;
 	
 	[Attribute()]
 	float RampAngle;
@@ -147,6 +150,8 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 
 		int idx = NextState(CurrentState(), IsMoving());
 		if (idx < 0) return;
+		if (Replication.IsServer() && !m_AirplaneController.TakeAction())
+			return;
 		m_CurrentState = idx;
 		if (Replication.IsServer())
 		{
@@ -197,10 +202,18 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 		R3D_AutopilotComponent ap = R3D_AutopilotComponent.Cast(GetOwner().FindComponent(R3D_AutopilotComponent));
 		if (ap && ap.IsNoBoarding())
 		{
-			SetCannotPerformReason("Crew only");
+			SetCannotPerformReason("#R3D-UI_CrewOnly");
 			return false;
 		}
-		return true;
+		// standing: anyone, from inside or behind it. Moving: the crew
+		R3D_ECrewRole who = R3D_ECrewRole.ANYONE;
+		if (IsMoving())
+			who = R3D_ECrewRole.CREW;
+		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, who);
+		if (why.IsEmpty())
+			return true;
+		SetCannotPerformReason(why);
+		return false;
 	}
 
 	override bool GetActionNameScript(out string outName)
@@ -210,7 +223,10 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 
 		int idx = NextState(CurrentState(), IsMoving());
 		if (idx < 0) return false;
-		outName = string.Format("Set %1: %2", m_RampName, m_RampStates[idx].Name);
+		string shown = m_RampStates[idx].DisplayName;
+		if (shown.IsEmpty())
+			shown = m_RampStates[idx].Name;
+		outName = WidgetManager.Translate("#R3D-UI_Set", WidgetManager.Translate(m_RampName), WidgetManager.Translate(shown));
 		return true;
 	}
 	

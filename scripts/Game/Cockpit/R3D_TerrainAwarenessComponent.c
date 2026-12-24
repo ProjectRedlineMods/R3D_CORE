@@ -11,7 +11,7 @@ enum R3D_ETAWSState
 }
 
 [ComponentEditorProps(category: "R3D/Aircraft", description: "Terrain awareness and warning (TAWS) with an automatic fly-up, from ray traces down and ahead")]
-class R3D_TerrainAwarenessComponentClass : ScriptComponentClass
+class R3D_TerrainAwarenessComponentClass : R3D_AircraftFrameComponentClass
 {
 }
 
@@ -35,7 +35,7 @@ class R3D_TerrainAwarenessComponentClass : ScriptComponentClass
 //! Every machine with a player computes the warnings from its own view of the aircraft (local signals TAWSState,
 //! TAWSTime, RadarAltitude; nothing is replicated); the fly-up acts where the aircraft is simulated (the pilot's machine).
 //! The fly-up is switched off while the vehicle signal TAWSAutoOff is 1 (e.g. R3D_SignalToggleAction in the cockpit).
-class R3D_TerrainAwarenessComponent : ScriptComponent
+class R3D_TerrainAwarenessComponent : R3D_AircraftFrameComponent
 {
 	[Attribute("1", UIWidgets.CheckBox, "Automatic fly-up: take the controls when the escape manoeuvre is about to stop clearing the ground")]
 	protected bool m_bAutoFlyUp;
@@ -170,6 +170,7 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 	protected RplComponent m_Rpl;
 	protected SoundComponent m_Sound;
 	protected ref R3D_AircraftFlightData m_Data;
+	protected bool m_bParked;		// the last look was at an aircraft whose physics sleeps
 	protected int m_iStateSignal = -1;
 	protected int m_iTimeSignal = -1;
 	protected int m_iRadarSignal = -1;
@@ -206,7 +207,7 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 				AddRay(m_fSideAzimuth, sel);
 			}
 		}
-		if (System.IsCLIParam("r3dTawsNoSweep"))
+		if (R3D_TestSwitch.IsOn("r3dTawsNoSweep"))
 			m_iSweepRays = 0;
 		// aircraft spawned together do not all sense in the same frame
 		m_fNextUpdate = owner.GetWorld().GetWorldTime() / 1000.0 + Math.RandomFloat01() / Math.Max(m_fUpdateRate, 1);
@@ -297,6 +298,12 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 			}
 		}
 
+		// parked and asleep: the ground has not moved either
+		Physics body = owner.GetPhysics();
+		if (m_bParked && body && !body.IsActive())
+			return;
+		m_bParked = false;
+
 		if (!m_Data)
 			m_Data = new R3D_AircraftFlightData(owner);
 		m_Data.Update(timeSlice);	// load factor, for the fly-up
@@ -306,10 +313,11 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 		{
 			m_fNextUpdate = now + 1 / Math.Max(m_fUpdateRate, 1);
 			UpdateState(owner, now);
-			if (System.IsCLIParam("r3dTawsBench"))
+			if (R3D_TestSwitch.IsOn("r3dTawsBench"))
 				Bench(owner, now);
 			PublishSignals();
 			PlaySounds(now);
+			m_bParked = body && !body.IsActive() && m_eState == R3D_ETAWSState.INHIBITED && !m_bFlyingUp;
 		}
 		if (m_bFlyingUp)
 			FlyUp(owner, timeSlice);

@@ -15,7 +15,7 @@ class R3D_AircraftLandingProfile
 	float m_fFuelKg;
 	float m_fKgPerSupply = 1.25;
 	float m_fMaxPayloadKg;
-	float m_fCrewKg;
+	float m_fPersonKg = 100;
 
 	// autopilot landing settings (the attribute defaults where the prefab does not set them)
 	protected float m_fReferenceMass;
@@ -83,6 +83,7 @@ class R3D_AircraftLandingProfile
 				m_fKgPerSupply = GetF(comp, "m_fKgPerSupply", 1.25);
 				m_fMaxPayloadKg = GetF(comp, "m_fMaxPayload", 0);
 				kgPerLitre = GetF(comp, "m_fKgPerLitre", 0.8);
+				m_fPersonKg = GetF(comp, "m_fKgPerPerson", 100);
 			}
 			else if (cls.Contains("FuelManagerComponent"))
 				fuelLitres = InitialFuelLitres(comp);
@@ -197,18 +198,18 @@ class R3D_AircraftLandingProfile
 
 	//! Most supplies a flight may bring to a runway: what the landing weight leaves after the aircraft, its fuel and crew,
 	//! within its maximum payload
-	int MaxSupplies(float runwayLength, float touchdown)
+	int MaxSupplies(float runwayLength, float touchdown, int crew = 2)
 	{
-		float room = MaxLandingMass(runwayLength, touchdown) - m_fEmptyKg - m_fFuelKg - m_fCrewKg;
+		float room = MaxLandingMass(runwayLength, touchdown) - m_fEmptyKg - m_fFuelKg - crew * m_fPersonKg;
 		if (m_fMaxPayloadKg > 0)
-			room = Math.Min(room, m_fMaxPayloadKg);
+			room = Math.Min(room, m_fMaxPayloadKg - crew * m_fPersonKg);	// the crew counts as payload (R3D_AircraftMassComponent)
 		if (room <= 0 || m_fKgPerSupply <= 0)
 			return 0;
 		return Math.Floor(room / m_fKgPerSupply);
 	}
 
 	//! Most supplies on the best landing runway of an airfield
-	int MaxSuppliesAt(R3D_AirfieldData airfield)
+	int MaxSuppliesAt(R3D_AirfieldData airfield, int crew = 2)
 	{
 		if (!airfield || !airfield.m_aRunways)
 			return 0;
@@ -216,7 +217,7 @@ class R3D_AircraftLandingProfile
 		foreach (R3D_AirfieldRunway r : airfield.m_aRunways)
 		{
 			if (r.m_bLanding)
-				best = Math.Max(best, MaxSupplies(r.m_fLength, r.m_fTouchdownAlong));
+				best = Math.Max(best, MaxSupplies(r.m_fLength, r.m_fTouchdownAlong, crew));
 		}
 		return best;
 	}

@@ -43,24 +43,6 @@ class R3D_CasGrid
 	}
 }
 
-//! One request per second on average, with a small burst. Anything beyond that is dropped before any work is done.
-class R3D_CasRequestLimit
-{
-	static const float BURST = 5;
-	protected float m_fLeft = BURST;
-	protected float m_fAt;
-
-	bool Take(float now)
-	{
-		m_fLeft = Math.Clamp(m_fLeft + now - m_fAt, 0, BURST);
-		m_fAt = now;
-		if (m_fLeft < 1)
-			return false;
-		m_fLeft -= 1;
-		return true;
-	}
-}
-
 modded class SCR_PlayerController
 {
 	protected ref R3D_CasOrder m_R3DCasPending;
@@ -70,7 +52,7 @@ modded class SCR_PlayerController
 	protected string m_sR3DCasZoneFaction;
 	protected int m_iR3DCasZoneTries;
 	// Server: requests this player may still send. The form sends one at a time, at most every few seconds.
-	protected ref R3D_CasRequestLimit m_R3DCasLimit;
+	protected ref R3D_CallLimit m_R3DCasLimit;
 
 	// Send the point only to friendly controllers. A local marker never enters the global marker list.
 	void R3D_CasZone(bool show, string factionKey, vector point = vector.Zero)
@@ -135,12 +117,16 @@ modded class SCR_PlayerController
 		mgr.InsertStaticMarker(m_R3DCasZone, true);
 	}
 
+	protected int m_iR3DCasAsk;
+
 	void R3D_CasSend(int op, vector point = vector.Zero, R3D_CasOrder settings = null)
 	{
 		ref R3D_CasOrder request = settings;
 		if (!request)
 			request = new R3D_CasOrder();
-		int options;
+		// the reply comes back with this number: only the one to the last thing asked is shown
+		m_iR3DCasAsk = (m_iR3DCasAsk + 1) & 0xFFFF;
+		int options = m_iR3DCasAsk << 8;
 		if (request.m_bGunsOnly)
 			options |= 1;
 		if (request.m_bFlyover)
@@ -155,7 +141,7 @@ modded class SCR_PlayerController
 	protected void RpcAsk_R3DCas(int op, vector point, int target, int heading, int egress, int passes, int options, int smoke)
 	{
 		if (!m_R3DCasLimit)
-			m_R3DCasLimit = new R3D_CasRequestLimit();
+			m_R3DCasLimit = new R3D_CallLimit(1, 5);
 		if (!m_R3DCasLimit.Take(R3D_CasService.Now()))
 			return;
 		R3D_CasOrder order = new R3D_CasOrder();
@@ -176,14 +162,16 @@ modded class SCR_PlayerController
 		if (op != R3D_ECasRequest.STATUS)
 			Print(string.Format("R3D_CAS %1: %2", GetPlayerId(), text), LogLevel.NORMAL);
 		if (GetPlayerId() == SCR_PlayerController.GetLocalPlayerId())
-			RpcDo_R3DCas(reply, text, aircraftName);
+			RpcDo_R3DCas(reply, text, aircraftName, options >> 8);
 		else
-			Rpc(RpcDo_R3DCas, reply, text, aircraftName);
+			Rpc(RpcDo_R3DCas, reply, text, aircraftName, options >> 8);
 	}
 
 	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
-	protected void RpcDo_R3DCas(int reply, string text, string aircraftName)
+	protected void RpcDo_R3DCas(int reply, string text, string aircraftName, int ask)
 	{
+		if (ask != m_iR3DCasAsk)
+			return;
 		R3D_CasDialog dialog = R3D_CasDialog.GetOpen();
 		if (dialog)
 			dialog.Receive(reply, text, aircraftName);
@@ -241,6 +229,18 @@ class R3D_CasRadioEntry : SCR_VONEntry
 [BaseContainerProps()]
 modded class SCR_VONMenu
 {
+	//! The dead entry the game adds after an odd number of radios (fewer than eight): the only one that makes room, never
+	//! another mod's. null: there is none, or others were added and it cannot be told apart.
+	static SCR_SelectionMenuEntry R3D_FindFiller(notnull array<ref SCR_SelectionMenuEntry> entries, notnull array<ref SCR_VONEntry> radios)
+	{
+		if (radios.Count() % 2 == 0 || radios.Count() >= 8 || entries.Count() != radios.Count() + 1)
+			return null;
+		SCR_SelectionMenuEntry last = entries[entries.Count() - 1];
+		if (last.Type() != SCR_VONEntry || last.IsEnabled() || radios.Contains(SCR_VONEntry.Cast(last)))
+			return null;
+		return last;
+	}
+
 	override protected void OnInputOpenMenu(SCR_RadialMenuController controller, bool hasControl)
 	{
 		bool closing = m_bIsDisabled || m_RadialMenu.IsOpened();
@@ -255,9 +255,11 @@ modded class SCR_VONMenu
 			if (R3D_CasRadioEntry.Cast(existing))
 				return;
 		}
-		SCR_SelectionMenuEntry last = entries[entries.Count() - 1];
-		if (last.Type() == SCR_VONEntry && !last.IsEnabled())
-			m_RadialMenu.RemoveEntry(last);
+		array<ref SCR_VONEntry> radios = {};
+		m_VONController.GetVONEntries(radios);
+		SCR_SelectionMenuEntry filler = R3D_FindFiller(entries, radios);
+		if (filler)
+			m_RadialMenu.RemoveEntry(filler);
 		R3D_CasRadioEntry support = new R3D_CasRadioEntry();
 		support.SetIcon("{FDD5423E69D007F8}UI/Textures/Icons/icons_wrapperUI-128.imageset", "VON_radio");
 		AddRadialEntry(support);

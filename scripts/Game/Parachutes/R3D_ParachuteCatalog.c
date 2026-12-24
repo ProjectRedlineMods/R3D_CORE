@@ -92,6 +92,20 @@ class R3D_ParachuteCatalog
 		return null;
 	}
 
+	//! Every canopy the settings name, once each
+	static void CollectPrefabs(notnull array<ResourceName> into)
+	{
+		if (!s_mChoices)
+			Load();
+		foreach (string key, R3D_ParachuteChoice choice : s_mChoices)
+		{
+			if (!choice.m_sPersonnelCanopy.IsEmpty() && !into.Contains(choice.m_sPersonnelCanopy))
+				into.Insert(choice.m_sPersonnelCanopy);
+			if (!choice.m_sCargoCanopy.IsEmpty() && !into.Contains(choice.m_sCargoCanopy))
+				into.Insert(choice.m_sCargoCanopy);
+		}
+	}
+
 	//! Canopy for a jumper of this faction; `fallback` when the catalog has none
 	static ResourceName Personnel(string factionKey, ResourceName fallback = "")
 	{

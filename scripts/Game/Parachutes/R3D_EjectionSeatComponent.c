@@ -90,7 +90,8 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 	protected float m_fHoldTime;
 
 	static const string EJECT_ACTION = "R3D_AirplaneEject";
-	static const float BOARD_TIME = 4.5;		// s: ZEL_ParachuteComponent gives up on an occupant who has not boarded after 4
+	static const float BOARD_TIME = 4.5;		// s until the first look whether the occupant got away
+	static const float BOARD_AGAIN = 0.5;		// s between looks while the parachute still waits for them
 
 	[RplProp(onRplName: "OnCanopyChanged")]
 	protected bool m_bCanopyGone;
@@ -181,18 +182,18 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 	{
 		int seat = SeatOf(character);
 		if (seat < 0)
-			return "Not in an ejection seat";
+			return "#R3D-UI_NotInAnEjectionSeat";
 		if (IsSeatUsed(seat) || m_aQueue.Contains(seat))
-			return "Already ejecting";
+			return "#R3D-UI_AlreadyEjecting";
 		CharacterControllerComponent ctl = CharacterControllerComponent.Cast(character.FindComponent(CharacterControllerComponent));
 		if (!ctl || ctl.GetLifeState() != ECharacterLifeState.ALIVE)
-			return "Not conscious";
+			return "#R3D-UI_NotConscious";
 		vector pos = character.GetOrigin();
 		BaseWorld world = GetOwner().GetWorld();
 		if (world.IsOcean() && pos[1] < world.GetOceanHeight(pos[0], pos[2]))
-			return "Under water";
+			return "#R3D-UI_UnderWater";
 		if (!m_bOnGround && HeightAboveGround() < 5)
-			return "Not on the ground";
+			return "#R3D-UI_NotOnTheGround";
 		return "";
 	}
 
@@ -216,10 +217,14 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 			Rpc(RpcAsk_Eject);
 	}
 
+	protected ref R3D_CallLimit m_EjectLimit = new R3D_CallLimit(2, 4);
+
 	//! Only the machine that owns the aircraft (its pilot's) can send this
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_Eject()
 	{
+		if (!m_EjectLimit.TakeNow())
+			return;
 		// the pilot may have passed out, gone under water or left since they asked
 		array<BaseCompartmentSlot> seats = {};
 		GetSeats(seats);
@@ -369,15 +374,21 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 		m_Leaving = ZEL_ParachuteComponent.Cast(parachute.FindComponent(ZEL_ParachuteComponent));
 		m_vLeftFrom = mat[3];
 		m_fLeavingSince = Now();
-		GetGame().GetCallqueue().CallLater(CheckLeft, BOARD_TIME * 1000, false, seat, occupant);
+		GetGame().GetCallqueue().CallLater(CheckLeft, BOARD_TIME * 1000, false, seat, occupant, parachute);
 		return true;
 	}
 
 	//! Server: an occupant who is still in the seat (their machine did not answer) can try again
-	protected void CheckLeft(int seat, IEntity occupant)
+	protected void CheckLeft(int seat, IEntity occupant, IEntity parachute)
 	{
 		if (!occupant || SeatOf(occupant) != seat)
 			return;
+		if (parachute)
+		{
+			// never two for one occupant
+			GetGame().GetCallqueue().CallLater(CheckLeft, BOARD_AGAIN * 1000, false, seat, occupant, parachute);
+			return;
+		}
 		Print(string.Format("R3D_EjectionSeatComponent: %1 is still in seat %2: the seat is usable again", occupant, seat), LogLevel.WARNING);
 		m_iUsedSeats = m_iUsedSeats & ~(1 << seat);
 		OnEjectedChanged();
@@ -615,7 +626,7 @@ class R3D_EjectAction : ScriptedUserAction
 
 	override bool GetActionNameScript(out string outName)
 	{
-		outName = "Eject";
+		outName = "#R3D-UI_Eject";
 		return true;
 	}
 

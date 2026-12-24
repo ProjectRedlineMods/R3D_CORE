@@ -12,9 +12,53 @@ GameProject {
      StringTableDefinition "{5E606ECCAECC367C}" {
       StringTableSource "{2F3B9EAD6E9C99F3}Language/R3DCORE_localization.st"
       Languages {
+       LanguageDefinition "{5C1D2E90D1A40B10}" {
+        Code "cs_cz"
+        StringTableRuntime "{7477332A0089DD6B}Language/R3DCORE_localization.cs_cz.conf"
+       }
+       LanguageDefinition "{5C1D2E90D1A40B11}" {
+        Code "de_de"
+        StringTableRuntime "{A1092919132ACC4B}Language/R3DCORE_localization.de_de.conf"
+       }
        LanguageDefinition "{5E606ECCADAB8D85}" {
         Code "en_us"
         StringTableRuntime "{FFF9A35279D9C94A}Language/R3DCORE_localization.en_us.conf"
+       }
+       LanguageDefinition "{5C1D2E90D1A40B13}" {
+        Code "es_es"
+        StringTableRuntime "{3AB5EEDB97DBA255}Language/R3DCORE_localization.es_es.conf"
+       }
+       LanguageDefinition "{5C1D2E90D1A40B14}" {
+        Code "fr_fr"
+        StringTableRuntime "{811D1BEC71584157}Language/R3DCORE_localization.fr_fr.conf"
+       }
+       LanguageDefinition "{5C1D2E90D1A40B15}" {
+        Code "it_it"
+        StringTableRuntime "{010194D8DC7AC2AE}Language/R3DCORE_localization.it_it.conf"
+       }
+       LanguageDefinition "{5C1D2E90D1A40B16}" {
+        Code "ja_jp"
+        StringTableRuntime "{111A294AE20BF205}Language/R3DCORE_localization.ja_jp.conf"
+       }
+       LanguageDefinition "{5C1D2E90D1A40B17}" {
+        Code "ko_kr"
+        StringTableRuntime "{B1A401E67126F13A}Language/R3DCORE_localization.ko_kr.conf"
+       }
+       LanguageDefinition "{5C1D2E90D1A40B18}" {
+        Code "pl_pl"
+        StringTableRuntime "{EDD5A71CCFC96D46}Language/R3DCORE_localization.pl_pl.conf"
+       }
+       LanguageDefinition "{5C1D2E90D1A40B19}" {
+        Code "pt_br"
+        StringTableRuntime "{38A23DD0F437A7FC}Language/R3DCORE_localization.pt_br.conf"
+       }
+       LanguageDefinition "{5C1D2E90D1A40B1A}" {
+        Code "ru_ru"
+        StringTableRuntime "{6DE32978694EC28A}Language/R3DCORE_localization.ru_ru.conf"
+       }
+       LanguageDefinition "{5C1D2E90D1A40B1B}" {
+        Code "zh_cn"
+        StringTableRuntime "{3D0B12B33CC0ACC2}Language/R3DCORE_localization.zh_cn.conf"
        }
       }
      }

@@ -2,7 +2,7 @@ class ADM_FixedWingSimulationSystem: GameSystem
 {
 	protected bool m_bUpdating = false;
 	protected ref array<ADM_FixedWingSimulation> m_Components = {};
-	protected ref array<ADM_FixedWingSimulation> m_DeletedComponents = {};
+	protected bool m_bGaps;	// an entry was let go during the update: its place is empty until the update is over
 	
 	// Current world system API: systems without InitInfo() are abstract and never created.
 	// PostSimulatePhysics matches the legacy "SystemPoints 256" (bit 8) from ChimeraSystemsConfig.conf.
@@ -16,18 +16,26 @@ class ADM_FixedWingSimulationSystem: GameSystem
 	{
 		float timeSlice = GetWorld().GetPhysicsTimeSlice();
 		
+		// an aircraft that joins during the update is first simulated in the next one
 		m_bUpdating = true;
-		foreach (ADM_FixedWingSimulation comp: m_Components)
+		for (int i = 0, count = m_Components.Count(); i < count; i++)
 		{
-			comp.Simulate(timeSlice);
+			ADM_FixedWingSimulation comp = m_Components[i];
+			if (comp)
+				comp.Simulate(timeSlice);
+			else
+				m_bGaps = true;	// let go in this update, or deleted without telling
 		}
 		m_bUpdating = false;
-		
-		foreach (ADM_FixedWingSimulation comp: m_DeletedComponents)
+
+		if (!m_bGaps)
+			return;
+		m_bGaps = false;
+		for (int k = m_Components.Count() - 1; k >= 0; k--)
 		{
-			m_Components.RemoveItem(comp);
+			if (!m_Components[k])
+				m_Components.Remove(k);
 		}
-		m_DeletedComponents.Clear();
 	}
 	
 	override protected void OnDiag(float timeSlice)
@@ -40,7 +48,8 @@ class ADM_FixedWingSimulationSystem: GameSystem
 		{
 			foreach (ADM_FixedWingSimulation comp: m_Components)
 			{
-				Print(comp.GetOwner(), LogLevel.ERROR);
+				if (comp)
+					Print(comp.GetOwner(), LogLevel.NORMAL);
 			}
 		}
 		
@@ -50,6 +59,8 @@ class ADM_FixedWingSimulationSystem: GameSystem
 	void Register(ADM_FixedWingSimulation component)
 	{
 		//About to be deleted
+		if (!component || !component.GetOwner())
+			return;
 		if (component.GetOwner().IsDeleted() || (component.GetOwner().GetFlags() & EntityFlags.USER5))
 			return;
 		
@@ -66,7 +77,11 @@ class ADM_FixedWingSimulationSystem: GameSystem
 			return;
 		
 		if (m_bUpdating)
-			m_DeletedComponents.Insert(component);
+		{
+			// the places of the others must not move now. Left empty, so joining again in this update adds it anew
+			m_Components[idx] = null;
+			m_bGaps = true;
+		}
 		else
 			m_Components.Remove(idx);
 	}

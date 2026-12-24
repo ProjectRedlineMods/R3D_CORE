@@ -58,6 +58,18 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	
 	[Attribute(category: "Fixed Wing Simulation", defvalue: "30", desc: "degrees")]
 	protected float m_fMinZoomFOV;
+
+	[Attribute(desc: "Names (CompartmentUniqueName) of the seats besides the pilots' whose occupants are crew: they may use the jump light, the cargo controls and other crew controls. Empty: everyone in a seat may.", category: "Crew")]
+	protected ref array<string> m_aCrewSeats;
+
+	[Attribute("0 0 0", UIWidgets.Coords, "One corner of the space people can stand in inside the aircraft (model space, feet). Someone standing there may use crew controls. Both corners 0: nobody stands inside", category: "Crew")]
+	protected vector m_vCabinMin;
+
+	[Attribute("0 0 0", UIWidgets.Coords, "The opposite corner", category: "Crew")]
+	protected vector m_vCabinMax;
+
+	protected ref R3D_CallLimit m_ActionLimit = new R3D_CallLimit(10, 20);	// server: switches thrown on this aircraft
+	protected ref R3D_CallLimit m_GearLimit = new R3D_CallLimit(4, 8);		// server: gear lever calls from the pilot's machine
 	
 	protected ref array<ADM_EngineComponent> m_Engines = {};
 	protected ADM_FixedWingSimulation m_FixedWingSim;
@@ -105,6 +117,90 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		return m_AirplaneInput;
 	}
 	
+	//------------------------------------------------------------------------------------------------
+	//! The seat is one of the crew's (R3D_CrewAccess)
+	bool IsCrewSeat(BaseCompartmentSlot seat)
+	{
+		if (!seat)
+			return false;
+		return !m_aCrewSeats || m_aCrewSeats.IsEmpty() || m_aCrewSeats.Contains(seat.GetCompartmentUniqueName());
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! The space people can stand in is set up
+	bool HasCabin()
+	{
+		return vector.DistanceSq(m_vCabinMin, m_vCabinMax) >= 0.01;
+	}
+
+	//! Standing inside the aircraft (R3D_CrewAccess)
+	bool IsInCabin(IEntity user)
+	{
+		if (!user || !HasCabin())
+			return false;
+		vector at = GetOwner().CoordToLocal(user.GetOrigin());
+		for (int i = 0; i < 3; i++)
+		{
+			if (at[i] < Math.Min(m_vCabinMin[i], m_vCabinMax[i]) || at[i] > Math.Max(m_vCabinMin[i], m_vCabinMax[i]))
+				return false;
+		}
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Server: one more switch may be thrown on this aircraft now. Every action asks this before it does anything.
+	bool TakeAction()
+	{
+		return Replication.IsServer() && m_ActionLimit.TakeNow();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Server: the power the running engines must at least have given (0..1) over the last POWER_WINDOW for the way the
+	//! aircraft moved, when another machine flies it and only tells its throttle. Low on purpose: level flight of a very
+	//! good glider. At the end of each window every running engine is charged what its throttle did not account for.
+	float GetLeastPower()
+	{
+		if (!m_RplComponent || m_RplComponent.IsProxy() || m_RplComponent.IsOwner())
+		{
+			m_fPowerAt = 0;
+			return 0;
+		}
+		float now = GetOwner().GetWorld().GetWorldTime() * 0.001;
+		if (now - m_fPowerAt < POWER_WINDOW && now >= m_fPowerAt)
+			return m_fLeastPower;
+		Physics ph = GetOwner().GetPhysics();
+		if (!ph)
+			return 0;
+		float v = ph.GetVelocity().Length();
+		float energy = 0.5 * v * v + 9.81 * GetOwner().GetOrigin()[1];	// J/kg
+		float time = now - m_fPowerAt;
+		float share;
+		if (m_fPowerAt > 0 && time < POWER_WINDOW * 2 && v > 40 && GetOwner().GetOrigin()[1] - GetOwner().GetWorld().GetSurfaceY(GetOwner().GetOrigin()[0], GetOwner().GetOrigin()[2]) > 30)
+		{
+			float thrust;
+			foreach (ADM_EngineComponent engine : m_Engines)
+			{
+				if (engine.GetEngineStatus())
+					thrust += engine.GetMaxThrust();
+			}
+			// (wind and rising air give some of it: seven tenths)
+			float need = ((energy - m_fPowerEnergy) / time / v * 0.7 + 9.81 / BEST_GLIDE) * ph.GetMass();	// N
+			if (thrust > 0)
+				share = Math.Clamp(need / thrust, 0, 1);
+		}
+		foreach (ADM_EngineComponent running : m_Engines)
+			running.SettlePower(share);
+		m_fPowerAt = now;
+		m_fPowerEnergy = energy;
+		m_fLeastPower = share;
+		return share;
+	}
+	protected static const float POWER_WINDOW = 10;	// s
+	protected static const float BEST_GLIDE = 25;	// lift over drag
+	protected float m_fPowerAt;
+	protected float m_fPowerEnergy;
+	protected float m_fLeastPower;
+
 	//------------------------------------------------------------------------------------------------
 	array<ADM_EngineComponent> GetEngines()
 	{
@@ -291,7 +387,7 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		foreach (ADM_EngineComponent engine : m_Engines)
 		{
 			if (!engine.GetEngineStatus())
-				engine.Rpc_Owner_SetEngineStatus(true);	// the server's own handler: refuses a failed or dry engine
+				engine.SetEngineStatus(true);	// refuses a failed or dry engine
 			m_bIsEngineOn |= engine.GetEngineStatus();
 		}
 		if (m_bIsEngineOn && !IsEngineOn())
@@ -309,7 +405,7 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		foreach (ADM_EngineComponent engine : m_Engines)
 		{
 			if (engine.GetEngineStatus())
-				engine.Rpc_Owner_SetEngineStatus(false);
+				engine.SetEngineStatus(false);
 		}
 		m_bIsEngineOn = false;
 		if (IsEngineOn())
@@ -396,13 +492,31 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	//------------------------------------------------------------------------------------------------
 	void ToggleGear()
 	{
-		Rpc(Rpc_Server_ToggleGear);	
+		if (Replication.IsServer())
+			Rpc_Server_ToggleGear();
+		else
+			Rpc(RpcAsk_ToggleGear);
 	}
 	
 	//------------------------------------------------------------------------------------------------
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_ToggleGear()
+	{
+		// from the machine flying it: its player, awake in a pilot seat, or its autopilot
+		if (!m_GearLimit.TakeNow())
+			return;
+		R3D_AutopilotComponent ap = R3D_AutopilotComponent.Cast(GetOwner().FindComponent(R3D_AutopilotComponent));
+		Vehicle vehicle = Vehicle.Cast(GetOwner());
+		if ((ap && ap.IsEngaged()) || (vehicle && R3D_CrewAccess.IsFit(vehicle.GetPilot())))
+			Rpc_Server_ToggleGear();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Server only: called by the cockpit action and the autopilot, which check whether it is allowed. Not a remote call.
 	void Rpc_Server_ToggleGear()
 	{
+		if (!Replication.IsServer())
+			return;
 		m_bGearDeployed = !m_bGearDeployed;
 		
 		for (int i=0; i < m_FixedWingSim.m_bGearDeployed.Count(); i++)

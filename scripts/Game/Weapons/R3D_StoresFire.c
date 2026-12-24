@@ -124,6 +124,8 @@ class R3D_StoresFire
 	//! Server: release the selected group's stores for one press of the fire button
 	void Fire()
 	{
+		if (!Replication.IsServer())
+			return;
 		SCR_FireModeManagerComponent fireModes;
 		TurretControllerComponent rack = FindRack(m_Vehicle, fireModes);
 		if (!rack || !fireModes)
@@ -170,9 +172,17 @@ class R3D_StoresFire
 			Book(muzzle);
 
 			// Every round launches from the call queue, outside the frame update that read the fire input
-			GetGame().GetCallqueue().CallLater(FireOne, interval * i, false, muzzle, gunner);
+			GetGame().GetCallqueue().CallLater(FireOne, interval * i, false, muzzle, gunner, m_iPress);
 		}
 	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Server: what is still queued from the presses so far stays aboard (an attack run called off)
+	void CancelQueued()
+	{
+		m_iPress++;
+	}
+	protected int m_iPress;
 
 	//------------------------------------------------------------------------------------------------
 	// Rounds of each station already given to a queued shot that has not run yet
@@ -262,10 +272,10 @@ class R3D_StoresFire
 
 	//------------------------------------------------------------------------------------------------
 	//! Server: empty one loaded barrel of the store and launch its projectile
-	protected void FireOne(BaseMuzzleComponent muzzle, IEntity gunner)
+	protected void FireOne(BaseMuzzleComponent muzzle, IEntity gunner, int press)
 	{
 		Unbook(muzzle);
-		if (!muzzle || !m_Vehicle)
+		if (!muzzle || !m_Vehicle || press != m_iPress)
 			return;
 
 		// A ripple still queued when the aircraft is destroyed stops there: the wreck is still this entity and

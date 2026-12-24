@@ -455,11 +455,15 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 		super.EOnFrame(owner, timeSlice);
 		m_fTime += timeSlice;
 		// a screen part not attached yet (or never): look again twice a second, not every frame
+		// (and none is built for an aircraft nobody has been near: each has a layout and a picture of its own)
 		if (!m_bBound && m_fTime >= m_fNextSetup)
 		{
 			m_fNextSetup = m_fTime + 0.5;
-			Setup(owner);
+			if (m_Data || CameraNear(owner, BUILD_MARGIN))
+				Setup(owner);
 		}
+		if (!m_Data)
+			return;
 		if (CheckWrecked(owner))
 			return;
 
@@ -576,13 +580,16 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 
 	//------------------------------------------------------------------------------------------------
 	//! The camera is within m_fDrawDistance of the middle of the screens (of the aircraft until they are bound)
-	protected bool CameraNear(IEntity owner)
+	//! margin: metres more than that
+	protected bool CameraNear(IEntity owner, float margin = 0)
 	{
 		vector cam[4];
 		owner.GetWorld().GetCurrentCamera(cam);
 		vector centre = owner.GetOrigin();
 		if (m_bHasCentre)
 			centre = owner.CoordToParent(m_vScreensCentre);
-		return vector.DistanceSq(cam[3], centre) < m_fDrawDistance * m_fDrawDistance;
+		return vector.DistanceSq(cam[3], centre) < (m_fDrawDistance + margin) * (m_fDrawDistance + margin);
 	}
+	static const float BUILD_MARGIN = 30;	// m: longer than the way from an aircraft's origin to its screens
+
 }

@@ -34,7 +34,7 @@ class R3D_MFDBrightnessAction : ScriptedUserAction
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (!Replication.IsServer() || !m_Controller)
+		if (!m_Controller || !m_Controller.TakeAction())
 			return;
 		float level = Math.Clamp(GetBrightness(m_Signals) + m_fStep, m_fMin, 1);
 		// round to whole steps so repeated presses land on the same levels
@@ -44,24 +44,30 @@ class R3D_MFDBrightnessAction : ScriptedUserAction
 
 	override bool GetActionNameScript(out string outName)
 	{
-		string dir = "Up";
+		string key = "#R3D-UI_MFDBrightnessUp";
 		if (m_fStep < 0)
-			dir = "Down";
-		outName = string.Format("MFD Brightness %1 (%2%%)", dir, Math.Round(GetBrightness(m_Signals) * 100));
+			key = "#R3D-UI_MFDBrightnessDown";
+		outName = WidgetManager.Translate(key, Math.Round(GetBrightness(m_Signals) * 100).ToString() + "%");
 		return true;
 	}
 
 	override bool CanBePerformedScript(IEntity user)
 	{
+		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.ABOARD);
+		if (!why.IsEmpty())
+		{
+			SetCannotPerformReason(why);
+			return false;
+		}
 		float level = GetBrightness(m_Signals);
 		if (m_fStep > 0 && level >= 1)
 		{
-			SetCannotPerformReason("Full brightness");
+			SetCannotPerformReason("#R3D-UI_FullBrightness");
 			return false;
 		}
 		if (m_fStep < 0 && level <= m_fMin + 0.001)
 		{
-			SetCannotPerformReason("Minimum brightness");
+			SetCannotPerformReason("#R3D-UI_MinimumBrightness");
 			return false;
 		}
 		return true;

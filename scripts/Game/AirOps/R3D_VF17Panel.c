@@ -184,7 +184,7 @@ class R3D_VF17PanelComponent : ScriptComponent
 	//! replicated state; the server refreshes it before it checks a request.
 	string WhyNot(IEntity user, R3D_EAirDropKind kind)
 	{
-		if (!user || !IsLaidOut())
+		if (!R3D_CrewAccess.IsFit(user) || !IsLaidOut())
 			return "Not available";
 		Faction faction = SCR_FactionManager.SGetFaction(user);
 		if (!faction || faction.GetFactionKey() != m_sFaction)

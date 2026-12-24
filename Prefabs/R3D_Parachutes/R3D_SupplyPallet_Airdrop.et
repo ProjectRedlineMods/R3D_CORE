@@ -15,6 +15,8 @@ GenericEntity : "{1F83CE19F6915A98}Prefabs/Props/Military/MilitaryCrates/CrateSt
   }
   R3D_NwkPlaneMovementComponent "{BEF4EC95C0898473}" {
    m_bInterpolate 1
+   m_fMaxSettledSpeed 110
+   m_bNoEngine 1
    m_fStreamRange 0
   }
  }

@@ -9,9 +9,20 @@ class R3D_ToggleAircraftAPU : ScriptedUserAction
 		m_Input = ADM_AirplaneInput.Cast(pOwnerEntity.FindComponent(ADM_AirplaneInput));
 	}
 	
+	//! Why the switch does nothing now, "" when it works: it starts on the battery and can always be stopped. Asked again on
+	//! the server.
+	protected string WhyNotSwitch()
+	{
+		if (!m_AirplaneController)
+			return "#R3D-UI_NotAvailable";
+		if (!m_AirplaneController.GetAPUStatus() && !m_AirplaneController.GetPowerStatus())
+			return "#R3D-UI_BatteryOff";
+		return "";
+	}
+
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (Replication.IsServer())
+		if (m_AirplaneController && WhyNotSwitch().IsEmpty() && m_AirplaneController.TakeAction())
 		{
 			m_AirplaneController.Rpc_Server_ToggleAPU();
 		}
@@ -21,22 +32,28 @@ class R3D_ToggleAircraftAPU : ScriptedUserAction
 	{
 		if (m_AirplaneController.GetAPUStatus())
 		{
-			outName = "Stop APU";
+			outName = "#R3D-UI_StopAPU";
 		}
 		else
 		{
-			outName = "Start APU";
+			outName = "#R3D-UI_StartAPU";
 		}
 		return true;
 	}
 	
 	override bool CanBeShownScript(IEntity user)
 	{
-		return m_AirplaneController.GetPowerStatus();
+		return m_AirplaneController && (m_AirplaneController.GetPowerStatus() || m_AirplaneController.GetAPUStatus());
 	}
 	
 	override bool CanBePerformedScript(IEntity user)
 	{
-		return true; // todo pilot/copilot check
+		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.PILOT);
+		if (why.IsEmpty())
+			why = WhyNotSwitch();
+		if (why.IsEmpty())
+			return true;
+		SetCannotPerformReason(why);
+		return false;
 	}
 }

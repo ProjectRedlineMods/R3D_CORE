@@ -57,6 +57,7 @@ class R3D_HUDGunPipper : R3D_HUDSymbol
 	protected vector m_vImpact;
 	protected bool m_bImpact;
 	protected IEntity m_TraceOwner;
+	protected ref TraceParam m_Trace;
 
 	//------------------------------------------------------------------------------------------------
 	//! Last computed impact point (world) and whether there was one, for tests
@@ -122,11 +123,16 @@ class R3D_HUDGunPipper : R3D_HUDSymbol
 		// objects (other aircraft, buildings, trees) and water on every step; the terrain by its height below
 		float ga = world.GetSurfaceY(a[0], a[2]);
 		float gb = world.GetSurfaceY(b[0], b[2]);
-		TraceParam tp = new TraceParam();
+		if (!m_Trace)
+		{
+			m_Trace = new TraceParam();
+			m_Trace.Flags = TraceFlags.WORLD | TraceFlags.ENTS | TraceFlags.OCEAN;
+			m_Trace.LayerMask = EPhysicsLayerPresets.Projectile;
+		}
+		TraceParam tp = m_Trace;	// one for all the steps of the path
 		tp.Start = a;
 		tp.End = b;
-		tp.Flags = TraceFlags.WORLD | TraceFlags.ENTS | TraceFlags.OCEAN;
-		tp.LayerMask = EPhysicsLayerPresets.Projectile;
+		tp.TraceEnt = null;
 		m_TraceOwner = owner;
 		float f = world.TraceMove(tp, NotOwnAircraft);
 		if (f < 1)

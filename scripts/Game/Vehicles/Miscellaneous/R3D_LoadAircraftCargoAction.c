@@ -114,6 +114,56 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		return closest;
 	}
 	
+	static const float UNLOAD_LIFT = 0.25;	// m above the ground: lower things (a kerb, the runway's own mesh) are not in the way
+	protected bool m_bBlocked;
+
+	protected bool BlocksUnload(IEntity e)
+	{
+		if (e == GetOwner() || e.GetParent())
+			return true;
+		if (e.Type().IsInherited(BaseVehicle) || ChimeraCharacter.Cast(e) || e.FindComponent(R3D_LoadableCargoComponent))
+			m_bBlocked = true;
+		return !m_bBlocked;
+	}
+
+	//! For the trace: everything but the aircraft and what is on it
+	protected bool IsInTheWay(notnull IEntity e, vector start = "0 0 0", vector dir = "0 0 0")
+	{
+		return e.GetRootParent() != GetOwner().GetRootParent();
+	}
+
+	//! Something solid, a vehicle, a pallet or a person is where the cargo would be set down (the cargo's own size)
+	protected bool IsUnloadBlocked()
+	
+	{
+		IEntity cargo = GetCurrentCargo();
+		if (!cargo)
+			return false;
+		vector mins, maxs, mat[4];
+		cargo.GetBounds(mins, maxs);
+		cargo.GetWorldTransform(mat);
+		mat[3] = GetOwner().CoordToParent(LoadingPos);
+		m_bBlocked = false;
+		GetGame().GetWorld().QueryEntitiesByOBB(mins, maxs, mat, BlocksUnload);
+		if (m_bBlocked)
+			return true;
+		TraceOBB trace = new TraceOBB();
+		for (int i = 0; i < 3; i++)
+			trace.Mat[i] = mat[i];
+		trace.Mins = mins;
+		trace.Maxs = maxs;
+		// the ground: the terrain, or what the aircraft itself stands on (a mesh above the terrain), sloping as it stands
+		float ground = Math.Max(GetGame().GetWorld().GetSurfaceY(mat[3][0], mat[3][2]), GetOwner().CoordToParent(Vector(LoadingPos[0], -0.2, LoadingPos[2]))[1]);
+		// from just above it, not from the cargo's own bottom: a vehicle's box leaves its wheels out
+		trace.Mins[1] = Math.Min(ground + UNLOAD_LIFT - mat[3][1], maxs[1] - 0.1);
+		trace.Start = mat[3];
+		trace.Flags = TraceFlags.ENTS;
+		trace.LayerMask = EPhysicsLayerPresets.Projectile;
+		trace.Exclude = cargo;
+		GetGame().GetWorld().TracePosition(trace, IsInTheWay);
+		return trace.TraceEnt != null;
+	}
+
 	override void Init(IEntity pOwnerEntity, GenericComponent pManagerComponent)
 	{
 		m_AirplaneController = ADM_AirplaneControllerComponent.Cast(pOwnerEntity.FindComponent(ADM_AirplaneControllerComponent));
@@ -151,23 +201,53 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// What the player set out to do goes with the action: when two start it together, the second does not undo the first
+	protected bool m_bAsked;			// the server has been told
+	protected bool m_bAskedUnload;
+
+	override protected bool OnSaveActionData(ScriptBitWriter writer)
+	{
+		writer.WriteBool(m_bStartedLoaded);
+		return true;
+	}
+
+	override protected bool OnLoadActionData(ScriptBitReader reader)
+	{
+		m_bAsked = reader.ReadBool(m_bAskedUnload);
+		return true;
+	}
+
+	protected bool m_bStartedLoaded;	// the player's machine
+
+	override void OnActionStart(IEntity pUserEntity)
+	{
+		super.OnActionStart(pUserEntity);
+		m_bStartedLoaded = GetCurrentCargo() != null;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! Runs on the server. The vehicle to load is chosen here, from where things are on the server: the target the
 	//! player's menu showed only exists on the player's machine.
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
 		// the server loads and unloads; R3D_AircraftCargoComponent passes the load to every machine. The ramp is
 		// checked again here, from where it is on the server.
-		if (!Replication.IsServer() || !m_Cargo)
+		if (!Replication.IsServer() || !m_Cargo || IsInFlight() || R3D_CrewAccess.IsMoving(pOwnerEntity) || (m_AirplaneController && !m_AirplaneController.TakeAction()))
 			return;
 		R3D_LoadableCargoSlot slot = GetCargoSlot();
 		if (!slot || !slot.IsEnabled()) return;
+		bool asked = m_bAsked;
+		m_bAsked = false;
+		if (asked && m_bAskedUnload != (m_Cargo.GetCargo() != null))
+			return;
 		UpdateRampBoneAngle();
 
 		if (m_Cargo.GetCargo()) {
-			if (!IsRampOpen())
+			// down on the ground: half way it would be let go inside the hold
+			if (!IsRampGrounded() || IsUnloadBlocked())
 				return;
 			IEntity curCargo = m_Cargo.ReleaseCargo();
-			if (curCargo && IsRampGrounded()) { // For now, if we have cargo on the ground, just move it out. In flight, leave it be for physics to handle.
+			if (curCargo) {
 				vector LoadWorldPos = GetOwner().CoordToParent(LoadingPos);
 				curCargo.SetOrigin(LoadWorldPos);
 			}
@@ -201,21 +281,21 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 	override bool GetActionNameScript(out string outName)
 	{
 		if (GetCurrentCargo()) {
-			outName = "Unload Vehicle";
+			outName = "#R3D-UI_UnloadVehicle";
 			return true;
 		}
 		
 		loadTarget = GetBestTarget();
-		outName = "Load Vehicle (None)";
+		outName = "#R3D-UI_LoadVehicle";
 		if (loadTarget) {
 			SCR_EditableVehicleComponent editinfo = SCR_EditableVehicleComponent.Cast(loadTarget.FindComponent(SCR_EditableVehicleComponent));
 			R3D_LoadableCargoComponent cargo = R3D_LoadableCargoComponent.Cast(loadTarget.FindComponent(R3D_LoadableCargoComponent));
 			if (editinfo)
-				outName = string.Format("Load Vehicle (%1)", editinfo.GetDisplayName());
+				outName = WidgetManager.Translate("#R3D-UI_LoadVehicle3", editinfo.GetDisplayName());
 			else if (cargo)
-				outName = string.Format("Load Cargo (%1)", cargo.GetDisplayName());
+				outName = WidgetManager.Translate("#R3D-UI_LoadCargo", cargo.GetDisplayName());
 			else
-				outName = "Load Vehicle (Unknown)";
+				outName = "#R3D-UI_LoadVehicle2";
 		}
 		
 		return true;
@@ -226,16 +306,31 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 	{
 		if (R3D_NoBoarding.Blocks(GetOwner()))
 		{
-			SetCannotPerformReason("AI supply flight");
+			SetCannotPerformReason("#R3D-UI_AISupplyFlight");
+			return false;
+		}
+		string who = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.ANYONE);
+		if (who.IsEmpty() && IsInFlight())
+			who = "#R3D-UI_NotInFlight";
+		if (who.IsEmpty() && R3D_CrewAccess.IsMoving(GetOwner()))
+			who = "#R3D-UI_StopTheAircraftFirst";
+		if (!who.IsEmpty())
+		{
+			SetCannotPerformReason(who);
 			return false;
 		}
 		UpdateRampBoneAngle();
 		
-		if (GetCurrentCargo())
-			return IsRampOpen();
-		
 		if (!IsRampGrounded())
 			return false;
+		if (GetCurrentCargo())
+		{
+			// unloading: what is loaded, not what stands behind the ramp
+			if (!IsUnloadBlocked())
+				return true;
+			SetCannotPerformReason("#R3D-UI_ClearTheSpaceBehindTheRamp");
+			return false;
+		}
 		IEntity target = GetBestTarget();
 		if (!target)
 			return false;
@@ -249,18 +344,20 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		R3D_AircraftMassComponent weight = R3D_AircraftMassComponent.Cast(GetOwner().GetRootParent().FindComponent(R3D_AircraftMassComponent));
 		if (weight && target.GetPhysics() && !weight.CanCarry(target.GetPhysics().GetMass()))
 		{
-			SetCannotPerformReason("Over maximum payload");
+			SetCannotPerformReason("#R3D-UI_OverMaximumPayload");
 			return false;
 		}
 		return true;
 	}
 		override bool CanBeShownScript(IEntity user)
 	{
-		// TODO: Check for JM/Pilot role to prevent people from trolling and throwing cargo out, lol
 		// in flight the cargo leaves under a canopy (R3D_AirdropCargoAction), not by letting go of it
+		return !GetCurrentCargo() || !IsInFlight();
+	}
+
+	protected bool IsInFlight()
+	{
 		R3D_ParatroopDropComponent drop = R3D_ParatroopDropComponent.Cast(GetOwner().GetRootParent().FindComponent(R3D_ParatroopDropComponent));
-		if (GetCurrentCargo() && drop && drop.IsAirborne())
-			return false;
-		return true;
+		return drop && drop.IsAirborne();
 	}
 }

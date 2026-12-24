@@ -81,6 +81,8 @@ class R3D_GuidedMissileComponent : ScriptGameComponent
 	//! Server: the entity whose R3D_GuidanceSourceComponent this round homes on
 	void SetSource(IEntity sourceEntity)
 	{
+		if (!Replication.IsServer())
+			return;
 		m_Source = R3D_GuidanceSourceComponent.Of(sourceEntity);
 		m_SourceId = RplId.Invalid();
 		if (m_Source)
@@ -97,6 +99,8 @@ class R3D_GuidedMissileComponent : ScriptGameComponent
 	//! Server: the round's own target from now on: a point on an entity (entity space), or with no entity a world point
 	void SetOwnTarget(IEntity target, vector spot)
 	{
+		if (!Replication.IsServer())
+			return;
 		m_bOwnTarget = true;
 		m_OwnTarget = target;
 		m_OwnTargetId = RplId.Invalid();

@@ -43,15 +43,15 @@ class R3D_WiperModeAction : ScriptedUserAction
 	protected static string ModeName(int mode)
 	{
 		if (mode == 1)
-			return "Slow";
+			return "#R3D-UI_Slow";
 		if (mode == 2)
-			return "Fast";
-		return "Off";
+			return "#R3D-UI_Fast";
+		return "#R3D-UI_Off";
 	}
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (!Replication.IsServer() || !m_Controller || !m_Signals)
+		if (!m_Controller || !m_Signals || !m_Controller.TakeAction())
 			return;
 		m_Controller.Rpc_Server_SetSignalValue(m_sSignal, NextMode());
 	}
@@ -62,12 +62,12 @@ class R3D_WiperModeAction : ScriptedUserAction
 		if (m_iMaxMode <= 1)
 		{
 			if (next == 0)
-				outName = "Wipers Off";
+				outName = "#R3D-UI_WipersOff";
 			else
-				outName = "Wipers On";
+				outName = "#R3D-UI_WipersOn";
 			return true;
 		}
-		outName = string.Format("Wipers: %1 (now %2)", ModeName(next), ModeName(GetMode(m_Signals, m_sSignal)));
+		outName = WidgetManager.Translate("#R3D-UI_Wipers", WidgetManager.Translate(ModeName(next)), WidgetManager.Translate(ModeName(GetMode(m_Signals, m_sSignal))));
 		return true;
 	}
 
@@ -75,26 +75,16 @@ class R3D_WiperModeAction : ScriptedUserAction
 	{
 		if (!m_Controller || !m_Signals)
 		{
-			SetCannotPerformReason("No wiper control");
+			SetCannotPerformReason("#R3D-UI_NoWiperControl");
 			return false;
 		}
-		if (!m_bCrewOnly)
+		R3D_ECrewRole who = R3D_ECrewRole.ABOARD;
+		if (m_bCrewOnly)
+			who = R3D_ECrewRole.PILOT;
+		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, who);
+		if (why.IsEmpty())
 			return true;
-		ChimeraCharacter ch = ChimeraCharacter.Cast(user);
-		if (!ch || !ch.IsInVehicle())
-		{
-			SetCannotPerformReason("Pilot seat only");
-			return false;
-		}
-		CompartmentAccessComponent access = ch.GetCompartmentAccessComponent();
-		BaseCompartmentSlot slot;
-		if (access)
-			slot = access.GetCompartment();
-		if (!slot || slot.GetOwner().GetRootParent() != GetOwner().GetRootParent() || !PilotCompartmentSlot.Cast(slot))
-		{
-			SetCannotPerformReason("Pilot seat only");
-			return false;
-		}
-		return true;
+		SetCannotPerformReason(why);
+		return false;
 	}
 }

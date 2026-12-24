@@ -23,6 +23,15 @@ class R3D_ParachuteExit
 	[Attribute("1", desc: "Highest signal value with the exit open (e.g. the ramp signal's value when level)")]
 	float m_fSignalMax;
 
+	[Attribute("", desc: "Second signal that must be in range too, e.g. the upper cargo door above the ramp")]
+	string m_sSecondSignal;
+
+	[Attribute("0", desc: "Lowest value of the second signal with the exit open")]
+	float m_fSecondMin;
+
+	[Attribute("1", desc: "Highest value of the second signal with the exit open")]
+	float m_fSecondMax;
+
 	[Attribute("1", desc: "Jumpers can use it")]
 	bool m_bPersonnel;
 
@@ -163,26 +172,28 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			if (!seats || !seats.IsDoorOpen(exit.m_iDoorIndex))
 				return false;
 		}
-		if (!exit.m_sSignal.IsEmpty())
-		{
-			SignalsManagerComponent signals = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));
-			if (!signals)
-				return false;
-			int s = signals.FindSignal(exit.m_sSignal);
-			if (s < 0)
-				return false;
-			float v = signals.GetSignalValue(s);
-			if (v < exit.m_fSignalMin || v > exit.m_fSignalMax)
-				return false;
-		}
-		return true;
+		return IsSignalWithin(exit.m_sSignal, exit.m_fSignalMin, exit.m_fSignalMax) && IsSignalWithin(exit.m_sSecondSignal, exit.m_fSecondMin, exit.m_fSecondMax);
+	}
+
+	protected bool IsSignalWithin(string signal, float least, float most)
+	{
+		if (signal.IsEmpty())
+			return true;
+		SignalsManagerComponent signals = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		if (!signals)
+			return false;
+		int s = signals.FindSignal(signal);
+		if (s < 0)
+			return false;
+		float v = signals.GetSignalValue(s);
+		return v >= least && v <= most;
 	}
 
 	//! Why a passenger cannot jump now ("" when they can): the jump light, then WhyNoJump
 	string WhyNoPassengerJump()
 	{
 		if (m_bNeedsGreenLight && m_eJumpLight != R3D_EJumpLight.GREEN)
-			return "Wait for the green light";
+			return "#R3D-UI_WaitForTheGreenLight";
 		return WhyNoJump();
 	}
 
@@ -190,7 +201,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	string WhyNoOwnJump()
 	{
 		if (m_eJumpMode == R3D_EJumpMode.LOADMASTER)
-			return "The loadmaster sends the stick";
+			return "#R3D-UI_TheLoadmasterSendsTheStick";
 		return WhyNoPassengerJump();
 	}
 
@@ -210,11 +221,11 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			}
 		}
 		if (!anyOpen)
-			return "No exit open (open a paratroop door or lower the ramp)";
+			return "#R3D-UI_NoExitOpen";
 		if (HeightAboveGround() < m_fMinHeight)
-			return string.Format("Too low to jump (%1 m above ground needed)", m_fMinHeight);
+			return R3D_Reason.Make("#R3D-UI_TooLowToJump", m_fMinHeight);
 		if (Airspeed() > m_fMaxSpeed)
-			return string.Format("Too fast to jump (%1 kt or less)", Math.Round(m_fMaxSpeed * 1.944));
+			return R3D_Reason.Make("#R3D-UI_TooFastToJump", Math.Round(m_fMaxSpeed * 1.944));
 		return "";
 	}
 
@@ -302,8 +313,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		}
 		// already on the way out: a remote player's move into the canopy takes a moment to come back
 		float now = GetOwner().GetWorld().GetWorldTime() / 1000.0;
-		float sentAt;
-		if (m_mJumpedAt.Find(character, sentAt) && now - sentAt < 10)
+		if (IsOnTheWay(character))
 		{
 			Print(string.Format("R3D_ParatroopDropComponent: no jump: %1 is already jumping", character), LogLevel.NORMAL);
 			return null;
@@ -336,6 +346,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		{
 			PruneJumped();
 			m_mJumpedAt.Set(character, now);
+			m_mCanopyOf.Set(character, canopy);
 			m_iJumped++;
 			Print(string.Format("R3D_ParatroopDropComponent: %1 jumped through %2 (%3 so far)", character, exit.m_sName, m_iJumped), LogLevel.NORMAL);
 		}
@@ -366,6 +377,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	{
 		if (!Replication.IsServer())
 			return 0;
+		SetStickStopped(false);
 		PruneJumped();
 		CollectPassengers(m_aQueue);
 		int n = m_aQueue.Count();
@@ -376,18 +388,42 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		return n;
 	}
 
+	//! Sent out a moment ago, or their canopy still waits for them: a second one would pull them out of the first
+	protected bool IsOnTheWay(IEntity who)
+	{
+		float sentAt;
+		if (!m_mJumpedAt.Find(who, sentAt))
+			return false;
+		if (GetOwner().GetWorld().GetWorldTime() / 1000.0 - sentAt < 4)
+			return true;
+		IEntity canopy = m_mCanopyOf.Get(who);
+		if (!canopy)
+			return false;
+		ZEL_ParachuteComponent chute = ZEL_ParachuteComponent.Cast(canopy.FindComponent(ZEL_ParachuteComponent));
+		return chute && chute.IsWaitingForJumper();
+	}
+	protected ref map<IEntity, IEntity> m_mCanopyOf = new map<IEntity, IEntity>();
+
+	//! Seconds until the last of the stick is out at the latest: through one exit, the others may close on the way
+	float StickTime()
+	{
+		return m_aQueue.Count() * m_fJumpInterval;
+	}
+
 	//! Reservations of jumpers long gone (or deleted) are dropped: an aircraft that lives long does not collect them
 	protected void PruneJumped()
 	{
-		float now = GetOwner().GetWorld().GetWorldTime() / 1000.0;
 		array<IEntity> stale = {};
 		foreach (IEntity who, float sentAt : m_mJumpedAt)
 		{
-			if (!who || now - sentAt >= 10)
+			if (!who || !IsOnTheWay(who))
 				stale.Insert(who);
 		}
 		foreach (IEntity who : stale)
+		{
 			m_mJumpedAt.Remove(who);
+			m_mCanopyOf.Remove(who);
+		}
 	}
 
 	protected void JumpNext()
@@ -396,8 +432,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		{
 			IEntity who = m_aQueue[0];
 			m_aQueue.RemoveOrdered(0);
-			float sentAt;
-			if (who && m_mJumpedAt.Find(who, sentAt) && GetOwner().GetWorld().GetWorldTime() / 1000.0 - sentAt < 10)
+			if (who && IsOnTheWay(who))
 				continue;
 			if (!who || !IsPassenger(who))
 			{
@@ -466,39 +501,76 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		return cargo.GetCargo();
 	}
 
+	//! An open cargo exit, one that is set up (the place it leaves from) before one that is not
 	protected R3D_ParachuteExit CargoExit()
 	{
 		if (!m_aExits)
 			return null;
+		R3D_ParachuteExit bare;
 		foreach (R3D_ParachuteExit exit : m_aExits)
 		{
-			if (exit.m_bCargo && IsExitOpen(exit))
+			if (!exit.m_bCargo || !IsExitOpen(exit))
+				continue;
+			if (exit.m_vCargoOffset != vector.Zero)
 				return exit;
+			bare = exit;
 		}
-		return null;
+		return bare;
 	}
 
 	//! Why the cargo cannot be airdropped now ("" when it can)
 	string WhyNoAirdrop()
 	{
 		if (!LoadedCargo())
-			return "No cargo loaded";
+			return "#R3D-UI_NoCargoLoaded";
 		if (!CargoExit())
-			return "Lower the ramp";
+			return "#R3D-UI_LowerTheRamp";
 		if (CargoExit().m_vCargoOffset == vector.Zero)	// a prefab error: the load would be let go inside the aircraft
-			return "Cargo exit not set up (cargo offset)";
+			return "#R3D-UI_CargoExitNotSetUp";
 		// a prefab error, caught here before the cargo is released: DropCargo divides by it for the canopy area
 		if (m_fMassPerCanopy <= 0)
-			return "Cargo canopy not set up (mass per canopy)";
+			return "#R3D-UI_CargoCanopyNotSetUp";
+		if (!HasCargoCanopy())
+			return "#R3D-UI_CargoCanopyNotSetUp2";
 		if (HeightAboveGround() < m_fMinHeight)
-			return string.Format("Too low (%1 m, at least %2 m)", Math.Round(HeightAboveGround()), m_fMinHeight);
+			return R3D_Reason.Make("#R3D-UI_TooLow", Math.Round(HeightAboveGround()), m_fMinHeight);
 		if (Airspeed() > m_fMaxSpeed)
-			return string.Format("Too fast (%1 km/h, at most %2 km/h)", Math.Round(Airspeed() * 3.6), Math.Round(m_fMaxSpeed * 3.6));
+			return R3D_Reason.Make("#R3D-UI_TooFast", Math.Round(Airspeed() * 3.6), Math.Round(m_fMaxSpeed * 3.6));
 		// a vehicle with someone in it is simulated by that player's machine: the server could not throw it out cleanly
 		if (CargoHasPeople(LoadedCargo()))
-			return "Everyone out of the cargo first";
+			return "#R3D-UI_EveryoneOutOfTheCargoFirst";
 		return "";
 	}
+
+	//! The canopy the cargo would get
+	protected ResourceName CargoCanopy(IEntity cargo)
+	{
+		// the cargo's own faction if it has one, else the aircraft's
+		string faction = R3D_ParachuteCatalog.FactionOf(cargo);
+		if (faction.IsEmpty())
+			faction = R3D_ParachuteCatalog.FactionOf(GetOwner());
+		return R3D_ParachuteCatalog.Cargo(faction, m_CargoCanopy);
+	}
+
+	//! It can be loaded and is a canopy: looked at before the cargo is let go
+	protected bool HasCargoCanopy()
+	{
+		ResourceName canopy = CargoCanopy(LoadedCargo());
+		if (canopy == m_sCheckedCanopy)
+			return m_bCheckedCanopy;
+		m_sCheckedCanopy = canopy;
+		m_bCheckedCanopy = false;
+		if (!canopy.IsEmpty())
+		{
+			Resource res = Resource.Load(canopy);
+			m_bCheckedCanopy = res && res.IsValid() && SCR_BaseContainerTools.FindComponentSource(res, ZEL_ParachuteComponent) != null;
+		}
+		if (!m_bCheckedCanopy)
+			Print("R3D_ParatroopDropComponent: not a cargo canopy: '" + canopy + "'", LogLevel.ERROR);
+		return m_bCheckedCanopy;
+	}
+	protected ResourceName m_sCheckedCanopy = "?";
+	protected bool m_bCheckedCanopy;
 
 	protected bool CargoHasPeople(IEntity cargo)
 	{
@@ -575,9 +647,6 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		IEntity cargo = R3D_AircraftCargoComponent.Find(owner).ReleaseCargo();	// on every machine
 		if (!cargo)
 			return null;
-		R3D_DynamicMassComponent dyn = R3D_DynamicMassComponent.Cast(owner.FindComponent(R3D_DynamicMassComponent));
-		if (dyn)
-			dyn.ResetInitialMassProperties();
 
 		vector mat[4];
 		owner.GetTransform(mat);
@@ -594,14 +663,22 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			mass = cp.GetMass();
 			EnableTunnelGuard(cargo, cp);
 		}
-		// the cargo's own faction if it has one, else the aircraft's
-		string cargoFaction = R3D_ParachuteCatalog.FactionOf(cargo);
-		if (cargoFaction.IsEmpty())
-			cargoFaction = R3D_ParachuteCatalog.FactionOf(owner);
 		float canopies = Math.Max(1, mass / m_fMassPerCanopy);
-		IEntity canopy = ZEL_ParachuteComponent.DeployAt(cargo, R3D_ParachuteCatalog.Cargo(cargoFaction, m_CargoCanopy), m_fCargoChuteDelay, mat, velocity);
-		if (canopy)
+		IEntity canopy = ZEL_ParachuteComponent.DeployAt(cargo, CargoCanopy(cargo), m_fCargoChuteDelay, mat, velocity);
+		if (!canopy)
 		{
+			// (looked at beforehand, so this should not happen) back into the hold rather than let it fall
+			Print("R3D_ParatroopDropComponent: no airdrop: no canopy", LogLevel.ERROR);
+			if (cp)
+				cp.SetVelocity(vector.Zero);
+			R3D_AircraftCargoComponent.Find(owner).SetCargo(cargo);
+			return null;
+		}
+		else
+		{
+			R3D_DynamicMassComponent dyn = R3D_DynamicMassComponent.Cast(owner.FindComponent(R3D_DynamicMassComponent));
+			if (dyn)
+				dyn.ResetInitialMassProperties();
 			ZEL_ParachuteComponent chute = ZEL_ParachuteComponent.Cast(canopy.FindComponent(ZEL_ParachuteComponent));
 			if (chute)
 			{
@@ -625,9 +702,17 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	//! Server: the loadmaster sets the jump light. Green sends every passenger out in turn; red stops the stick.
 	void SetJumpLight(R3D_EJumpLight state)
 	{
-		if (!Replication.IsServer() || state == m_eJumpLight)
+		if (!Replication.IsServer())
 			return;
+		if (state == m_eJumpLight)
+		{
+			// green again: sends a stick that the jump mode had stopped
+			if (CanSendAgain())
+				JumpAll();
+			return;
+		}
 		m_eJumpLight = state;
+		SetStickStopped(false);
 		Replication.BumpMe();
 		ShowJumpLight();
 		Print(string.Format("R3D_ParatroopDropComponent: jump light %1", typename.EnumToString(R3D_EJumpLight, state)), LogLevel.NORMAL);
@@ -635,6 +720,23 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			JumpAll();
 		else
 			StopStick();
+	}
+
+	//! The light is green, the loadmaster sends them, and nobody is on the way
+	bool CanSendAgain()
+	{
+		return m_eJumpLight == R3D_EJumpLight.GREEN && m_eJumpMode == R3D_EJumpMode.LOADMASTER && m_bStickStopped;
+	}
+
+	[RplProp()]
+	protected bool m_bStickStopped;	// by a change of the jump mode, under a green light
+
+	protected void SetStickStopped(bool stopped)
+	{
+		if (stopped == m_bStickStopped)
+			return;
+		m_bStickStopped = stopped;
+		Replication.BumpMe();
 	}
 
 	protected void StopStick()
@@ -657,6 +759,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		m_eJumpMode = mode;
 		Replication.BumpMe();
 		StopStick();
+		SetStickStopped(m_eJumpLight == R3D_EJumpLight.GREEN);
 		Print(string.Format("R3D_ParatroopDropComponent: jump mode %1", typename.EnumToString(R3D_EJumpMode, mode)), LogLevel.NORMAL);
 	}
 
@@ -838,7 +941,7 @@ class R3D_ParachuteJumpAction : ScriptedUserAction
 		string why = m_Drop.WhyNoOwnJump();
 		if (!why.IsEmpty())
 		{
-			SetCannotPerformReason(why);
+			SetCannotPerformReason(R3D_Reason.Show(why));
 			return false;
 		}
 		return true;
@@ -846,7 +949,7 @@ class R3D_ParachuteJumpAction : ScriptedUserAction
 
 	override bool GetActionNameScript(out string outName)
 	{
-		outName = "Jump";
+		outName = "#R3D-UI_Jump";
 		return true;
 	}
 
@@ -859,7 +962,8 @@ class R3D_ParachuteJumpAction : ScriptedUserAction
 }
 
 //------------------------------------------------------------------------------------------------
-//! The loadmaster's jump light switch: one action per state (Red, Green, Off), shown when it would change the light
+//! The jump light switch, for anyone aboard: one action per state (Red, Green, Off), shown when it would change the light.
+//! For aircraft without a loadmaster computer.
 class R3D_JumpLightAction : ScriptedUserAction
 {
 	[Attribute("2", UIWidgets.ComboBox, "Sets the jump light to", enums: ParamEnumArray.FromEnum(R3D_EJumpLight))]
@@ -874,20 +978,26 @@ class R3D_JumpLightAction : ScriptedUserAction
 
 	override bool CanBeShownScript(IEntity user)
 	{
-		return m_Drop && m_Drop.GetJumpLight() != m_eSetTo;
+		return m_Drop && (m_Drop.GetJumpLight() != m_eSetTo || (m_eSetTo == R3D_EJumpLight.GREEN && m_Drop.CanSendAgain()));
 	}
 
 	override bool CanBePerformedScript(IEntity user)
 	{
 		if (!m_Drop)
 			return false;
+		string crew = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.ABOARD);
+		if (!crew.IsEmpty())
+		{
+			SetCannotPerformReason(crew);
+			return false;
+		}
 		// green needs a way out and a safe height and speed (the passengers would be refused one by one)
 		if (m_eSetTo == R3D_EJumpLight.GREEN)
 		{
 			string why = m_Drop.WhyNoJump();
 			if (!why.IsEmpty())
 			{
-				SetCannotPerformReason(why);
+				SetCannotPerformReason(R3D_Reason.Show(why));
 				return false;
 			}
 		}
@@ -897,19 +1007,19 @@ class R3D_JumpLightAction : ScriptedUserAction
 	override bool GetActionNameScript(out string outName)
 	{
 		if (m_eSetTo == R3D_EJumpLight.GREEN && m_Drop.GetJumpMode() == R3D_EJumpMode.FREE)
-			outName = string.Format("Jump light: JUMP (green, free jump for %1)", m_Drop.CountPassengers());
+			outName = WidgetManager.Translate("#R3D-UI_JumpLightJUMP", m_Drop.CountPassengers());
 		else if (m_eSetTo == R3D_EJumpLight.GREEN)
-			outName = string.Format("Jump light: JUMP (green, sends %1)", m_Drop.CountPassengers());
+			outName = WidgetManager.Translate("#R3D-UI_JumpLightJUMP2", m_Drop.CountPassengers());
 		else if (m_eSetTo == R3D_EJumpLight.RED)
-			outName = "Jump light: CAUTION (red, stand by)";
+			outName = "#R3D-UI_JumpLightCAUTION";
 		else
-			outName = "Jump light: Off";
+			outName = "#R3D-UI_JumpLightOff";
 		return true;
 	}
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (m_Drop && Replication.IsServer())
+		if (m_Drop && R3D_CrewAccess.TakeAction(pOwnerEntity))
 			m_Drop.SetJumpLight(m_eSetTo);
 	}
 }
@@ -933,18 +1043,27 @@ class R3D_JumpModeAction : ScriptedUserAction
 		return m_Drop && m_Drop.GetJumpMode() != m_eSetTo;
 	}
 
+	override bool CanBePerformedScript(IEntity user)
+	{
+		string crew = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.CREW);
+		if (crew.IsEmpty())
+			return true;
+		SetCannotPerformReason(crew);
+		return false;
+	}
+
 	override bool GetActionNameScript(out string outName)
 	{
 		if (m_eSetTo == R3D_EJumpMode.FREE)
-			outName = "Jump mode: Free jump (each jumper goes on green)";
+			outName = "#R3D-UI_JumpModeFreeJump";
 		else
-			outName = "Jump mode: Loadmaster (green sends the stick)";
+			outName = "#R3D-UI_JumpModeLoadmaster";
 		return true;
 	}
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (m_Drop && Replication.IsServer())
+		if (m_Drop && R3D_CrewAccess.TakeAction(pOwnerEntity))
 			m_Drop.SetJumpMode(m_eSetTo);
 	}
 }
@@ -969,10 +1088,12 @@ class R3D_AirdropCargoAction : ScriptedUserAction
 	{
 		if (!m_Drop)
 			return false;
-		string why = m_Drop.WhyNoAirdrop();
+		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.CREW);
+		if (why.IsEmpty())
+			why = m_Drop.WhyNoAirdrop();
 		if (!why.IsEmpty())
 		{
-			SetCannotPerformReason(why);
+			SetCannotPerformReason(R3D_Reason.Show(why));
 			return false;
 		}
 		return true;
@@ -980,13 +1101,13 @@ class R3D_AirdropCargoAction : ScriptedUserAction
 
 	override bool GetActionNameScript(out string outName)
 	{
-		outName = "Airdrop cargo";
+		outName = "#R3D-UI_AirdropCargo";
 		return true;
 	}
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (m_Drop && Replication.IsServer())
+		if (m_Drop && R3D_CrewAccess.TakeAction(pOwnerEntity))
 			m_Drop.DropCargo();
 	}
 }

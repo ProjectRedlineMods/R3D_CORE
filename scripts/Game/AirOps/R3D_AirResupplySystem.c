@@ -171,7 +171,7 @@ class R3D_AirResupplySystem : GameSystem
 	//! The runway a flight to this airfield lands on and how many supplies it can land with there: the one that takes
 	//! the most, up to want (0: no limit); of those that take as many, the one whose far end is nearest the supply dump,
 	//! so the landing rolls towards the dump instead of away from it
-	static R3D_AirfieldRunway PickLandingRunway(R3D_AirfieldData af, R3D_AircraftLandingProfile profile, out int maxSupplies, int want = 0)
+	static R3D_AirfieldRunway PickLandingRunway(R3D_AirfieldData af, R3D_AircraftLandingProfile profile, out int maxSupplies, int want = 0, int crew = 2)
 	{
 		maxSupplies = 0;
 		R3D_AirfieldRunway best;
@@ -189,7 +189,7 @@ class R3D_AirResupplySystem : GameSystem
 		{
 			if (!r.m_bLanding)
 				continue;
-			int n = profile.MaxSupplies(r.m_fLength, r.m_fTouchdownAlong);
+			int n = profile.MaxSupplies(r.m_fLength, r.m_fTouchdownAlong, crew);
 			int score = n;
 			if (want > 0)
 				score = Math.Min(n, want);
@@ -241,13 +241,13 @@ class R3D_AirResupplySystem : GameSystem
 		R3D_AirResupplyAircraft best;
 		foreach (R3D_AirResupplyAircraft a : R3D_AirResupplyCatalog.GetAll())
 		{
-			if (!a.UsableBy(factionKey) || (best && a.m_iPriority <= best.m_iPriority))
+			if (!a.m_bLandsSupplies || !a.UsableBy(factionKey) || (best && a.m_iPriority <= best.m_iPriority))
 				continue;
 			R3D_AircraftLandingProfile profile = R3D_AircraftLandingProfile.Get(a.m_sPrefab);
 			if (!profile)
 				continue;
 			int cap;
-			R3D_AirfieldRunway rwy = PickLandingRunway(af, profile, cap);
+			R3D_AirfieldRunway rwy = PickLandingRunway(af, profile, cap, 0, a.CrewCount());
 			if (rwy && cap > 0)
 				best = a;
 		}
@@ -281,11 +281,13 @@ class R3D_AirResupplySystem : GameSystem
 		R3D_AirResupplyAircraft fits = PickAircraft(faction.GetFactionKey(), af);
 		if (fits)
 			aircraft = fits;
+		else if (!aircraft.m_bLandsSupplies)
+			return "No supply aircraft that lands is available for this faction";
 		R3D_AircraftLandingProfile profile = R3D_AircraftLandingProfile.Get(aircraft.m_sPrefab);
 		if (!profile)
 			return "The supply aircraft has no landing data";
 		int cap;
-		R3D_AirfieldRunway rwy = PickLandingRunway(af, profile, cap, m_Settings.m_iMaxSupplies);
+		R3D_AirfieldRunway rwy = PickLandingRunway(af, profile, cap, m_Settings.m_iMaxSupplies, aircraft.CrewCount());
 		if (!rwy || cap <= 0)
 			return string.Format("The runway is too short for the %1", aircraft.m_sDisplayName);
 		int room = Math.Floor(base.GetSuppliesMax() - base.GetSupplies());
@@ -336,8 +338,8 @@ class R3D_AirResupplySystem : GameSystem
 		if (!m_bServer || !station)
 			return "Not available";
 		IEntity character = GetGame().GetPlayerManager().GetPlayerControlledEntity(playerId);
-		if (!character)
-			return "You must be alive to call it in";
+		if (!R3D_CrewAccess.IsFit(character))
+			return "You must be alive and awake to call it in";
 		if (vector.Distance(character.GetOrigin(), station.GetOwner().GetOrigin()) > 15)
 			return "Too far from the radio";
 		if (!station.IsBuilt())
@@ -351,11 +353,12 @@ class R3D_AirResupplySystem : GameSystem
 		SCR_CampaignMilitaryBaseComponent base;
 		R3D_AirResupplyAircraft aircraft;
 		string why = CheckStation(station, supplies, af, base, aircraft);
+		// (first: what is wrong with it is the owning side's business)
+		Faction playerFaction = SCR_FactionManager.SGetPlayerFaction(playerId);
+		if (!playerFaction || (base && playerFaction != base.GetFaction()))
+			return "This is not your faction's base";
 		if (!why.IsEmpty())
 			return why;
-		Faction playerFaction = SCR_FactionManager.SGetPlayerFaction(playerId);
-		if (!playerFaction || playerFaction != base.GetFaction())
-			return "This is not your faction's base";
 		ChimeraWorld world = ChimeraWorld.CastFrom(GetWorld());
 		WorldTimestamp now = world.GetServerTimestamp();
 		WorldTimestamp ready = GetReadyAt(base);
@@ -480,8 +483,8 @@ class R3D_AirResupplyFlight
 	protected float m_fOffloadAt;
 	protected float m_fInterval;
 	protected float m_fPalletSeconds;
-	protected ref array<int> m_aMoveOff = {};
-	protected float m_fLastMoveOff = -100;	// world time (s) a player was last put off	// players taken out of a seat, moved clear on the next check
+	protected ref map<int, IEntity> m_mMoveOff = new map<int, IEntity>();
+	protected float m_fLastMoveOff = -100;	// world time (s) a player was last put off (above: players taken out of a seat, with the character that was, moved clear on the next check)
 	protected int m_iTaxiRetries;
 	protected bool m_bDumpTurning;		// on the turn off the taxilane at the dump (arrived from the far side)
 	protected bool m_bDumpTurned;		// stands turned off the lane: the turn back onto it starts the taxi out
@@ -505,7 +508,7 @@ class R3D_AirResupplyFlight
 		m_Af = af;
 		R3D_AircraftLandingProfile profile = R3D_AircraftLandingProfile.Get(def.m_sPrefab);
 		int cap;
-		m_LandRwy = R3D_AirResupplySystem.PickLandingRunway(af, profile, cap, supplies);
+		m_LandRwy = R3D_AirResupplySystem.PickLandingRunway(af, profile, cap, supplies, def.CrewCount());
 		R3D_AirfieldSpot dump = af.FindSpotOfType(R3D_EAirfieldSpot.SUPPLY_DUMP);
 		if (!m_LandRwy || !dump)
 			return "The airfield has no landing runway or supply dump";
@@ -919,7 +922,7 @@ class R3D_AirResupplyFlight
 				PutPlayersOff();	// anyone who ran up the closing ramp, or just taken out of a seat
 				// leave only once nobody has had to be put off for a few seconds (the move reaching a client takes a moment)
 				float sinceMove = GetGame().GetWorld().GetWorldTime() / 1000.0 - m_fLastMoveOff;
-				bool waitPlayers = !m_aMoveOff.IsEmpty() || sinceMove < 3;
+				bool waitPlayers = !m_mMoveOff.IsEmpty() || sinceMove < 3;
 				if (!RampDone(now) || (waitPlayers && now - m_fStepAt < 30))
 					return true;
 				Print(string.Format("R3D_AirResupply: ramp closed (%1), taxiing out", RampValue()), LogLevel.NORMAL);
@@ -976,10 +979,13 @@ class R3D_AirResupplyFlight
 	{
 		array<int> players = {};
 		GetGame().GetPlayerManager().GetPlayers(players);
-		for (int k = m_aMoveOff.Count() - 1; k >= 0; k--)
+		for (int k = m_mMoveOff.Count() - 1; k >= 0; k--)
 		{
-			if (!players.Contains(m_aMoveOff[k]) || !GetGame().GetPlayerManager().GetPlayerControlledEntity(m_aMoveOff[k]))
-				m_aMoveOff.Remove(k);
+			// left the game, or plays someone else by now
+			int gone = m_mMoveOff.GetKey(k);
+			IEntity was = m_mMoveOff.GetElement(k);
+			if (!was || !players.Contains(gone) || GetGame().GetPlayerManager().GetPlayerControlledEntity(gone) != was)
+				m_mMoveOff.Remove(gone);
 		}
 		int n;
 		foreach (int id : players)
@@ -993,7 +999,12 @@ class R3D_AirResupplyFlight
 				onBoard = true;
 			SCR_CompartmentAccessComponent acc = SCR_CompartmentAccessComponent.Cast(ch.FindComponent(SCR_CompartmentAccessComponent));
 			bool seated = acc && acc.GetVehicle() == m_Aircraft;
-			bool pending = m_aMoveOff.Contains(id);
+			bool pending = m_mMoveOff.Contains(id);
+			if (acc && acc.GetVehicle() && !seated)
+			{
+				m_mMoveOff.Remove(id);	// in a vehicle of their own: not ours to move
+				continue;
+			}
 			if (!onBoard && !seated && !pending)
 				continue;
 			if (seated)
@@ -1002,12 +1013,12 @@ class R3D_AirResupplyFlight
 				// the owner gets out too (in MP its own client owns the character) and is moved clear there
 				SCR_PlayerController spc = SCR_PlayerController.Cast(GetGame().GetPlayerManager().GetPlayerController(id));
 				if (spc && m_Offload)
-					spc.R3D_MoveOwnCharacter(OnGroundAt(m_Offload.GetClearSpot()));
+					spc.R3D_MoveOwnCharacter(ch, m_Aircraft, OnGroundAt(m_Offload.GetClearSpot()));
 				if (!pending)
-					m_aMoveOff.Insert(id);
+					m_mMoveOff.Set(id, ch);
 				continue;	// out of the seat now; moved clear on the next check
 			}
-			m_aMoveOff.RemoveItem(id);
+			m_mMoveOff.Remove(id);
 			vector spot;
 			if (m_Offload)
 				spot = m_Offload.GetClearSpot();
@@ -1021,7 +1032,7 @@ class R3D_AirResupplyFlight
 			// and on the machine that owns the character's movement (in MP the player's own client)
 			SCR_PlayerController pc = SCR_PlayerController.Cast(GetGame().GetPlayerManager().GetPlayerController(id));
 			if (pc)
-				pc.R3D_MoveOwnCharacter(spot);
+				pc.R3D_MoveOwnCharacter(ch, m_Aircraft, spot);
 			m_fLastMoveOff = GetGame().GetWorld().GetWorldTime() / 1000.0;
 			n++;
 			Print(string.Format("R3D_AirResupply: player %1 was on board the supply aircraft: put on the ground at %2 (%3)", id, spot, ok), LogLevel.NORMAL);

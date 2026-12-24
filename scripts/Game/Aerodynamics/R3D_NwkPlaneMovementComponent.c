@@ -19,13 +19,27 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	protected float m_fShownTime;			// ms, this machine's world time it was last drawn
 	protected vector m_vShownPos;			// where it was last drawn
 
-	static const float EXTRAPOLATE_MAX = 0.5;	// s an update is carried forward on its velocity, waiting for the next
+	static const float EXTRAPOLATE_MAX = 1;	// s an update is carried forward on its velocity, waiting for the next (two lost ones at the slow rate)
 	static const float OFFSET_FADE = 0.12;		// s for a correction to fade to about a third
 	static const float ROTATION_FADE = 0.08;	// s for the drawn rotation to close about two thirds of the gap
 	static const float SNAP_DISTANCE = 30;		// m off: jumped there instead (teleported, or no update for long)
 
 	[Attribute(defvalue: "500", desc: "Fastest movement the server accepts from the client that simulates it, m/s: well above anything it can reach (see R3D_OwnerMoveCheck)", params: "10 2000")]
 	protected float m_fMaxOwnerSpeed;
+
+	[Attribute(defvalue: "0", desc: "The same from 15 s after the server let go of it, m/s: for something that starts at an aircraft's speed and slows down (a parachute). 0: no other limit", params: "0 2000")]
+	protected float m_fMaxSettledSpeed;
+
+	[Attribute(defvalue: "0", desc: "Has no engine (a parachute, a pallet): from 15 s after the server let go of it the server refuses movement that gains height or speed out of nothing. An aircraft is looked at this way by itself while its engines are off")]
+	protected bool m_bNoEngine;
+
+	static const float ENGINE_RUNDOWN = 45000;	// ms an engine switched off may still push
+	static const float MAP_MARGIN = 15000;		// m outside the world's bounds an owner may go
+	static const float MAX_HEIGHT = 25000;		// m
+	static const float MAX_DEPTH = 30;			// m under the ground
+
+	protected ADM_AirplaneControllerComponent m_Airplane;
+	protected float m_fPoweredAt;				// ms, server's time an engine last ran
 
 	override void OnPostInit(IEntity owner)
 	{
@@ -34,7 +48,10 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 		{
 			m_Check = new R3D_OwnerMoveCheck();
 			m_Check.m_fMaxSpeed = m_fMaxOwnerSpeed;
-			m_Check.Restart(owner.GetOrigin(), vector.Zero, owner.GetWorld().GetWorldTime());
+			m_Check.m_fSettledSpeed = m_fMaxSettledSpeed;
+			m_Airplane = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
+			m_fMadeAt = CheckTime();
+			m_Check.Restart(owner.GetOrigin(), vector.Zero, m_fMadeAt);
 		}
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
 		
@@ -67,29 +84,82 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	static const float STREAM_RANGE_MARGIN = 1.1;	// let go past this times the range
 	protected ref set<int> m_aStreamedTo = new set<int>();	// player ids this aircraft is always sent to
 
+	// Where the players are, looked up once for all aircraft in the same moment instead of by each of them
+	protected static ref array<int> s_aPlayerIds = {};
+	protected static ref array<vector> s_aPlayerAt = {};
+	protected static ref array<IEntity> s_aPlayerIn = {};	// the vehicle, null on foot
+	protected static int s_iPlayersAt;
+	static const int PLAYERS_KEPT = 200;	// ms
+
+	protected static void LookAtPlayers(notnull PlayerManager players)
+	{
+		int now = System.GetTickCount();
+		if (s_iPlayersAt != 0 && now - s_iPlayersAt >= 0 && now - s_iPlayersAt < PLAYERS_KEPT)
+			return;
+		s_iPlayersAt = now;
+		s_aPlayerIds.Clear();
+		s_aPlayerAt.Clear();
+		s_aPlayerIn.Clear();
+		array<int> ids = {};
+		players.GetPlayers(ids);
+		foreach (int id : ids)
+		{
+			IEntity who = players.GetPlayerControlledEntity(id);
+			if (!who)
+				continue;
+			s_aPlayerIds.Insert(id);
+			s_aPlayerAt.Insert(who.GetOrigin());
+			s_aPlayerIn.Insert(VehicleOf(who));
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Server: how often the movement goes out. A machine carries an aircraft on along its velocity between updates, so
+	// with fewer of them it is off by half its acceleration times the gap squared: 0.6 m in a 3 g turn at 5 a second.
+	// From 1.5 km that cannot be seen. The nearest player decides for all: an update is broadcast, not sent one by one.
+	// The distance is looked at once a second, so an aircraft coming in at 300 m/s is back at the full rate long before
+	// anyone could tell.
+	[Attribute(defvalue: "1500", desc: "With no player aboard or within this many metres, the movement is sent less often (m_fFarDelay). 0: always at the full rate", params: "0 10000")]
+	protected float m_fNearRange;
+
+	[Attribute(defvalue: "200", desc: "Milliseconds between two updates then (near: 50)", params: "50 500")]
+	protected float m_fFarDelay;
+
+	protected bool m_bAllFar;
+	protected float m_fLastRelay = -float.MAX;	// ms, an owner's update was last passed on
+
 	protected void KeepAboardStreamed()
 	{
 		if (!m_Owner || !m_RplComponent)
 			return;
 		PlayerManager players = GetGame().GetPlayerManager();
 		set<int> keep = new set<int>();
+		float nearestSq = float.MAX;
 		if (players)
 		{
 			vector here = m_Owner.GetOrigin();
-			array<int> ids = {};
-			players.GetPlayers(ids);
-			foreach (int pid : ids)
+			LookAtPlayers(players);
+			foreach (int i, int pid : s_aPlayerIds)
 			{
-				IEntity who = players.GetPlayerControlledEntity(pid);
-				if (!who)
-					continue;
 				float range = m_fStreamRange;
 				if (m_aStreamedTo.Contains(pid))
 					range *= STREAM_RANGE_MARGIN;
-				if (IsAboard(who) || vector.DistanceSq(who.GetOrigin(), here) < range * range)
+				bool aboard = s_aPlayerIn[i] == m_Owner;
+				float distSq = vector.DistanceSq(s_aPlayerAt[i], here);
+				if (aboard)
+					distSq = 0;
+				nearestSq = Math.Min(nearestSq, distSq);
+				if (aboard || distSq < range * range)
 					keep.Insert(pid);
 			}
 		}
+		// (the one flying it always counts as near: aboard)
+		m_bAllFar = m_fNearRange > 0 && nearestSq > m_fNearRange * m_fNearRange;
+		bool same = keep.Count() == m_aStreamedTo.Count();
+		foreach (int kept : keep)
+			same = same && m_aStreamedTo.Contains(kept);
+		if (same)
+			return;
 		set<int> streamed = new set<int>();
 		foreach (int id : keep)
 		{
@@ -120,15 +190,17 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 			m_RplComponent.EnableStreamingConNode(pc.GetRplIdentity(), true);
 	}
 
-	//! Seated in this aircraft, by seat rather than by the seat list: a seat on a child part counts however its
+	//! What they sit in (null on foot), by seat rather than by the seat list: a seat on a child part counts however its
 	//! compartments are registered
-	protected bool IsAboard(IEntity who)
+	protected static IEntity VehicleOf(IEntity who)
 	{
 		ChimeraCharacter character = ChimeraCharacter.Cast(who);
 		if (!character || !character.GetCompartmentAccessComponent())
-			return false;
+			return null;
 		BaseCompartmentSlot seat = character.GetCompartmentAccessComponent().GetCompartment();
-		return seat && seat.GetOwner() && seat.GetOwner().GetRootParent() == m_Owner;
+		if (!seat || !seat.GetOwner())
+			return null;
+		return seat.GetOwner().GetRootParent();
 	}
 
 	override protected void OnDelete(IEntity owner)
@@ -152,7 +224,7 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	
 	override event protected bool OnTicksOnRemoteProxy() { return true; };
 	
-	private float m_fLastSendTime = -float.MAX;
+	protected float m_fLastSendTime = -float.MAX;
 	private float m_fUpdateDelay = 50;
 	private float m_fRestDelay = 2000;		// ms between updates while at rest
 	private int m_iRestSends;				// updates sent since it came to rest
@@ -217,7 +289,11 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 					delay = m_fRestDelay;
 			}
 			else
+			{
 				m_iRestSends = 0;
+				if (m_bAllFar)
+					delay = Math.Max(delay, m_fFarDelay);	// (only the server knows: a player's machine sends to it alone)
+			}
 			float dtSend = curTime - m_fLastSendTime;
 			if (dtSend > delay)
 			{
@@ -414,16 +490,22 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 		if (!m_Check || !m_Owner || m_RplComponent.IsOwner() || m_Owner.GetParent())
 			return;
 		// handed over before its first frame here (a canopy): it starts from where it was made
-		if (!m_bGood && m_Owner.GetPhysics())
+		bool unseen = !m_bGood;
+		if (unseen && m_Owner.GetPhysics())
 			RestartCheck(m_Owner, m_Owner.GetPhysics());
-		RplIdentity sender = Replication.FindOwner(m_RplComponent.Id());
-		if (sender != m_Sender)
+		LookUpSender();
+		if (unseen)
+			m_Check.SetOwnedSince(m_fMadeAt);
+		float now = CheckTime();
+		if (!m_Airplane || m_Airplane.IsAnyEngineOn())
+			m_fPoweredAt = now;
+		m_Check.m_bPowered = !m_bNoEngine && now - m_fPoweredAt < ENGINE_RUNDOWN;
+		if (!IsInWorld(pos))
 		{
-			m_Sender = sender;
-			m_Check.NewOwner();
-			m_fRefusedSince = -1;
+			m_Check.m_sWhy = "outside the world or under the ground";
+			OnRefused(now);
+			return;
 		}
-		float now = m_Owner.GetWorld().GetWorldTime();
 		R3D_EMoveCheck result = m_Check.Check(pos, turn, turnW, velocity, angularVelocity, stamp, now);
 		if (result == R3D_EMoveCheck.SKIP)
 			return;
@@ -439,6 +521,11 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 		m_vGoodVel = velocity;
 		m_bGood = true;
 		ApplyUpdate(pos, turn, turnW, velocity, angularVelocity, stamp);
+		// passed on to the others: less often while they are all far away
+		float tick = System.GetTickCount();
+		if (m_bAllFar && tick - m_fLastRelay < m_fFarDelay && velocity.LengthSq() > 1)
+			return;
+		m_fLastRelay = tick;
 		Rpc(Rpc_Broadcast_ReceiveNewStates, pos, turn, turnW, velocity, angularVelocity, stamp);
 	}
 
@@ -446,6 +533,7 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	// Server: the updates of a client owner are checked before they are used or passed on (R3D_OwnerMoveCheck). Refused
 	// ones go nowhere; an owner that keeps sending them is put back where the last accepted update had it.
 	protected ref R3D_OwnerMoveCheck m_Check;	// server only
+	protected float m_fMadeAt;					// ms, CheckTime
 	protected RplIdentity m_Sender;
 	protected float m_fRefusedSince = -1;		// ms, -1: the last update was accepted
 	protected float m_fNextPutBack;
@@ -454,6 +542,18 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	protected vector m_vGoodTurn;
 	protected float m_fGoodTurnW;
 	protected vector m_vGoodVel;
+
+	//! Somewhere an aircraft can be: near the map, not far under its ground. (Not a number: left to the check)
+	protected bool IsInWorld(vector pos)
+	{
+		if (!R3D_OwnerMoveCheck.IsUsable(pos))
+			return true;
+		vector low, high;
+		m_Owner.GetWorld().GetBoundBox(low, high);
+		if (pos[0] < low[0] - MAP_MARGIN || pos[2] < low[2] - MAP_MARGIN || pos[0] > high[0] + MAP_MARGIN || pos[2] > high[2] + MAP_MARGIN || pos[1] > MAX_HEIGHT)
+			return false;
+		return pos[1] > m_Owner.GetWorld().GetSurfaceY(pos[0], pos[2]) - MAX_DEPTH;
+	}
 
 	static const float PUT_BACK_AFTER = 500;	// ms of refused updates
 	static const float PUT_BACK_EVERY = 2000;	// ms
@@ -468,7 +568,7 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 		m_vGoodVel = physics.GetVelocity();
 		m_bGood = true;
 		m_fRefusedSince = -1;
-		m_Check.Restart(m_vGoodPos, m_vGoodVel, owner.GetWorld().GetWorldTime());
+		m_Check.Restart(m_vGoodPos, m_vGoodVel, CheckTime());
 	}
 
 	protected void OnRefused(float now)
@@ -481,6 +581,10 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 		Print(string.Format("R3D_NwkPlaneMovementComponent: movement from the owner of %1 refused (%2)", m_Owner, m_Check.m_sWhy), LogLevel.WARNING);
 		if (!m_bGood)
 			return;
+		// the game master has just moved it: the owner has been told that place already, not to be sent back from it
+		vector moved;
+		if (m_Check.IsJumpPending(now, moved))
+			return;
 		m_Check.AllowPutBack(m_vGoodPos, now);
 		Rpc(Rpc_Owner_PutBack, m_vGoodPos, m_vGoodTurn, m_fGoodTurnW, m_vGoodVel);
 	}
@@ -488,8 +592,29 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	//! Server: it is being moved to this place on purpose (game master), so its owner's updates may jump there
 	void AllowJump(vector pos)
 	{
-		if (m_Check && m_Owner)
-			m_Check.AllowJump(pos, m_Owner.GetWorld().GetWorldTime());
+		if (!m_Check || !m_Owner)
+			return;
+		LookUpSender();	// a new owner that has not sent anything yet: the permission is for that one
+		m_Check.AllowJump(pos, CheckTime());
+	}
+
+	//! Server: whether another client simulates it than before
+	protected void LookUpSender()
+	{
+		RplIdentity sender = Replication.FindOwner(m_RplComponent.Id());
+		if (sender == m_Sender)
+			return;
+		m_Sender = sender;
+		m_Check.NewOwner();
+		m_fRefusedSince = -1;
+	}
+
+	protected static int s_iCheckTimeBase = System.GetTickCount();
+
+	//! ms of real time for the check. The world's time stands still while the server is held up; the owner flies on
+	protected static float CheckTime()
+	{
+		return System.GetTickCount(s_iCheckTimeBase);
 	}
 
 	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]

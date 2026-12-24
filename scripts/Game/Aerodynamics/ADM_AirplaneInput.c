@@ -250,6 +250,12 @@ class ADM_AirplaneInput : ScriptComponent
 		return m_fThrustInput;
 	}
 
+	//! The parking brake lever
+	bool IsParkingBrakeSet()
+	{
+		return m_bParkingBrakeInput;
+	}
+
 	bool HasAnyInput()
 	{
 		return m_fAileronInput != 0 
@@ -536,6 +542,12 @@ class ADM_AirplaneInput : ScriptComponent
 	void WheelBrake(float wheelBrake = 0.0, EActionTrigger reason = 0)
 	{
 		if (!IsControlActive()) return;
+		if (wheelBrake > 0)
+		{
+			UpdateSharedButton();
+			if (m_bSharedHeld && m_bSharedFires)
+				wheelBrake = 0;	// this press is the trigger
+		}
 		m_fWheelBrakeInput = wheelBrake;
 	}
 	
@@ -548,6 +560,10 @@ class ADM_AirplaneInput : ScriptComponent
 	void ParkingBrake(float parkingBrake = 0.0, EActionTrigger reason = 0)
 	{
 		if (!IsControlActive()) return;
+		// two quick trigger presses in the air must not set the parking brake for the landing
+		UpdateSharedButton();
+		if (IsClearOfGround() && GetGame().GetWorld().GetWorldTime() / 1000.0 - m_fSharedLast < SHARED_DOUBLE_PRESS)
+			return;
 		m_bParkingBrakeInput = !m_bParkingBrakeInput;
 	}
 	
@@ -558,7 +574,10 @@ class ADM_AirplaneInput : ScriptComponent
 	}
 	
 	void AdjustFOV(float input = 0.0, EActionTrigger reason = 0) 
-	{ 		
+	{
+		// every aircraft in the world listens: only the one this player flies follows the wheel
+		if (!IsControlActive())
+			return;
 		m_fFOVZoom += 0.05*input; 
 		m_fFOVZoom = Math.Clamp(m_fFOVZoom, 0, 1);
 		
@@ -576,21 +595,82 @@ class ADM_AirplaneInput : ScriptComponent
 
 	void WeaponFire(float value = 0.0, EActionTrigger reason = 0)
 	{
-		if (value > 0.5 && IsControlActive())
-			m_fLastFireInputTime = GetGame().GetWorld().GetWorldTime() / 1000.0;
+		if (value <= 0.5 || !IsControlActive())
+			return;
+		UpdateSharedButton();
+		if (m_bSharedHeld && !m_bSharedFires)
+			return;	// this press is the wheel brake
+		m_fLastFireInputTime = GetGame().GetWorld().GetWorldTime() / 1000.0;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The gamepad's right shoulder button is both the wheel brake and the trigger (R3D_AirplaneSharedButton reads the
+	// button itself). On the ground it only brakes, in the air it only fires. A press that started as the brake never
+	// becomes the trigger; one held through the touchdown becomes the brake. Mouse, keyboard and joystick are not affected.
+	protected bool m_bSharedHeld;
+	protected bool m_bSharedFires;
+	protected float m_fSharedLast = -1;			// [s] last time the button was seen held
+	protected float m_fLastWheelContact = -1;	// [s]
+	static const float AIR_DELAY = 1.0;				// [s] without wheel contact before the aircraft counts as flying (bounces)
+	static const float AIR_MIN_SPEED = 50;			// [km/h]
+	static const float SHARED_DOUBLE_PRESS = 0.5;	// [s]
+
+	protected bool ReadSharedButton()
+	{
+		InputManager inputManager = GetGame().GetInputManager();
+		return inputManager && inputManager.GetActionValue("R3D_AirplaneSharedButton") > 0.5;
+	}
+
+	protected void UpdateWheelContact()
+	{
+		if (!m_WheeledSim)
+			return;
+		for (int i = 0, n = m_WheeledSim.WheelCount(); i < n; i++)
+		{
+			if (m_WheeledSim.WheelHasContact(i))
+			{
+				m_fLastWheelContact = GetGame().GetWorld().GetWorldTime() / 1000.0;
+				return;
+			}
+		}
+	}
+
+	protected bool IsClearOfGround()
+	{
+		if (m_fLastWheelContact >= 0 && GetGame().GetWorld().GetWorldTime() / 1000.0 - m_fLastWheelContact < AIR_DELAY)
+			return false;
+		return m_AirplaneController && m_AirplaneController.GetSimulation() && m_AirplaneController.GetSimulation().GetSpeedKmh() > AIR_MIN_SPEED;
+	}
+
+	protected void UpdateSharedButton()
+	{
+		bool held = ReadSharedButton();
+		if (held)
+		{
+			bool flying = IsClearOfGround();
+			if (!m_bSharedHeld)
+				m_bSharedFires = flying;
+			else if (!flying)
+				m_bSharedFires = false;
+			m_fSharedLast = GetGame().GetWorld().GetWorldTime() / 1000.0;
+		}
+		m_bSharedHeld = held;
 	}
 
 	//------------------------------------------------------------------------------------------------
 	// AI trigger (R3D air missions): the server holds the trigger for an AI crew, without the player gate
 	protected bool m_bAutopilotFire;
+	protected bool m_bAutopilotGunsOnly;
 	protected bool m_bAutopilotRackHeld;	// the rack's trigger was set by the autopilot last frame (released once more)
 
 	//! Authority: hold (true) or release the trigger of the selected weapon group for an AI-flown aircraft.
 	//! Stores (bombs, rocket pods) release once per press, as for a player; guns fire while held.
-	void SetAutopilotFire(bool held)
+	//! gunsOnly: never releases stores, whatever the selected group holds.
+	void SetAutopilotFire(bool held, bool gunsOnly = false)
 	{
 		if (m_RplComponent && m_RplComponent.IsProxy())
 			return;
+		m_bAutopilotGunsOnly = gunsOnly;
 		m_bAutopilotFire = held;
 	}
 
@@ -625,7 +705,12 @@ class ADM_AirplaneInput : ScriptComponent
 		// once per press: the game's own weapon-group firing does nothing under the car controller
 		bool stores = R3D_StoresFire.HasGroupStores(GetOwner());
 		if (fire && !m_bWeaponFireInput && stores)
-			RequestFireStores();
+		{
+			if (m_bAutopilotFire && m_bAutopilotGunsOnly)
+				Print("ADM_AirplaneInput: the weapon group selected for a gun attack holds stores, nothing released", LogLevel.WARNING);
+			else
+				RequestFireStores();
+		}
 
 		m_bWeaponFireInput = fire;
 		// an AI crew's rack may not be taken over by the pilot compartment: the autopilot trigger drives it directly
@@ -650,10 +735,21 @@ class ADM_AirplaneInput : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	protected ref R3D_StoresFire m_StoresFire;
 
+	//! Server: releases still queued (a ripple) stay aboard
+	void CancelStores()
+	{
+		if (m_StoresFire)
+			m_StoresFire.CancelQueued();
+	}
+
 	protected void RequestFireStores()
 	{
 		if (!m_RplComponent || !m_RplComponent.IsProxy())
-			m_StoresFire.Fire();
+		{
+			// an AI crew's autopilot decides for itself; a player on this machine is held to the same rules as one on a client
+			if (m_bAutopilotFire || MayPilotRelease())
+				m_StoresFire.Fire();
+		}
 		else
 			Rpc(RpcAsk_FireStores);
 	}
@@ -661,7 +757,29 @@ class ADM_AirplaneInput : ScriptComponent
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_FireStores()
 	{
-		m_StoresFire.Fire();
+		if (MayPilotRelease())
+			m_StoresFire.Fire();
+	}
+
+	protected ref R3D_CallLimit m_StoresLimit = new R3D_CallLimit(10, 4);	// presses taken from a pilot
+	protected ref R3D_CallLimit m_LeverLimit = new R3D_CallLimit(8, 40);	// lever positions from the machine flying it
+
+	//! Server: whether a release a pilot's machine asks for is one that pilot could make: awake at the controls of an
+	//! aircraft in one piece, with electrical power (the battery switch, or an engine running)
+	protected bool MayPilotRelease()
+	{
+		if (!m_StoresLimit.TakeNow())
+			return false;
+
+		Vehicle vehicle = Vehicle.Cast(GetOwner());
+		if (!vehicle)
+			return false;
+		if (!R3D_CrewAccess.IsFit(vehicle.GetPilot()))
+			return false;
+		SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.Cast(GetOwner().FindComponent(SCR_DamageManagerComponent));
+		if (damage && damage.IsDestroyed())
+			return false;
+		return m_AirplaneController && (m_AirplaneController.GetPowerStatus() || m_AirplaneController.IsAnyEngineOn());
 	}
 
 	//! Server: a store's projectile was launched; launch it on the clients too
@@ -882,6 +1000,11 @@ class ADM_AirplaneInput : ScriptComponent
 		
 		if (!m_AirplaneController) return;
 
+		if (IsControlActive())
+		{
+			UpdateWheelContact();
+			UpdateSharedButton();
+		}
 		UpdateWeaponFire();
 
 		// reverse only on the ground: lifting off (or bouncing) brings the levers back to idle
@@ -894,6 +1017,8 @@ class ADM_AirplaneInput : ScriptComponent
 		float frameTime = GetGame().GetWorld().GetWorldTime() / 1000.0;
 		if (frameTime - m_fLastFrameTime > FRAME_GAP)
 		{
+			if (m_bWasControlActive && !active)
+				ClearHeldInputs();	// nobody here has them any more
 			m_bWasControlActive = false;
 			m_bWasSimOwner = false;
 			m_ThrottleLever.Reset();
@@ -989,6 +1114,9 @@ class ADM_AirplaneInput : ScriptComponent
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_ShareLevers(float thrust, bool parkingBrake, float flapLever, bool flapsClaimed, array<float> zeros, array<float> angles)
 	{
+		// it sends at most 5 a second; the burst is for those a slow connection delivers together
+		if (!m_LeverLimit.TakeNow())
+			return;
 		// from a client: replicated to everyone, so it has to fit this aircraft
 		array<ADM_ControlSurface> surfaces = {};
 		GetControlSurfaces(surfaces);
@@ -1045,6 +1173,8 @@ class ADM_AirplaneInput : ScriptComponent
 		m_fWheelBrakeInput = 0;
 		m_fHandBrakeInput = 0;
 		m_fTrimModifierInput = 0;
+		m_fSpeedBrakeInput = 0;
+		m_bSpeedBrakeToggle = false;
 		if (!m_bFlapsClaimed)
 			m_fFlapInput = 0;	// a held flap switch: the flaps stop where they are
 		m_fIdleGateStart = -1;

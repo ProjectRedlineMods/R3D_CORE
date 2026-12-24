@@ -201,16 +201,15 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 		SendWingDamage();
 	}
 
-	//! Per wing: the unsmoothed sample of one wing (the step furthest into the limit this frame), or the aircraft's
-	protected float SideSample(int side)
+	protected ref array<float> m_aSteps = {};	// this frame's physics steps (ADM_FixedWingSimulation.TakeLoadSteps)
+
+	//! Health owed for one step past the limit, as a share of all
+	protected float Overload(float load, float dt)
 	{
-		float lo, hi;
-		// no step this frame (a light copy): the aircraft's, so a stale wing load does not linger
-		if (!m_Sim.TakeSideLoadRange(side, lo, hi))
-			return m_fLoad;
-		if (hi / m_fGLimit >= lo / GetNegativeGLimit())
-			return hi;
-		return lo;
+		float limit = m_fGLimit;
+		if (load < 0)
+			limit = -GetNegativeGLimit();
+		return Math.Max((Fraction(load) - 1) * limit, 0) * m_fDamagePerGSecond * dt;
 	}
 
 	protected float Fraction(float load)
@@ -285,23 +284,51 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 			return;
 		}
 
-		// the physics steps of this frame (often several): the one furthest into its limit
-		float sample = m_Sim.GetLoadFactor();
-		float lo, hi;
-		if (m_Sim.TakeLoadFactorRange(lo, hi))
+		// every physics step since the last frame (often several) for the time it lasted, so the same manoeuvre does the same
+		// damage at any frame rate
+		m_Sim.TakeLoadSteps(m_aSteps);
+		// a frame between two steps deals nothing; only a copy that works out no loads of its own shows the shared one
+		if (m_aSteps.IsEmpty() && m_Rpl && m_Rpl.IsProxy() && !m_Rpl.IsOwner())
 		{
-			if (hi / m_fGLimit >= lo / GetNegativeGLimit())
-				sample = hi;
-			else
-				sample = lo;
+			// no step this frame (a light copy): the aircraft's, also for the wings, so a stale wing load does not linger
+			for (int n = 0; n < 3; n++)
+				m_aSteps.Insert(m_Sim.GetLoadFactor());
+			m_aSteps.Insert(timeSlice);
 		}
-		float k = 1;
-		if (m_fSmoothing > 0)
-			k = Math.Clamp(timeSlice / (m_fSmoothing + timeSlice), 0, 1);
-		m_fLoad += (sample - m_fLoad) * k;
-		m_fPeakLoad = Math.Max(m_fPeakLoad, m_fLoad);
-
 		float frac = GetLimitFraction();
+		if (m_bPerWing)
+			frac = Math.Max(frac, Math.Max(Fraction(m_fSideLoadSmooth[0]), Fraction(m_fSideLoadSmooth[1])));
+		if (!m_aSteps.IsEmpty())
+			frac = 0;
+		float owed = 0;
+		float wingOwed[2];
+		wingOwed[0] = 0;
+		wingOwed[1] = 0;
+		for (int i = 0; i + 3 < m_aSteps.Count(); i += ADM_FixedWingSimulation.LOAD_STEP)
+		{
+			float dt = m_aSteps[i + 3];
+			float k = 1;
+			if (m_fSmoothing > 0)
+				k = Math.Clamp(dt / (m_fSmoothing + dt), 0, 1);
+			m_fLoad += (m_aSteps[i] - m_fLoad) * k;
+			m_fPeakLoad = Math.Max(m_fPeakLoad, m_fLoad);
+			frac = Math.Max(frac, GetLimitFraction());
+			if (!m_bPerWing)
+			{
+				owed += Overload(m_fLoad, dt);
+				continue;
+			}
+			float worse = 0;
+			for (int w = 0; w < 2; w++)
+			{
+				m_fSideLoadSmooth[w] = m_fSideLoadSmooth[w] + (m_aSteps[i + 1 + w] - m_fSideLoadSmooth[w]) * k;
+				frac = Math.Max(frac, Fraction(m_fSideLoadSmooth[w]));
+				float share = Overload(m_fSideLoadSmooth[w], dt);
+				wingOwed[w] = wingOwed[w] + share;
+				worse = Math.Max(worse, share);
+			}
+			owed += worse;
+		}
 		// per wing: each wing's own load, the warning from the one further into its limit; the airframe breaks when
 		// either wing's unsmoothed load stays past the ultimate factor two frames running (short peaks count)
 		bool ultimate = false;
@@ -309,10 +336,7 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 		{
 			for (int s = 0; s < 2; s++)
 			{
-				float raw = SideSample(s);
 				float run;
-				m_fSideLoadSmooth[s] = m_fSideLoadSmooth[s] + (raw - m_fSideLoadSmooth[s]) * k;
-				frac = Math.Max(frac, Fraction(m_fSideLoadSmooth[s]));
 				// past the ultimate factor for 0.05 s or more (the same at any frame rate), each wing on its own
 				// timed in the physics steps themselves (a frame with no step keeps the time it had)
 				if (m_fUltimateFactor > 0)
@@ -356,36 +380,16 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 		}
 		if (!over)
 			return;
+		// each wing past its own limit: that wing's damage, and the airframe's health by the worse one
 		if (m_bPerWing)
 		{
-			// each wing past its own limit: that wing's damage, and the airframe's health as before
-			float owed = 0;
-			for (int w = 0; w < 2; w++)
+			for (int side = 0; side < 2; side++)
 			{
-				float past = (Fraction(m_fSideLoadSmooth[w]) - 1) * m_fGLimit;
-				if (m_fSideLoadSmooth[w] < 0)
-					past = (Fraction(m_fSideLoadSmooth[w]) - 1) * -GetNegativeGLimit();
-				if (past <= 0)
-					continue;
-				float share = past * m_fDamagePerGSecond * timeSlice;
-				owed = Math.Max(owed, share);
-				AddWingDamage(w, share / Math.Max(m_fWingHealthShare, 0.01));
+				if (wingOwed[side] > 0)
+					AddWingDamage(side, wingOwed[side] / Math.Max(m_fWingHealthShare, 0.01));
 			}
-			m_fPendingDamage += owed;
-			if (m_fPendingDamage >= 0.02)
-			{
-				DealDamage(owner, m_fPendingDamage);
-				m_fPendingDamage = 0;
-			}
-			return;
 		}
-		// g past the limit, in g: the positive or the negative side
-		float pastG;
-		if (m_fLoad > 0)
-			pastG = m_fLoad - m_fGLimit;
-		else
-			pastG = GetNegativeGLimit() - m_fLoad;
-		m_fPendingDamage += pastG * m_fDamagePerGSecond * timeSlice;
+		m_fPendingDamage += owed;
 		if (m_fPendingDamage >= 0.02)
 		{
 			DealDamage(owner, m_fPendingDamage);
@@ -523,7 +527,7 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 			limit = GetNegativeGLimit();
 		string text = string.Format("%1 g (limit %2 g)", m_fLoad.ToString(-1, 1), limit.ToString(-1, 1));
 		if (over)
-			SCR_HintManagerComponent.ShowCustomHint(text + ": airframe damage", "OVERSTRESS", 2, false);
+			SCR_HintManagerComponent.ShowCustomHint(WidgetManager.Translate("#R3D-UI_AirframeDamage", text), "#R3D-UI_Overstress", 2, false);
 		else
 			SCR_HintManagerComponent.ShowCustomHint(text, "G LIMIT", 2, true);
 	}

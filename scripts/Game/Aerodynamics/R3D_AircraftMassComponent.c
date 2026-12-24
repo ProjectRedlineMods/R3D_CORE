@@ -159,7 +159,7 @@ class R3D_AircraftMassComponent : ScriptComponent
 		if (m_fInertiaMass > 0 && m_vInertia[0] > 0 && m_vInertia[1] > 0 && m_vInertia[2] > 0 && (Math.AbsFloat(mass - m_fInertiaSetFor) > 50 || moved))
 		{
 			m_fInertiaSetFor = mass;
-			if (moved && System.IsCLIParam("r3dMassDebug"))
+			if (moved && R3D_TestSwitch.IsOn("r3dMassDebug"))
 				Print("R3D_AircraftMassComponent: load moved, " + DebugState(), LogLevel.NORMAL);
 			m_vInertiaMoment = m_vLoadMoment;
 			m_vInertiaSquares = m_vLoadSquares;
@@ -176,6 +176,18 @@ class R3D_AircraftMassComponent : ScriptComponent
 				ph.SetInertiaTensorV(own + Vector(Math.Max(placed[0], 0), Math.Max(placed[1], 0), Math.Max(placed[2], 0)));
 			}
 		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Where the supplies weigh, m forward of the origin, as the flight model has it (unset: at the centre of mass)
+	float GetSupplyStation()
+	{
+		if (m_vSupplyStation != vector.Zero)
+			return m_vSupplyStation[2];
+		Physics ph = GetOwner().GetPhysics();
+		if (!ph)
+			return 0;
+		return ph.GetCenterOfMass()[2];
 	}
 
 	//------------------------------------------------------------------------------------------------

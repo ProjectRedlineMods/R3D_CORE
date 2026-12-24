@@ -19,7 +19,7 @@ Covers the supply air drop and the paratroop drop, with the user's rules of
 | `R3D_AirDropSystem` (GameSystem, server) | Per-faction, per-kind cooldowns (one flight of each kind at a time), picks the drop aircraft (highest priority `R3D_AirResupplyAircraft` with an `R3D_ParatroopDropComponent`), notifies the faction. Settings in `$profile:R3D/AirDrop.json`. |
 | `R3D_AirDropFlight` | Hot start 12 km out on the run line (into the wind, else from the south-west), route: run-in point 6 km out at drop height, over the panel, 1.5 km past. Ramp down and jump light red 1 min out, green and release just before the panel, ramp up, climb out, removed 12 km past. |
 | Supply drop | `R3D_SupplyPallet_Airdrop` is loaded in the cargo slot and released with `DropCargo()`. Once it rests on the ground it is replaced by `Prefabs/Props/R3D/AirDrop/R3D_AirDropSupplyContainer.et` (vanilla large portable supply container) holding the supplies. |
-| Paradrop | The faction's rifle squad group (US / USSR / FIA, `R3D_AirDropSettings.SquadFor`) is seated in the cargo seats (up to 8), jumps with `JumpAll()`, and once all are down gets a vanilla defend waypoint on the panel. |
+| Paradrop | The faction's rifle squad group (`R3D_AirDropCatalog`; a mod adds its own faction there) is seated in the cargo seats (up to 8), jumps with `JumpAll()`, and once all are down gets a vanilla defend waypoint on the panel. |
 | Art | `Assets/R3D_AirDrop/VF17Panel` (two models, one 64x64 texture). Sources and tools: `H:\R3D\R3D_CORE_ART\VF17` (build_vf17.py Blender, make_files.py, run_job.py). |
 
 ## Settings (defaults)

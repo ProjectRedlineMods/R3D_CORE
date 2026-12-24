@@ -11,9 +11,9 @@ class R3D_ToggleAircraftGearAction : ScriptedUserAction
 	
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (Replication.IsServer())
+		if (m_AirplaneController && m_AirplaneController.TakeAction())
 		{
-			m_AirplaneController.ToggleGear();
+			m_AirplaneController.Rpc_Server_ToggleGear();
 		}
 	}
 	
@@ -23,17 +23,21 @@ class R3D_ToggleAircraftGearAction : ScriptedUserAction
 		
 		if (GearDeployed)
 		{
-			outName = "Raise Landing Gear";
+			outName = "#R3D-UI_RaiseLandingGear";
 		}
 		else
 		{
-			outName = "Lower Landing Gear";
+			outName = "#R3D-UI_LowerLandingGear";
 		}
 		return true;
 	}
 	
-	override bool CanBeShownScript(IEntity user)
+	override bool CanBePerformedScript(IEntity user)
 	{
-		return true; // todo pilot/copilot check
+		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.PILOT);
+		if (why.IsEmpty())
+			return true;
+		SetCannotPerformReason(why);
+		return false;
 	}
 }

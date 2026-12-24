@@ -35,9 +35,13 @@ class R3D_Preload
 	//! The prefabs to load once. Core: the parachute canopies and the cargo pallet. Aircraft mods add theirs (see above).
 	void CollectPrefabs(notnull array<ResourceName> prefabs)
 	{
-		prefabs.Insert("{9B197C3BB5E6B3D9}Prefabs/ZEL_Parachutes/ZEL_Parachute_Personnel.et");
-		prefabs.Insert("{F04BB478C4D3DE45}Prefabs/ZEL_Parachutes/ZEL_Parachute_Cargo.et");
-		prefabs.Insert("{52291E593F70CFCE}Prefabs/ZEL_Parachutes/ZEL_463L_Pallet.et");
+		R3D_ParachuteCatalog.CollectPrefabs(prefabs);	// what the settings use now
+		prefabs.Insert(R3D_AirDropSystem.PALLET_PREFAB);
+		foreach (R3D_AirDropFaction faction : R3D_AirDropCatalog.GetAll())
+		{
+			if (!faction.m_sPallet.IsEmpty() && !prefabs.Contains(faction.m_sPallet))
+				prefabs.Insert(faction.m_sPallet);
+		}
 	}
 
 	//------------------------------------------------------------------------------------------------

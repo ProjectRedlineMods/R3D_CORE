@@ -41,6 +41,9 @@ class R3D_DynamicMassComponent : ScriptComponent
 	void AddMass(float mass, vector localPos)
 	{
 		m_DynamicMassPoints.Insert(new R3D_DynamicMassPoint(mass, localPos));
+		ADM_FixedWingSimulation sim = ADM_FixedWingSimulation.Cast(m_Owner.FindComponent(ADM_FixedWingSimulation));
+		if (sim)
+			sim.Wake();	// a parked aircraft sleeps: it has to sit down on its wheels again
 	}
 	
 	// Go back to initial state
