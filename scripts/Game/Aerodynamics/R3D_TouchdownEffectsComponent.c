@@ -68,6 +68,8 @@ class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 	protected ref array<float> m_aAirRpm = {};		// per wheel: its RPM in the last frame without contact
 	protected ref array<float> m_aAirSink = {};		// per wheel: how fast its tyre came down in the last frame without contact, m/s
 	protected ref array<vector> m_aLastTyre = {};	// per wheel, watched aircraft: where the tyre's lowest point was in the last frame
+	protected vector m_vLastAt;						// ... the aircraft's place then
+	protected float m_fWatchedKmh;					// ... its speed over the ground, smoothed: a corrected position is no speed
 	protected float m_fWatchedAt = -1;				// ... and when; -1: not watched in the last frame
 	protected ref array<AudioHandle> m_aScreeches = {};
 	protected ref array<float> m_aScreechEnd = {};
@@ -180,6 +182,13 @@ class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 		if (known && dt <= 0)
 			return;
 		m_fWatchedAt = now;
+		vector went = org - m_vLastAt;
+		m_vLastAt = org;
+		went[1] = 0;
+		if (!known)
+			m_fWatchedKmh = 0;
+		else
+			m_fWatchedKmh = Math.Lerp(m_fWatchedKmh, Math.Min(went.Length() / dt * 3.6, 1000), Math.Clamp(dt * 4, 0, 1));
 		bool high = org[1] - owner.GetWorld().GetSurfaceY(org[0], org[2]) > NEAR_GROUND;
 		for (int w = 0; w < count; w++)
 		{
@@ -207,10 +216,8 @@ class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 			m_aAirSince[w] = -1;
 			if (!known || airSince < 0 || now - airSince < m_fMinAirTime)
 				continue;
-			moved[1] = 0;
-			float kmh = moved.Length() / dt * 3.6;
-			if (kmh >= m_fMinSpeed && (!m_Controller || m_Controller.IsGearDeployed()))
-				Touchdown(ground, m_aAirSink[w], kmh);
+			if (m_fWatchedKmh >= m_fMinSpeed && (!m_Controller || m_Controller.IsGearDeployed()))
+				Touchdown(ground, m_aAirSink[w], m_fWatchedKmh);
 		}
 	}
 

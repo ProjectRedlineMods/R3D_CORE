@@ -962,7 +962,8 @@ class R3D_ParachuteJumpAction : ScriptedUserAction
 }
 
 //------------------------------------------------------------------------------------------------
-//! The loadmaster's jump light switch: one action per state (Red, Green, Off), shown when it would change the light
+//! The jump light switch, for anyone aboard: one action per state (Red, Green, Off), shown when it would change the light.
+//! For aircraft without a loadmaster computer.
 class R3D_JumpLightAction : ScriptedUserAction
 {
 	[Attribute("2", UIWidgets.ComboBox, "Sets the jump light to", enums: ParamEnumArray.FromEnum(R3D_EJumpLight))]
@@ -984,7 +985,7 @@ class R3D_JumpLightAction : ScriptedUserAction
 	{
 		if (!m_Drop)
 			return false;
-		string crew = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.CREW);
+		string crew = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.ABOARD);
 		if (!crew.IsEmpty())
 		{
 			SetCannotPerformReason(crew);
