@@ -3,7 +3,7 @@ class R3D_FoldingSeatComponentClass : ScriptComponentClass
 {
 }
 
-//! Folding seats (e.g. the C-130's folded cargo seats). Put it on the seat part that holds the seats' compartments.
+//! Folding seats (e.g. a transport's folded cargo seats). Put it on the seat part that holds the seats' compartments.
 //! The seats count as lowered while the vehicle signal is set, and always while someone sits in one: getting in
 //! (from a door or at the seat) lowers them, so no one ever sits on a folded seat. When someone sits, the server
 //! sets the signal, so the seats stay down after they get out. The signal is replicated, so every machine shows

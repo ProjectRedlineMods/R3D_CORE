@@ -1,5 +1,5 @@
 //------------------------------------------------------------------------------------------------
-//! An aircraft's laser designator (the Su-25's Klen-PS and the like), the guidance source of its laser-homing rounds.
+//! An aircraft's laser designator, the guidance source of its laser-homing rounds.
 //! Idle, the laser looks along a fixed boresight line: the pilot flies the HUD's aiming mark onto the target
 //! (R3D_HUDLaserMark draws it where that line meets the world). When a laser-homing round leaves the aircraft the
 //! server takes the point under the mark at that moment and holds the laser on it: a point of the world, or the

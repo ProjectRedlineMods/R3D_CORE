@@ -38,7 +38,7 @@ class ADM_AirplaneInput : ScriptComponent
 	
 	// Parking brake and hand brake only lock the wheels at or below this ground speed (km/h). Above it they
 	// apply full wheel brakes instead, which slow the aircraft by brake torque against its mass. A locked
-	// handbrake stops the vehicle almost instantly whatever its speed (a C-130 from 59 km/h in 0.16 s).
+	// handbrake stops the vehicle almost instantly whatever its speed (a heavy transport from 59 km/h in 0.16 s).
 	[Attribute(defvalue: "5", params: "0 50 0.5", uiwidget: UIWidgets.Slider, desc: "Parking/hand brake locks the wheels only at or below this speed (km/h); above it they apply full wheel brakes")]
 	protected float m_fParkingBrakeHoldKmh;
 	protected float m_fTrimModifierInput = 0.0;
@@ -176,7 +176,7 @@ class ADM_AirplaneInput : ScriptComponent
 	
 	//! Nose wheel angle limit for the current ground speed, degrees: full angle when taxiing, then falling as
 	//! 1 / speed squared (the same sideways grip at any speed) to m_fSteerFastAngle (a keyboard tap at takeoff speed
-	//! cannot put 20 degrees on; a 60 degree A-10 wheel allows 15 at 60 km/h and 8 from 82 km/h)
+	//! cannot put 20 degrees on; a 60 degree wheel allows 15 at 60 km/h and 8 from 82 km/h)
 	float GetSteerLimit()
 	{
 		float maxA = m_AirplaneController.m_fMaxSteerAngle;
@@ -244,7 +244,7 @@ class ADM_AirplaneInput : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	// A player in the pilot seat while the autopilot flies (a Game Master put them there, or they got in mid-flight):
 	// their axes are not written over the autopilot's (a centred stick, a mouse twitch or the camera moving the
-	// mouse-flown controls fought it: a C-130 was pulled to 3.8 g in its climb-out and broke up). Input held well past
+	// mouse-flown controls fought it: a transport was pulled to 3.8 g in its climb-out and broke up). Input held well past
 	// the centre (TAKEOVER_INPUT for TAKEOVER_TIME) takes the controls: the autopilot lets go, and the input counts from then
 	static const float TAKEOVER_INPUT = 0.5;
 	static const float TAKEOVER_TIME = 0.4;

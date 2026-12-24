@@ -141,7 +141,7 @@ class R3D_ExhaustHeatComponent : R3D_AircraftFrameComponent
 
 	//------------------------------------------------------------------------------------------------
 	//! Shimmer level 0..1 the engine asks for: 0 with the engine off, idle level at idle, 1 at full thrust.
-	//! Reverse thrust (C-130) still heats: the magnitude counts, the plume never points forward.
+	//! Reverse thrust still heats: the magnitude counts, the plume never points forward.
 	protected float Target(ADM_EngineComponent engine)
 	{
 		if (m_fTestTarget >= 0)

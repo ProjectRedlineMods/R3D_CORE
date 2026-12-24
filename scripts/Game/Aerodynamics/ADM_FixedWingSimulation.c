@@ -777,7 +777,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		vector coa = owner.CoordToParent(m_vAerodynamicCenter + m_vAerodynamicCenterOffset);
 		// where the forces are applied: the same model points carried by the physics body's own transform
 		// The body's direct world transform has its origin at the centre of mass, not the model origin (measured on the
-		// C-130: direct world origin = CoordToParent(GetCenterOfMass())), so model points are taken relative to it first.
+		// checked in the game: direct world origin = CoordToParent(GetCenterOfMass())), so model points are taken relative to it first.
 		// Without that every force moved with the centre of mass and the moment arms were the model origin's.
 		vector bodyMat[4];
 		vector bodyCom = physics.GetCenterOfMass();
@@ -941,7 +941,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 						stallMargin = margin;
 						stallSection = i * 100 + j;
 					}
-					// 3/4, not 1/2: the C-130's tailplane (42 m2) is more than half of one wing half (76 m2)
+					// 3/4, not 1/2: a transport's tailplane can be more than half of one wing half (42 and 76 m2)
 				if (m_Wings[i].GetSurfaceArea() >= 0.75 * mainArea)
 					{
 						// still separated on the pitch-up side (stall lag): no pulling again until the flow is back
@@ -1536,7 +1536,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			vector gearPos = gear.m_vPosition.GetModelTransformAxis(3);
 			for (int w = 0; w < m_WheelSim.WheelCount(); w++)
 			{
-				// WheelGetPosition is not in model space (offset towards the centre of mass, ~3 m lower on the C-130):
+				// WheelGetPosition is not in model space (offset towards the centre of mass, ~3 m lower on a large transport):
 				// match horizontally, where gear legs are apart
 				vector wp = m_WheelSim.WheelGetPosition(w);
 				if (Math.Sqrt((wp[0] - gearPos[0]) * (wp[0] - gearPos[0]) + (wp[2] - gearPos[2]) * (wp[2] - gearPos[2])) > gear.m_fWheelPickRadius)

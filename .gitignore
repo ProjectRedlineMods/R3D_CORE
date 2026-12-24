@@ -1,7 +1,7 @@
 resourceDatabase.rdb
 
 # Licensed SoundFX Studio source sounds: local only, never commit. Their .meta files stay in the repo.
-Sounds/Vehicles/Aircraft/MiG29/**/*.wav
+Sounds/Vehicles/Aircraft/**/*.wav
 Sounds/Weapons/HeavyWeapons/2A42/samples/*.wav
 Sounds/Weapons/HeavyWeapons/GAU8/samples/*.wav
 Sounds/Weapons/HeavyWeapons/GSh23/samples/*.wav

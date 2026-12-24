@@ -65,13 +65,13 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("2", UIWidgets.EditBox, "Landing attempts before the landing is called off (each failed one is a go-around)", category: "Landing")]
 	protected int m_iLandingAttempts;
 
-	[Attribute("7.5", UIWidgets.EditBox, "Flare: seconds from the flare height to touchdown (C-130 tests: 6.8 s empty, 7.7 s at 59 t)", category: "Landing")]
+	[Attribute("7.5", UIWidgets.EditBox, "Flare: seconds from the flare height to touchdown, as measured in test landings", category: "Landing")]
 	protected float m_fFlareTime;
 
 	[Attribute("2.8", UIWidgets.EditBox, "Deceleration from the wheel brakes on the runway, m/s2 (about the same at any weight)", category: "Landing")]
 	protected float m_fBrakeDecel;
 
-	[Attribute("40000", UIWidgets.EditBox, "Reverse thrust of all engines together, N (slows a light aircraft more than a heavy one)", category: "Landing")]
+	[Attribute("0", UIWidgets.EditBox, "Reverse thrust of all engines together, N (slows a light aircraft more than a heavy one). 0: no reverse thrust", category: "Landing")]
 	protected float m_fReverseForce;
 
 	[Attribute("0.82", UIWidgets.EditBox, "Touchdown speed as a share of the speed on short final (the flare bleeds speed)", category: "Landing")]
@@ -164,7 +164,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("7", UIWidgets.EditBox, "Highest pitch in the flare (tail strike), degrees", category: "Landing")]
 	protected float m_fMaxFlarePitch;
 
-	[Attribute("0.2", UIWidgets.EditBox, "Height of the entity origin above the ground when standing on its wheels, metres", category: "Landing")]
+	[Attribute("0", UIWidgets.EditBox, "Height of the entity origin above the ground when standing on its wheels, metres", category: "Landing")]
 	protected float m_fWheelHeight;
 
 	[Attribute("150", UIWidgets.EditBox, "Full wheel brakes below this speed on the rollout (half above it), km/h", category: "Landing")]
@@ -223,7 +223,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("10", UIWidgets.EditBox, "Taxi speed through turns, km/h", category: "Taxi")]
 	protected float m_fTaxiTurnSpeed;
 
-	[Attribute("15", UIWidgets.EditBox, "Turning while well below the wanted height (e.g. climbing back after an attack's pull-out): the bank is eased down to this, degrees, so the climb is not lost in the turn. A heavy aircraft needs it shallow; one with thrust to spare (A-10) can turn tighter. At most the max bank", category: "Gains")]
+	[Attribute("15", UIWidgets.EditBox, "Turning while well below the wanted height (e.g. climbing back after an attack's pull-out): the bank is eased down to this, degrees, so the climb is not lost in the turn. A heavy aircraft needs it shallow; one with thrust to spare can turn tighter. At most the max bank", category: "Gains")]
 	protected float m_fLowBank;
 
 	[Attribute("0", UIWidgets.EditBox, "Taxi after a landing: when the way off lies behind, roll on and turn round at the runway's end across its width on a circle of this radius, m (the nose wheel's tightest turn), instead of turning on the spot where it stopped. 0: off", category: "Taxi")]
@@ -238,7 +238,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("1.5", UIWidgets.EditBox, "Runway-end turn: room kept between the outermost wheel's swept circle and the runway edge, m (the path is not followed exactly)", category: "Taxi")]
 	protected float m_fGroundTurnClearance;
 
-	[Attribute("0", UIWidgets.EditBox, "Landing roll: nose wheel steering learned against a steady pull to one side, per degree off and second (C-130: 0.03). 0: none; on a light aircraft it overshoots in a crosswind", category: "Landing")]
+	[Attribute("0", UIWidgets.EditBox, "Landing roll: nose wheel steering learned against a steady pull to one side, per degree off and second (0.03 suits a heavy transport). 0: none; on a light aircraft it overshoots in a crosswind", category: "Landing")]
 	protected float m_fRolloutSteerLearn;
 
 	[Attribute("0", UIWidgets.EditBox, "Landing roll: nose wheel steering taken off per degree a second the nose is already turning, so it does not weave or swing round in a crosswind (0.02 to 0.05). 0: none", category: "Landing")]
@@ -343,7 +343,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("0.03", UIWidgets.EditBox, "Aileron per degree a second of roll rate (damping)", category: "Gains")]
 	protected float m_fRollDamping;
 
-	[Attribute("0", UIWidgets.EditBox, "Aileron trim learnt while the bank stays off the wanted one, per degree and second: holds the wings against an uneven load (Su-25: 0.004). Without it the heavy wing keeps the aircraft banked and it drifts off the approach. 0: none", category: "Gains")]
+	[Attribute("0", UIWidgets.EditBox, "Aileron trim learnt while the bank stays off the wanted one, per degree and second: holds the wings against an uneven load (try 0.004). Without it the heavy wing keeps the aircraft banked and it drifts off the approach. 0: none", category: "Gains")]
 	protected float m_fAileronTrimRate;
 
 	[Attribute("0.5", UIWidgets.EditBox, "Largest aileron input", category: "Gains")]
@@ -370,7 +370,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("3", UIWidgets.EditBox, "Fastest change of the wanted pitch, degrees a second", category: "Smoothing")]
 	protected float m_fPitchSlew;
 
-	[Attribute("10", UIWidgets.EditBox, "Fastest change of the wanted pitch while the nose is below the lowest pitch (m_fMinPitch), degrees a second: the pull out of a steep dive (after a stall recovery or an upset). At m_fPitchSlew the A-10 took 15 s to come up from 65 degrees nose down", category: "Smoothing")]
+	[Attribute("10", UIWidgets.EditBox, "Fastest change of the wanted pitch while the nose is below the lowest pitch (m_fMinPitch), degrees a second: the pull out of a steep dive (after a stall recovery or an upset). At a slow m_fPitchSlew a jet took 15 s to come up from 65 degrees nose down", category: "Smoothing")]
 	protected float m_fDiveRecoverySlew;
 
 	[Attribute("10", UIWidgets.EditBox, "Fastest change of the wanted bank, degrees a second", category: "Smoothing")]
@@ -1604,7 +1604,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		float centreAlong = m_fRwyLength - endRoom - r;
 		// the circle's path swings r either side of the centreline, and each wheel sweeps a circle of its own around the
 		// same centre: sqrt((r + its offset across)^2 + its offset fore/aft^2). A runway narrower than the widest of
-		// those plus the clearance gets a tighter circle (Everon: 40 m wide; the nominal 22 m C-130 radius, and then a
+		// those plus the clearance gets a tighter circle (Everon: 40 m wide; a nominal 22 m radius, and then a
 		// 16.5 m one sized on the half track alone, put a main wheel off the edge)
 		float fitR = EndTurnFitRadius(m_fRwyWidth * 0.5 - m_fGroundTurnClearance);
 		if (r > fitR && fitR >= turnR * m_fGroundMinRadiusFrac)
@@ -1838,7 +1838,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	}
 
 	//! After turning round at the start of a taxi: the half circle ended a turning circle to the side of the first leg, so
-	//! the corner onto the second leg is met from the side. Waiting for that corner swung a C-130 28 m past the lane. The
+	//! the corner onto the second leg is met from the side. Waiting for that corner swung a transport 28 m past the lane. The
 	//! turn onto the second leg's line starts where an arc of m_fGroundTurnRadius from here would just end on it.
 	//! True while on that arc, with its curvature (1/m, right positive)
 	protected bool JoinSecondLeg(IEntity owner, vector here, out float curvature)
@@ -2258,7 +2258,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		if (m_Rpl && !m_Rpl.IsOwner())
 			return false;
 		// (a player in the pilot seat does not stop it: ADM_AirplaneInput keeps their axes off it until they take
-		// the controls, which switches it off. Letting go on the seating alone handed a climbing C-130 to whatever
+		// the controls, which switches it off. Letting go on the seating alone handed a climbing aircraft to whatever
 		// the mouse did, and it broke up at 3.8 g)
 		if (m_Damage && m_Damage.GetState() == EDamageState.DESTROYED)
 			return false;
@@ -2347,7 +2347,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			dRoll += 360;
 		// steep or far over (an upset, a dive) the Euler angles' rates are not the body's: the nose's elevation changes
 		// as the turn swings it, and the roll angle is meaningless near the vertical. Damping on them drove the stick
-		// from full pull to push about once a second in an A-10 upset (+-100 deg/s) until it hit the ground. There
+		// from full pull to push about once a second in a jet's upset (+-100 deg/s) until it hit the ground. There
 		// the rates come from the body axes themselves (the roll's sign learnt from the Euler one in level flight)
 		float pitchRateNow = (pitch - m_fLastPitch) / timeSlice;
 		float rollRateNow = dRoll / timeSlice;
@@ -2528,7 +2528,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		}
 		// upset (taken over far past the bank limit, or banked in a steep dive): wings level first, with the elevator
 		// unloaded; only then the attitude and climb loops pull. Pulling (or pushing) at 60-80 deg of bank turned the
-		// aircraft and dug the nose in: the A-10 spun in from an 80 deg bank at 355 km/h
+		// aircraft and dug the nose in: a jet spun in from an 80 deg bank at 355 km/h
 		if (landing || takeoff || aim)
 			m_bUpset = false;
 		else if (Math.AbsFloat(roll) > Math.Max(bankLimit + 20, 65) || (Math.AbsFloat(roll) > 35 && pitch < -25))
@@ -2568,7 +2568,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			slew = Math.Max(slew, m_fClimbSlew * 3);
 		m_fClimbWant = Slew(m_fClimbWant, climbTarget, slew * timeSlice);
 		// within the climb and descent the loop may ask for: after an upset in a steep dive the wanted climb was the dive's
-		// own (-126 m/s) and eased back from there so slowly that the A-10 flew on down into the sea at 800 km/h
+		// own (-126 m/s) and eased back from there so slowly that a jet flew on down into the sea at 800 km/h
 		if (!(landing && m_bGlideCaptured) && !aim)
 			m_fClimbWant = Math.Clamp(m_fClimbWant, -MaxDescent(), m_fMaxClimb);
 		// in a bank the lift tilts: more pitch for the load factor 1 / cos(bank), so the turn holds its height
@@ -2923,7 +2923,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			else if (m_bGlideCaptured && !m_bInFlare && s > -4000 && m_Sim && m_Sim.GetStallMargin() < 1.5 && (ApproachGust() < 1 || !m_bStallProtection || m_fStallLowFor > 0.5 || m_Sim.GetWingStallMargin() <= 0))
 				reason = string.Format("unstable approach: stall margin %1 deg at %2 km/h", Math.Round(m_Sim.GetStallMargin() * 10) / 10, Math.Round(kmh));
 			// stabilised approach, the last 150 m down: not well over the approach speed, not sinking much faster than
-			// the glide path, not well above it (a C-130 started high dived onto it at 9 m/s and 240 km/h, 33 km/h fast,
+			// the glide path, not well above it (a transport started high dived onto it at 9 m/s and 240 km/h, 33 km/h fast,
 			// and touched down short and hard: nothing called it off while the stop still fitted the runway). Held 1 s,
 			// so one gust does not call it off
 			else if (UnstableFor(StableReason(s, pos, vel, groundSpeed * tanG), timeSlice) > 1)
@@ -3150,7 +3150,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		if (t > ReverseDelay() || pitch < 1.5)
 		{
 			// short runway: flaps up, so the weight goes onto the tyres for braking and steering (with full flap they
-			// carried most of a C-130 for the first 350 m)
+			// carried most of a transport for the first 350 m)
 			if (IsAssaultLanding())
 				m_Input.SetPilotFlaps(0);
 			if (kmh > 50)
@@ -3898,7 +3898,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	{
 		float wantRate = Math.Clamp((targetPitch - pitch) * 1.5, -2, ROTATE_RATE);
 		float rateErr = wantRate - m_fPitchRate;
-		// (0.08 / 0.15 raised the nose smoothly but at 1.7 deg/s: the C-130 lifted off 1040 m down 1140)
+		// (0.08 / 0.15 raised the nose smoothly but at 1.7 deg/s: a transport lifted off 1040 m down 1140)
 		float elevator = m_fInitialClimbTrim + rateErr * 0.1;
 		// not wound further into a stop the stick is already at, and never past a firm 0.8 pull (a nose held down by
 		// the gear below the rotation speed must not store a full pull that throws it up once it comes free)
@@ -4016,7 +4016,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		bool descending = vel[1] < -1;
 		float n = AimPullG();
 		float v = vel.Length();
-		// the arc of the pull-out at n g, plus 2 s of the sink while the pull builds up (Su-25: 1 s took it 23 m below)
+		// the arc of the pull-out at n g, plus 2 s of the sink while the pull builds up (1 s took a jet 23 m below)
 		float loss = v * v / (9.81 * Math.Max(n - 1, 0.5)) * (1 - Math.Cos(gamma * Math.DEG2RAD)) - vel[1] * 2;
 		int steps = Math.Ceil(m_fAimImpactTime * 2);
 		for (int i = 0; i <= steps; i++)

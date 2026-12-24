@@ -20,7 +20,7 @@ class R3D_ParachuteExit
 	[Attribute("0", desc: "Lowest signal value with the exit open")]
 	float m_fSignalMin;
 
-	[Attribute("20", desc: "Highest signal value with the exit open (the C-130 ramp: 0 down, 15 level, 35 closed)")]
+	[Attribute("1", desc: "Highest signal value with the exit open (e.g. the ramp signal's value when level)")]
 	float m_fSignalMax;
 
 	[Attribute("1", desc: "Jumpers can use it")]
@@ -29,7 +29,7 @@ class R3D_ParachuteExit
 	[Attribute("0", desc: "Cargo is airdropped through it (the ramp)")]
 	bool m_bCargo;
 
-	[Attribute("0 0 -16", UIWidgets.Coords, "Where airdropped cargo leaves, in the aircraft's frame: past the ramp's lip, below the tail")]
+	[Attribute("0 0 0", UIWidgets.Coords, "Where airdropped cargo leaves, in the aircraft's frame: past the ramp's lip, below the tail")]
 	vector m_vCargoOffset;
 
 	[Attribute("0 0 0", UIWidgets.Coords, "Where the wind is heard while the exit is open in flight, in the aircraft's frame (0 0 0: no wind sound)")]
@@ -38,7 +38,7 @@ class R3D_ParachuteExit
 	AudioHandle m_WindHandle = AudioHandle.Invalid;
 }
 
-//! A jump light: a green "Jump" lamp above a red "Caution" lamp, as on the frame just aft of each C-130 paratroop door
+//! A jump light: a green "Jump" lamp above a red "Caution" lamp, as on the frame beside a paratroop door
 [BaseContainerProps()]
 class R3D_JumpLightFixture
 {
@@ -86,13 +86,13 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	[Attribute("120", desc: "Lowest height above ground for a jump, m (a round canopy needs about 100 m to open and slow)")]
 	protected float m_fMinHeight;
 
-	[Attribute("90", desc: "Fastest airspeed for a jump, m/s (the C-130 drops at about 65)")]
+	[Attribute("90", desc: "Fastest airspeed for a jump, m/s (a usual drop speed is about 65)")]
 	protected float m_fMaxSpeed;
 
 	[Attribute("0.8", desc: "Seconds between jumpers through one exit")]
 	protected float m_fJumpInterval;
 
-	[Attribute("JumpSeat JumpmasterL JumpmasterR", desc: "Passenger seats (CompartmentUniqueName) of crew who stay aboard: the loadmasters, the cockpit jump seat")]
+	[Attribute("", desc: "Passenger seats (CompartmentUniqueName, separated by spaces) of crew who stay aboard: the loadmasters, the cockpit jump seat")]
 	protected string m_sCrewSeats;
 
 	[Attribute("1", desc: "Passengers may only jump on the green light")]
@@ -485,6 +485,8 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			return "No cargo loaded";
 		if (!CargoExit())
 			return "Lower the ramp";
+		if (CargoExit().m_vCargoOffset == vector.Zero)	// a prefab error: the load would be let go inside the aircraft
+			return "Cargo exit not set up (cargo offset)";
 		// a prefab error, caught here before the cargo is released: DropCargo divides by it for the canopy area
 		if (m_fMassPerCanopy <= 0)
 			return "Cargo canopy not set up (mass per canopy)";

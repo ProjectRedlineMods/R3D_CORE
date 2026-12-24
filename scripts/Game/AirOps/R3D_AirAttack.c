@@ -1,4 +1,4 @@
-// Arma Reforger (Enfusion) - R3D air missions: the Attack action (P6, docs/AI_FLYING_PLAN.md 3.6).
+// Arma Reforger (Enfusion) - R3D air missions: the Attack action.
 // Passes on a ground point or a target found near it, flown with the autopilot's AIM mode; the selected
 // weapon group's trigger is held through ADM_AirplaneInput.SetAutopilotFire. Server only.
 
@@ -86,7 +86,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 	[Attribute("420", UIWidgets.EditBox, "Give up after this many seconds per pass")]
 	float m_fTimeout;
 
-	[Attribute("AGM-65", UIWidgets.EditBox, "Vehicles: weapon group (name contains this) fired once a pass with the aircraft's TV seeker locked on the vehicle; empty: the gun only")]
+	[Attribute("", UIWidgets.EditBox, "Vehicles: weapon group (name contains this) fired once a pass with the aircraft's TV seeker locked on the vehicle; empty: the gun only")]
 	string m_sMissileGroup;
 
 	[Attribute("2", UIWidgets.EditBox, "Most missiles fired in this attack")]
@@ -98,10 +98,10 @@ class R3D_AirAction_Attack : R3D_AirAction
 	[Attribute("1500", UIWidgets.EditBox, "Missiles: not closer than this, metres")]
 	float m_fMissileMin;
 
-	[Attribute("1013", UIWidgets.EditBox, "Trigger held: the gun's muzzle speed, m/s (its shell's InitSpeed), for where the rounds come down")]
+	[Attribute("0", UIWidgets.EditBox, "Trigger held: the gun's muzzle speed, m/s (its shell's InitSpeed), for where the rounds come down (0: aim along the nose line)")]
 	float m_fGunSpeed;
 
-	[Attribute("0.000033", UIWidgets.EditBox, "Trigger held: the gun shell's AirDrag (deceleration per speed squared)")]
+	[Attribute("0", UIWidgets.EditBox, "Trigger held: the gun shell's AirDrag (deceleration per speed squared)")]
 	float m_fGunDrag;
 
 	[Attribute("40", UIWidgets.EditBox, "Trigger held: fire while the rounds' predicted impact is within this many metres of the aim point (at most the fire radius)")]
@@ -836,7 +836,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 		// the gun: where a round fired now comes down (muzzle, its speed plus the aircraft's, gravity, drag), not the
 		// straight nose line (the rounds fell short of it and carried the aircraft's own sideways drift)
 		vector mp, md;
-		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD && !MissileSelected() && aircraft.GetPhysics() && R3D_GunSolution.Muzzle(aircraft, mp, md))	// (-r3dCasNoGunsight: the nose line, for comparison)
+		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD && m_fGunSpeed > 0 && !MissileSelected() && aircraft.GetPhysics() && R3D_GunSolution.Muzzle(aircraft, mp, md))	// (-r3dCasNoGunsight: the nose line, for comparison)
 		{
 			float tof;
 			vector impact = R3D_GunSolution.PredictImpact(mp, aircraft.GetPhysics().GetVelocity() + md * m_fGunSpeed, m_fGunDrag, m_vAim[1], tof);
@@ -898,7 +898,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 	protected bool LandingPoint(IEntity aircraft, out vector hit)
 	{
 		vector mp, md;
-		if (!aircraft || !aircraft.GetPhysics() || !R3D_GunSolution.Muzzle(aircraft, mp, md))
+		if (m_fGunSpeed <= 0 || !aircraft || !aircraft.GetPhysics() || !R3D_GunSolution.Muzzle(aircraft, mp, md))
 			return false;
 		return R3D_GunSolution.TerrainImpact(aircraft.GetWorld(), mp, aircraft.GetPhysics().GetVelocity() + md * m_fGunSpeed, m_fGunDrag, hit);
 	}

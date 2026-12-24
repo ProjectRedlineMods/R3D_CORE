@@ -1,7 +1,7 @@
 // Arma Reforger (Enfusion) - R3D air missions: a route of waypoints with actions, placed in a world (World Editor)
 // or saved as a prefab template, flown by an AI crew on R3D_AutopilotComponent. The Workbench side (drawing,
 // validation, preview, the R3D Air Mission tool) is in this file under #ifdef WORKBENCH and in
-// scripts/WorkbenchGame/AirOps/R3D_AirMissionTool.c. Design: docs/AI_FLYING_PLAN.md section 7, docs/AIR_MISSIONS.md.
+// scripts/WorkbenchGame/AirOps/R3D_AirMissionTool.c. Design: docs/AIR_MISSIONS.md.
 
 //! What a waypoint's altitude is measured from
 enum R3D_EAirAltRef
@@ -141,7 +141,7 @@ class R3D_AirAction_Engines : R3D_AirAction
 	[Attribute("0", UIWidgets.CheckBox, "On (else off)")]
 	bool m_bOn;
 
-	protected static const float START_TIME = 240;	// longest spool-up it waits for, seconds (An-12B: 120)
+	protected static const float START_TIME = 240;	// longest spool-up it waits for, seconds (some turboprops need 120)
 	protected float m_fGiveUp;
 	protected float m_fReadyAt;	// not done before this: the aircraft's own start time (its start sound runs that long)
 
@@ -699,7 +699,7 @@ class R3D_AirMissionEntityClass : GenericEntityClass
 //! called (server); spawns the aircraft at the first waypoint and flies the route, doing each waypoint's actions.
 class R3D_AirMissionEntity : GenericEntity
 {
-	[Attribute("", UIWidgets.ResourceNamePicker, "Aircraft prefab (needs R3D_AutopilotComponent), e.g. the C-130 or A-10", "et", category: "Aircraft")]
+	[Attribute("", UIWidgets.ResourceNamePicker, "Aircraft prefab (needs R3D_AutopilotComponent), from an aircraft mod", "et", category: "Aircraft")]
 	ResourceName m_sAircraft;
 
 	[Attribute("US", UIWidgets.EditBox, "Faction key (crew, messages)", category: "Aircraft")]
@@ -707,6 +707,9 @@ class R3D_AirMissionEntity : GenericEntity
 
 	[Attribute("", UIWidgets.ResourceNamePicker, "Crew character (empty: the aircraft's air resupply catalog entry)", "et", category: "Aircraft")]
 	ResourceName m_sCrewPrefab;
+
+	//! Set by script before the start: the crew takes m_sFaction's side, whatever its prefab says
+	bool m_bCrewJoinsFaction;
 
 	[Attribute("", UIWidgets.ResourceNamePicker, "Cargo loaded in the hold at the start (e.g. an airdrop pallet; empty: none)", "et", category: "Aircraft")]
 	ResourceName m_sCargoPrefab;
@@ -1676,6 +1679,12 @@ class R3D_AirMissionRun
 			if (seat.GetOccupant())
 				continue;
 			IEntity c = GetGame().SpawnEntityPrefab(res, m_Aircraft.GetWorld(), sp);
+			if (c && m_Mission.m_bCrewJoinsFaction)
+			{
+				FactionAffiliationComponent side = FactionAffiliationComponent.Cast(c.FindComponent(FactionAffiliationComponent));
+				if (side && side.GetAffiliatedFactionKey() != m_Mission.m_sFaction)
+					side.SetAffiliatedFactionByKey(m_Mission.m_sFaction);
+			}
 			SCR_CompartmentAccessComponent acc;
 			if (c)
 				acc = SCR_CompartmentAccessComponent.Cast(c.FindComponent(SCR_CompartmentAccessComponent));

@@ -52,4 +52,4 @@ The seat is a picture on every machine (`R3D_EjectedSeat`): it has no physics an
 ## From script
 
 On the server: `R3D_EjectionSeatComponent.Find(aircraft).EjectAll()`, or `EjectSeat(index)`. AI crews do not eject by
-themselves (docs/AI_FLYING_PLAN.md: no bail-out for AI crews).
+themselves (there is no bail-out for AI crews).
