@@ -1,4 +1,5 @@
 Unreleased (Arma Reforger 1.9.0.42 compatibility)
+Added: R3D_MovingPartSoundComponent, sounds for moving ramps, doors and canopies that start and stop with the part; each aircraft names its own sound events
 Added: Joystick, throttle and pedal support for all airplane controls, a throttle lever axis, trim switches, and airplane controls in the game's Logitech Extreme 3D Pro and Saitek X56 presets, see docs/JOYSTICK.md
 Added: Fire and Eject in the key binding menu
 Changed: With the airplane trimmed, stick movements count from the trimmed position (the smallest analog movement used to drop the trim)
