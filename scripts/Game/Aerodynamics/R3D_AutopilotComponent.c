@@ -496,7 +496,8 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected float m_fLiftoffAlong = -1;
 	protected float m_fLiftoffKmh;
 	protected bool m_bTakeoffFlapsUp;
-	protected bool m_bTakeoffFlapsOut;	// takeoff flaps set and not yet taken up
+	protected bool m_bTakeoffFlapsOut;	// takeoff flaps set and not yet taken up (an aircraft without m_fFlapsUpSpeed)
+	protected bool m_bFlapsWait;		// flaps still out, but too low (or diving) to take them up: no shallow climb for them
 	// queued next commands (authority only)
 	protected ref R3D_AirfieldData m_NextTaxiAirfield;
 	protected string m_sNextTaxiNode;
@@ -582,6 +583,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected float m_fAileronTrim;	// steady aileron learnt against a pull to one side (m_fAileronTrimRate)
 	protected static const float TRIM_CLIMB_RATE = 4;	// ... learnt this much faster right after lift-off: the pull comes all at once, and a wing left low drifts it off the runway line
 	protected static const float RATE_FILTER_TIME = 0.03;	// seconds: the pitch and roll rates' filter
+	protected static const float FLAPS_UP_WAIT = 150;	// seconds of climb-out after which a takeoff is done without the flaps-up speed
 	protected static const float LOW_BANK_START = 30;	// metres below the wanted height where the bank starts to shallow
 	protected static const float LINEUP_TIME = 120;			// s for lining up on the runway
 	protected static const float LINEUP_MAX_HEADING = 10;	// deg off the runway: after that time it still takes off within these ...
@@ -610,6 +612,8 @@ class R3D_AutopilotComponent : ScriptComponent
 		super.OnPostInit(owner);
 		m_Controller = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
 		m_Input = ADM_AirplaneInput.Cast(owner.FindComponent(ADM_AirplaneInput));
+		if (m_Input && m_fFlapsUpSpeed > 0)
+			m_Input.TrackFlaps();
 		m_Rpl = RplComponent.Cast(owner.FindComponent(RplComponent));
 		m_Damage = SCR_DamageManagerComponent.Cast(owner.FindComponent(SCR_DamageManagerComponent));
 		m_Sim = ADM_FixedWingSimulation.Cast(owner.FindComponent(ADM_FixedWingSimulation));
@@ -2600,11 +2604,9 @@ class R3D_AutopilotComponent : ScriptComponent
 		if (takeoff && m_fWheelAGL < m_fFlapsUpHeight)
 			goAround = true;
 		// a takeoff cut short by another command (a route, a hold) leaves its flaps out: up they come here
-		if (!takeoff && !landing && m_bTakeoffFlapsOut && TakeoffFlapsMayComeUp(kmh))
-		{
-			m_Input.SetPilotFlaps(0);
-			m_bTakeoffFlapsOut = false;
-		}
+		// (a landing called off too, on an aircraft that sets m_fFlapsUpSpeed)
+		if (!takeoff && !landing)
+			wantKmh = CleanUpFlaps(owner, pos, vel, kmh, wantKmh);
 
 		// where to: a direction to fly, and a bank to hold in a steady turn (the orbit)
 		float bankFF;
@@ -3031,7 +3033,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			// and only with lift to spare: height alone does not say the wing can lose the flaps' lift
 			bool liftToSpare = !m_Sim || m_Sim.GetStallMargin() > 3;
 			if ((vel[1] > 2 || m_fWheelAGL > 60) && liftToSpare)
-				m_Input.SetPilotFlaps(Math.Min(0.5, m_fLandingFlaps));
+				m_Input.SetPilotFlaps(Math.Min(0.5, m_fLandingFlaps), true);
 			// positive rate of climb and clear of the runway: gear up
 			if (vel[1] > 1.5 && m_fWheelAGL > 10)
 				RetractGear();
@@ -3212,7 +3214,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	//! Gear down and the flap lever at flap (0..1)
 	protected void LandingConfig(float flap)
 	{
-		m_Input.SetPilotFlaps(flap);
+		m_Input.SetPilotFlaps(flap, true);
 		if (!m_Controller || m_Controller.IsGearDeployed())
 			return;
 		float now = GetOwner().GetWorld().GetWorldTime() / 1000.0;
@@ -3234,7 +3236,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			if (m_eLandPhase != R3D_ELandPhase.STOPPED)
 			{
 				m_eLandPhase = R3D_ELandPhase.STOPPED;
-				m_Input.SetPilotFlaps(0);
+				m_Input.SetPilotFlaps(0, true);
 			}
 			m_Input.SetPilotControls(0, 0, 0);
 			m_Input.SetPilotThrust(0);
@@ -3296,7 +3298,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			// short runway: flaps up, so the weight goes onto the tyres for braking and steering (with full flap they
 			// carried most of a transport for the first 350 m)
 			if (IsAssaultLanding())
-				m_Input.SetPilotFlaps(0);
+				m_Input.SetPilotFlaps(0, true);
 			if (kmh > 50)
 				throttleTarget = -1;
 			brake = 0.5;
@@ -3485,7 +3487,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		m_Input.SetPilotThrust(m_fThrottle);
 		m_Input.SetPilotSteer(steer * m_iYawRightSign);
 		m_Input.SetPilotBrakes(brake, false);
-		m_Input.SetPilotFlaps(0);
+		m_Input.SetPilotFlaps(0, true);
 	}
 
 	//! TAXI path point i; -1 is where the taxi began
@@ -3566,11 +3568,81 @@ class R3D_AutopilotComponent : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! Flaps of a takeoff or landing still out while something else is flown: take them up. An aircraft that sets
+	//! m_fFlapsUpSpeed gains that speed first, even when a slower one is commanded, and never does it below m_fFlapsUpHeight
+	//! or in a dive on a point. Returns the speed to fly, km/h
+	protected float CleanUpFlaps(IEntity owner, vector pos, vector vel, float kmh, float wantKmh)
+	{
+		m_bFlapsWait = false;
+		if (m_fFlapsUpSpeed <= 0)
+		{
+			if (m_bTakeoffFlapsOut && TakeoffFlapsMayComeUp(kmh))
+			{
+				m_Input.SetPilotFlaps(0, true);
+				m_bTakeoffFlapsOut = false;
+			}
+			return wantKmh;
+		}
+		if (!m_Input.AreFlapsClaimed())
+			return wantKmh;
+		float wheelAGL = pos[1] - Math.Max(owner.GetWorld().GetSurfaceY(pos[0], pos[2]), 0) - m_fWheelHeight;
+		m_bFlapsWait = m_eMode == R3D_EAutopilotMode.AIM || wheelAGL < m_fFlapsUpHeight;
+		if (m_bFlapsWait)
+		{
+			m_Input.PauseFlapsUp();
+			return wantKmh;
+		}
+		if (TakeoffFlapsMayComeUp(FlownKmh(vel, kmh)))
+			m_Input.SetPilotFlaps(0, true);
+		return Math.Max(wantKmh, m_fFlapsUpSpeed * WeightFactor() + 10);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! ORBIT: radius flown now, metres: wider while the aircraft is faster than commanded (it speeds up to take its
+	//! flaps in), so that the turn stays within the bank limit
+	protected float OrbitRadiusNow(vector vel)
+	{
+		if (m_fFlapsUpSpeed <= 0)
+			return m_fOrbitRadius;
+		vel[1] = 0;
+		return Math.Max(m_fOrbitRadius, TurnRadius(vel.Length() * 3.6));
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! TAKEOFF climb-out: the takeoff flaps up at m_fFlapsUpHeight with lift to spare. Returns true if the climb-out has to
+	//! end with them out: the speed for it is not reached (an engine lost). They come up later, when it is
+	protected bool ClimbOutFlaps(vector vel, float kmh, float phaseTime)
+	{
+		m_bFlapsWait = false;
+		bool may = m_fWheelAGL > m_fFlapsUpHeight && TakeoffFlapsMayComeUp(FlownKmh(vel, kmh));
+		if (m_fFlapsUpSpeed <= 0)
+		{
+			if (may)
+			{
+				m_Input.SetPilotFlaps(0, true);
+				m_bTakeoffFlapsUp = true;
+				m_bTakeoffFlapsOut = false;
+			}
+			return false;
+		}
+		if (may && m_Input.AreFlapsClaimed())
+			m_Input.SetPilotFlaps(0, true);
+		// clean once they are really in, not once they are told to; flaps the pilot set meanwhile stay the pilot's, and
+		// only have to wait for the same speed
+		m_bTakeoffFlapsUp = !m_Input.AreFlapsClaimed() && (may || !m_Input.AreFlapsOut());
+		if (m_bTakeoffFlapsUp || m_Input.IsFlapLeverUp() || phaseTime < FLAPS_UP_WAIT)
+			return false;
+		if (m_fWheelAGL > m_fGearUpHeight)
+			RetractGear();
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! Fastest climb now, m/s: with the takeoff flaps still out above the flaps-up height a shallower one if the aircraft
 	//! sets it, so the speed to take them up is gained (not with higher ground ahead)
 	protected float MaxClimb(bool lowOrLanding, float height)
 	{
-		if (m_bTakeoffFlapsOut && !lowOrLanding && m_fFlapsUpSpeed > 0 && m_fFlapsUpClimb > 0 && m_fTerrainFloor < height)
+		if (m_fFlapsUpSpeed > 0 && m_fFlapsUpClimb > 0 && !lowOrLanding && !m_bFlapsWait && m_fTerrainFloor < height && m_Input.AreFlapsClaimed())
 			return Math.Min(m_fMaxClimb, m_fFlapsUpClimb);
 		return m_fMaxClimb;
 	}
@@ -3602,15 +3674,10 @@ class R3D_AutopilotComponent : ScriptComponent
 				RetractGear();
 			// (the wing's own margin: the tailplane's, with the elevator held over, is no measure of lift to spare
 			// and kept the flaps out for the whole flight)
-			if (m_fWheelAGL > m_fFlapsUpHeight && TakeoffFlapsMayComeUp(kmh))
-			{
-				m_Input.SetPilotFlaps(0);
-				m_bTakeoffFlapsUp = true;
-				m_bTakeoffFlapsOut = false;
-			}
+			bool slow = ClimbOutFlaps(vel, kmh, phaseTime);
 			// done at the clear height, clean: gear and flaps up (it holds the height meanwhile, gaining speed)
-			bool clean = m_bTakeoffFlapsUp && m_Controller && !m_Controller.IsGearDeployed();
-			if (clean && (m_fWheelAGL > m_fTakeoffClearHeight * 0.9 || pos[1] > m_fAltitude - 10))
+			bool clean = (m_bTakeoffFlapsUp || slow) && m_Controller && !m_Controller.IsGearDeployed();
+			if (clean && (slow || m_fWheelAGL > m_fTakeoffClearHeight * 0.9 || pos[1] > m_fAltitude - 10))
 			{
 				if (IsAuthority())
 					TakeoffDone(false);
@@ -3765,13 +3832,13 @@ class R3D_AutopilotComponent : ScriptComponent
 			case R3D_ETakeoffPhase.RUNUP:
 			{
 				brake = 1;
-				m_Input.SetPilotFlaps(m_fTakeoffFlaps);
+				m_Input.SetPilotFlaps(m_fTakeoffFlaps, true);
 				m_bTakeoffFlapsOut = true;
 				break;
 			}
 			case R3D_ETakeoffPhase.ROLL:
 			{
-				m_Input.SetPilotFlaps(m_fTakeoffFlaps);	// (set in the run-up already; a short run-up may have missed it)
+				m_Input.SetPilotFlaps(m_fTakeoffFlaps, true);	// (set in the run-up already; a short run-up may have missed it)
 				break;
 			}
 			case R3D_ETakeoffPhase.ROTATE:
@@ -3805,7 +3872,7 @@ class R3D_AutopilotComponent : ScriptComponent
 				{
 					throttleTarget = 0;
 					parking = true;
-					m_Input.SetPilotFlaps(0);
+					m_Input.SetPilotFlaps(0, true);
 					if (IsAuthority())
 					{
 						m_Input.SetPilotControls(0, 0, 0);
@@ -4307,9 +4374,10 @@ class R3D_AutopilotComponent : ScriptComponent
 				// steer at a point on the circle a few seconds ahead (a carrot): from outside it leads onto the circle
 				// at a tangent, on it the aim stays just ahead along it
 				float v = vel.Length();
-				float lead = Math.Clamp(v * 6, 200, m_fOrbitRadius * 1.5);
-				float phi = lead / m_fOrbitRadius;
-				vector carrot = m_vOrbitCentre + (radial * Math.Cos(phi) + tangent * Math.Sin(phi)) * m_fOrbitRadius;
+				float radius = OrbitRadiusNow(vel);
+				float lead = Math.Clamp(v * 6, 200, radius * 1.5);
+				float phi = lead / radius;
+				vector carrot = m_vOrbitCentre + (radial * Math.Cos(phi) + tangent * Math.Sin(phi)) * radius;
 				vector want = carrot - pos;
 				want[1] = 0;
 				float l1 = want.Length();

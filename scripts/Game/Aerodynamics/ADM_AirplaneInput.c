@@ -58,6 +58,10 @@ class ADM_AirplaneInput : ScriptComponent
 	protected ref array<float> m_aSharedSurfaceZero = {};	// control surface trim angles
 	[RplProp(onRplName: "OnSharedLeversReceived")]
 	protected ref array<float> m_aSharedSurfaceAngle = {};	// control surface angles (flaps hold theirs)
+	[RplProp(onRplName: "OnSharedLeversReceived")]
+	protected float m_fSharedFlapLever;
+	[RplProp(onRplName: "OnSharedLeversReceived")]
+	protected bool m_bSharedFlapsClaimed;
 	protected bool m_bSharedFromElsewhere;	// the shared values came from another machine
 	protected bool m_bWasControlActive;
 	protected bool m_bWasSimOwner;
@@ -142,11 +146,61 @@ class ADM_AirplaneInput : ScriptComponent
 	//! Flap lever -1..1 (the flaps travel toward input * max angle)
 	//! 0 means flaps up: a flap surface that does not auto-zero HOLDS its angle on an input of exactly 0 (the lever's
 	//! "no input"), so 0 here is passed on as a hair below it, which sends the flaps to their retracted angle
-	void SetPilotFlaps(float flap)
+	//! claim: the autopilot's own takeoff or landing flaps, which it takes up itself (see TrackFlaps)
+	void SetPilotFlaps(float flap, bool claim = false)
 	{
+		if (!claim)
+			m_bFlapsClaimed = false;	// a mission's flaps
+		else if (flap > 0)
+			m_bFlapsClaimed = m_bTrackFlaps;
 		if (flap == 0)
 			flap = -0.001;
 		m_fFlapInput = Math.Clamp(flap, -1, 1);
+	}
+
+	protected bool m_bTrackFlaps;
+	protected bool m_bFlapsClaimed;
+	protected bool m_bSentFlapsClaimed;	// last shared from this machine
+	protected float m_fSentFlapLever;
+
+	//! The autopilot of this aircraft takes its takeoff and landing flaps up by itself, whoever simulates it by then:
+	//! remember which flaps are its own, and hand the flap lever over with them
+	void TrackFlaps()
+	{
+		m_bTrackFlaps = true;
+	}
+
+	//! Flaps the autopilot put out are not in yet (simulating machine). A pilot's or a mission's flaps end it
+	bool AreFlapsClaimed()
+	{
+		if (m_bFlapsClaimed && m_fFlapInput <= 0 && !AreFlapsOut())
+			m_bFlapsClaimed = false;
+		return m_bFlapsClaimed;
+	}
+
+	//! Stop the autopilot's own flaps where they are while they come up; they stay its own, to go on with later
+	void PauseFlapsUp()
+	{
+		if (m_bFlapsClaimed && m_fFlapInput < 0)
+			m_fFlapInput = 0;
+	}
+
+	//! The flap lever is up: the flaps are in or on their way
+	bool IsFlapLeverUp()
+	{
+		return m_fFlapInput < 0;
+	}
+
+	bool AreFlapsOut()
+	{
+		array<ADM_ControlSurface> all = {};
+		GetControlSurfaces(all);
+		foreach (ADM_ControlSurface cs : all)
+		{
+			if (cs.m_Type == ADM_InputType.Flap && Math.AbsFloat(cs.m_fCurAngle) > 0.5)
+				return true;
+		}
+		return false;
 	}
 
 	//! Speed brake lever -1..1 for the autopilot: above 0 out by that share, -1 fully in (a speed brake that holds its
@@ -457,6 +511,8 @@ class ADM_AirplaneInput : ScriptComponent
 		
 		m_fFlapInput = flap;
 		m_fFlapInput = Math.Clamp(m_fFlapInput, -1, 1);
+		if (flap != 0)
+			m_bFlapsClaimed = false;	// the pilot's flaps now
 	}
 	
 	void ToggleGear(float gear = 0.0, EActionTrigger reason = 0)
@@ -940,10 +996,17 @@ class ADM_AirplaneInput : ScriptComponent
 		if (m_RplComponent && !m_RplComponent.IsOwner())
 			return;
 
+		// whose flaps they are, and the autopilot's flap lever, go out at once: a handover right after has to know
+		bool flapsChanged = AreFlapsClaimed() != m_bSentFlapsClaimed || (m_bFlapsClaimed && m_fFlapInput != m_fSentFlapLever);
 		float now = GetGame().GetWorld().GetWorldTime() / 1000.0;
-		if (now < m_fNextSharePublish)
+		float due = m_fNextSharePublish;
+		if (flapsChanged)
+			due -= SHARE_INTERVAL * 0.75;
+		if (now < due)
 			return;
 		m_fNextSharePublish = now + SHARE_INTERVAL;
+		m_bSentFlapsClaimed = m_bFlapsClaimed;
+		m_fSentFlapLever = m_fFlapInput;
 
 		array<ADM_ControlSurface> surfaces = {};
 		GetControlSurfaces(surfaces);
@@ -955,22 +1018,22 @@ class ADM_AirplaneInput : ScriptComponent
 			angles.Insert(surface.GetAngle());
 		}
 
-		bool changed = Math.AbsFloat(m_fThrustInput - m_fSharedThrust) > 0.001 || m_bParkingBrakeInput != m_bSharedParkingBrake || zeros.Count() != m_aSharedSurfaceZero.Count() || angles.Count() != m_aSharedSurfaceAngle.Count();
+		bool changed = flapsChanged || Math.AbsFloat(m_fThrustInput - m_fSharedThrust) > 0.001 || m_bParkingBrakeInput != m_bSharedParkingBrake || m_bFlapsClaimed != m_bSharedFlapsClaimed || (m_bFlapsClaimed && m_fFlapInput != m_fSharedFlapLever) || zeros.Count() != m_aSharedSurfaceZero.Count() || angles.Count() != m_aSharedSurfaceAngle.Count();
 		for (int i = 0; !changed && i < zeros.Count(); i++)
 			changed = Math.AbsFloat(zeros[i] - m_aSharedSurfaceZero[i]) > 0.01 || Math.AbsFloat(angles[i] - m_aSharedSurfaceAngle[i]) > 0.05;
 		if (!changed)
 			return;
 
 		if (!m_RplComponent || !m_RplComponent.IsProxy())
-			SetSharedLevers(m_fThrustInput, m_bParkingBrakeInput, zeros, angles);
+			SetSharedLevers(m_fThrustInput, m_bParkingBrakeInput, m_fFlapInput, m_bFlapsClaimed, zeros, angles);
 		else
-			Rpc(RpcAsk_ShareLevers, m_fThrustInput, m_bParkingBrakeInput, zeros, angles);
+			Rpc(RpcAsk_ShareLevers, m_fThrustInput, m_bParkingBrakeInput, m_fFlapInput, m_bFlapsClaimed, zeros, angles);
 	}
 
 	// reliable: it is only sent when a lever moves (at most 5 a second), and a lost last message would leave the
 	// server's engines at an old throttle for good
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
-	protected void RpcAsk_ShareLevers(float thrust, bool parkingBrake, array<float> zeros, array<float> angles)
+	protected void RpcAsk_ShareLevers(float thrust, bool parkingBrake, float flapLever, bool flapsClaimed, array<float> zeros, array<float> angles)
 	{
 		// it sends at most 5 a second; the burst is for those a slow connection delivers together
 		if (!m_LeverLimit.TakeNow())
@@ -978,7 +1041,7 @@ class ADM_AirplaneInput : ScriptComponent
 		// from a client: replicated to everyone, so it has to fit this aircraft
 		array<ADM_ControlSurface> surfaces = {};
 		GetControlSurfaces(surfaces);
-		if (!zeros || !angles || zeros.Count() != surfaces.Count() || angles.Count() != surfaces.Count() || !R3D_OwnerMoveCheck.IsUsableNumber(thrust))
+		if (!zeros || !angles || zeros.Count() != surfaces.Count() || angles.Count() != surfaces.Count() || !R3D_OwnerMoveCheck.IsUsableNumber(thrust) || !R3D_OwnerMoveCheck.IsUsableNumber(flapLever))
 			return;
 		foreach (int i, ADM_ControlSurface surface : surfaces)
 		{
@@ -987,14 +1050,16 @@ class ADM_AirplaneInput : ScriptComponent
 			zeros[i] = Math.Clamp(zeros[i], surface.m_fMinAngle, surface.m_fMaxAngle);
 			angles[i] = Math.Clamp(angles[i], surface.m_fMinAngle, surface.m_fMaxAngle);
 		}
-		SetSharedLevers(Math.Clamp(thrust, -1, 1), parkingBrake, zeros, angles);
+		SetSharedLevers(Math.Clamp(thrust, -1, 1), parkingBrake, Math.Clamp(flapLever, -1, 1), flapsClaimed && m_bTrackFlaps, zeros, angles);
 	}
 
 	//! Server: store the shared levers and replicate them
-	protected void SetSharedLevers(float thrust, bool parkingBrake, array<float> zeros, array<float> angles)
+	protected void SetSharedLevers(float thrust, bool parkingBrake, float flapLever, bool flapsClaimed, array<float> zeros, array<float> angles)
 	{
 		m_fSharedThrust = thrust;
 		m_bSharedParkingBrake = parkingBrake;
+		m_fSharedFlapLever = flapLever;
+		m_bSharedFlapsClaimed = flapsClaimed;
 		m_aSharedSurfaceZero.Copy(zeros);
 		m_aSharedSurfaceAngle.Copy(angles);
 		m_bSharedFromElsewhere = m_RplComponent && !m_RplComponent.IsOwner();
@@ -1029,7 +1094,8 @@ class ADM_AirplaneInput : ScriptComponent
 		m_fWheelBrakeInput = 0;
 		m_fHandBrakeInput = 0;
 		m_fTrimModifierInput = 0;
-		m_fFlapInput = 0;	// a held flap switch: the flaps stop where they are
+		if (!m_bFlapsClaimed)
+			m_fFlapInput = 0;	// a held flap switch: the flaps stop where they are
 		m_fIdleGateStart = -1;
 		m_ThrottleLever.Reset();
 	}
@@ -1044,6 +1110,17 @@ class ADM_AirplaneInput : ScriptComponent
 
 		m_fThrustInput = Math.Clamp(m_fSharedThrust, ReverseLimit(), 1);
 		m_bParkingBrakeInput = m_bSharedParkingBrake;
+		if (m_bTrackFlaps)
+		{
+			// the autopilot's flaps go on as they were told; otherwise they stay where they are, whatever this machine's
+			// own lever was last set to
+			m_bFlapsClaimed = m_bSharedFlapsClaimed;
+			m_fFlapInput = 0;
+			if (m_bFlapsClaimed)
+				m_fFlapInput = m_fSharedFlapLever;
+			m_bSentFlapsClaimed = m_bFlapsClaimed;
+			m_fSentFlapLever = m_fFlapInput;
+		}
 		array<ADM_ControlSurface> surfaces = {};
 		GetControlSurfaces(surfaces);
 		if (surfaces.Count() != m_aSharedSurfaceZero.Count() || surfaces.Count() != m_aSharedSurfaceAngle.Count())
