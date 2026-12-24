@@ -1,4 +1,8 @@
 Unreleased (Arma Reforger 1.9.0.42 compatibility)
+Added: Joystick, throttle and pedal support for all airplane controls, a throttle lever axis, trim switches, and airplane controls in the game's Logitech Extreme 3D Pro and Saitek X56 presets, see docs/JOYSTICK.md
+Added: Fire and Eject in the key binding menu
+Changed: With the airplane trimmed, stick movements count from the trimmed position (the smallest analog movement used to drop the trim)
+Changed: Gamepad speed brake is now hold left stick; it shared the A button with throttle down
 Changed: Core no longer holds values, names or files of any one aircraft. Defaults that suited one aircraft are now neutral (payload, reverse thrust, wheel height, cargo and seat positions); set them in your aircraft's prefab
 Changed: The drop run and air support mission templates are general. Missions already placed from them need speeds and attack settings set again, or the aircraft mod's own template
 Added: R3D_AirSupportCatalog, so any aircraft mod can offer an aircraft on the air support radio, see docs/AIR_MISSIONS.md

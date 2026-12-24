@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{F5111781083FD7CE}Configs/System/ControlSchemes/Joystick/Joystick_SaitekProFlightX56Rhino_0_Stick_1_Throttle.conf"
+ Configurations {
+  CONFResourceClass PC {
+  }
+  CONFResourceClass XBOX_ONE : PC {
+  }
+  CONFResourceClass XBOX_SERIES : PC {
+  }
+  CONFResourceClass PS4 : PC {
+  }
+  CONFResourceClass HEADLESS : PC {
+  }
+  CONFResourceClass PS5 : PC {
+  }
+ }
+}
