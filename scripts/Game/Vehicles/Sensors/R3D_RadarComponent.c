@@ -73,6 +73,7 @@ class R3D_RadarComponent : ScriptComponent
 	protected bool m_bStartsOn;
 
 	protected static const float STEP = 0.5;	// seconds between looks at the tracked contact
+	protected static const int MOST_TRIED = 5;		// contacts looked at in one step for one to track
 
 	[RplProp()]
 	protected bool m_bOn;
@@ -100,9 +101,10 @@ class R3D_RadarComponent : ScriptComponent
 		{
 			// radars switched on together do not all scan in the same frame
 			m_fNextScan = Now() + Math.RandomFloat(0, m_fScanTime);
-			GetGame().GetCallqueue().CallLater(Step, STEP * 1000, true);
+			GetGame().GetCallqueue().CallLater(Begin, Math.RandomInt(0, STEP * 1000), false);
 			return;
 		}
+		GetGame().GetCallqueue().Remove(Begin);
 		GetGame().GetCallqueue().Remove(Step);
 		m_aContacts.Clear();
 		DropTrack();
@@ -156,6 +158,11 @@ class R3D_RadarComponent : ScriptComponent
 	protected float Now()
 	{
 		return GetGame().GetWorld().GetWorldTime() * 0.001;
+	}
+
+	protected void Begin()
+	{
+		GetGame().GetCallqueue().CallLater(Step, STEP * 1000, true);
 	}
 
 	protected void Step()
@@ -250,7 +257,7 @@ class R3D_RadarComponent : ScriptComponent
 			hidden.Insert(m_Tracked);
 			DropTrack();
 		}
-		while (!m_Tracked)
+		while (!m_Tracked && hidden.Count() < MOST_TRIED)
 		{
 			R3D_RadarContact next = PickContact(hidden);
 			if (!next)
@@ -263,6 +270,8 @@ class R3D_RadarComponent : ScriptComponent
 			m_Tracked = next;
 			m_fTrackedSince = now;
 		}
+		if (!m_Tracked)
+			return;
 		m_bHidden = false;
 		m_fTrackSeen = now;
 		Seen(m_Tracked, now);
@@ -373,6 +382,7 @@ class R3D_RadarComponent : ScriptComponent
 	override void OnDelete(IEntity owner)
 	{
 		if (GetGame() && GetGame().GetCallqueue())
+			GetGame().GetCallqueue().Remove(Begin);
 			GetGame().GetCallqueue().Remove(Step);
 		super.OnDelete(owner);
 	}
