@@ -341,6 +341,8 @@ class ADM_AirplaneInput : ScriptComponent
 	// Joystick: throttle lever and trim switches
 	protected ref R3D_ThrottleLever m_ThrottleLever = new R3D_ThrottleLever();
 	protected bool m_bStickFromTrim;
+	protected static const float FRAME_GAP = 0.5;	// s without a frame that counts as having lost the aircraft
+	protected float m_fLastFrameTime;
 
 	protected bool IsAutopilotEngaged()
 	{
@@ -359,7 +361,9 @@ class ADM_AirplaneInput : ScriptComponent
 			return;
 		if (autopilot)
 			m_Autopilot.PilotTookOver();
-		m_fIdleGateStart = -1;
+		// a lever resting at idle must not restart the hold that lifts the throttle into reverse
+		if (m_fThrustInput != lever)
+			m_fIdleGateStart = -1;
 		m_fThrustInput = lever;
 	}
 
@@ -378,6 +382,11 @@ class ADM_AirplaneInput : ScriptComponent
 		if (fromTrim == m_bStickFromTrim && pitch == 0 && roll == 0 && yaw == 0)
 			return;
 		m_bStickFromTrim = fromTrim;
+
+		// a parked aircraft's physics sleeps, and its surfaces only move while it is awake
+		Physics physics = GetOwner().GetPhysics();
+		if ((pitch != 0 || roll != 0 || yaw != 0) && physics && !physics.IsActive())
+			physics.SetActive(true);
 
 		array<ADM_ControlSurface> surfaces = {};
 		GetControlSurfaces(surfaces);
@@ -824,6 +833,16 @@ class ADM_AirplaneInput : ScriptComponent
 			m_fThrustInput = 0;
 
 		bool active = IsControlActive();
+		// no frames reach this component while another machine simulates the aircraft, so losing the controls to another
+		// player is only seen afterwards, as a gap: start fresh, or old levers would win over the ones that player left
+		float frameTime = GetGame().GetWorld().GetWorldTime() / 1000.0;
+		if (frameTime - m_fLastFrameTime > FRAME_GAP)
+		{
+			m_bWasControlActive = false;
+			m_bWasSimOwner = false;
+			m_ThrottleLever.Reset();
+		}
+		m_fLastFrameTime = frameTime;
 		// the simulation of the aircraft came (back) to this machine, e.g. to the server when a client pilot got out: carry
 		// on from the levers and trim that pilot left, before this machine publishes its own old ones over them
 		bool simOwner = !m_RplComponent || m_RplComponent.IsOwner();

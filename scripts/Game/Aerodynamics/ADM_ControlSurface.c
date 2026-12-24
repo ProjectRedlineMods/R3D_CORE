@@ -32,6 +32,7 @@ class ADM_ControlSurface
 	float m_fCurAngle = 0;
 	float m_fZeroAngle = 0; // zero input angle, trim
 	bool m_bStickFromTrim;	// a player flies: the stick deflects the surface from its trimmed angle (see Update)
+	protected float m_fTrimReference;	// trimmed angle when the trim modifier was pressed
 	
 	void ResetZeroAngle()
 	{
@@ -57,8 +58,12 @@ class ADM_ControlSurface
 		
 		// A stick that is a little off centre asks for a little more or less than the trimmed angle. Counted from 0, the
 		// slightest movement of an analog stick dropped all the trim. Full stick is the full angle either way.
-		if (input != 0 && m_bAutoZero && m_bStickFromTrim && !trim)
-			targetAngle += m_fZeroAngle * (1 - Math.AbsFloat(input));
+		// While the trim modifier moves the trim, the angle it had before stays the reference: following the moving trim
+		// would feed back, and dropping it would pull the trim back the moment the modifier is pressed.
+		if (!trim || input == 0)
+			m_fTrimReference = m_fZeroAngle;
+		if (input != 0 && m_bAutoZero && m_bStickFromTrim)
+			targetAngle += m_fTrimReference * (1 - Math.AbsFloat(input));
 
 		// trim moves the neutral angle only while the stick is deflected: with the stick released and the trim still
 		// held, moving both by the same step never closed the gap, and the trim ran away to its limit

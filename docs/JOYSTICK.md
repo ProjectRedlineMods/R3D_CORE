@@ -23,6 +23,9 @@ axis, sensitivity, offset, dead zones and curve.
   buttons, the autopilot and the other pilot seat can still set the throttle; the lever takes it back when it moves again.
 - Reverse thrust: lever to idle, then hold *Thrust Decrease* on the ground.
 - **Rudder** and **Steer** (nose wheel) are separate rows. Bind both to the same pedals or twist.
+- Capturing an axis binds only the half you moved (`axis0+` or `axis0-`), so bind both directions of pitch, roll and rudder.
+  Picking it from the list in the advanced window can set the inversion the wrong way for roll, rudder and steering: if the
+  aircraft turns the wrong way, switch *Invert* on both rows. For the throttle lever pick the axis without + or -.
 - **Trim** has its own rows (nose up and down, roll, yaw) for a hat or switch. Stick movements count from the trimmed
   position.
 
