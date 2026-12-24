@@ -1,0 +1,15 @@
+MetaFileClass {
+ Name "{6A7D20F4C1E5A012}PrefabsEditable/R3D/Radar/E_R3D_GroundRadar_US.et"
+ Configurations {
+  EntityTemplateResourceClass PC {
+  }
+  EntityTemplateResourceClass XBOX_ONE : PC {
+  }
+  EntityTemplateResourceClass XBOX_SERIES : PC {
+  }
+  EntityTemplateResourceClass PS4 : PC {
+  }
+  EntityTemplateResourceClass HEADLESS : PC {
+  }
+ }
+}

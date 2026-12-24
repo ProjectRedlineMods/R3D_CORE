@@ -1,6 +1,22 @@
 SCR_EditorModeEntity : "{E56F54E533ACE527}Prefabs/Editor/Modes/EditorModeBase.et" {
  ID "54F0A77282A3AA3B"
  components {
+  SCR_AttributesManagerEditorComponent "{54C8DACDCD4AE14E}" {
+   m_AttributeLists {
+    SCR_EditorAttributeList "{6A7D20F4C1E50301}" {
+     m_aAttributes {
+      R3D_RadarOnEditorAttribute "{6A7D20F4C1E50302}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6A7D20F4C1E50303}" {
+        Name "Radar on"
+        Description "The radar searches for aircraft while it is on. Aircraft with a warning receiver can hear it."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{D0F3CE0C63A5AEBB}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Checkbox.layout"
+      }
+     }
+    }
+   }
+  }
   SCR_PlacingEditorComponent "{5145484399BAA2E7}" {
    m_Registries {
     SCR_PlaceableEntitiesRegistry "{5E4428E5C7188A3C}" : "{C83A53726A0146F3}Configs/Editor/PlaceableEntities/R3DCORE_Props.conf" {
