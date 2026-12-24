@@ -129,6 +129,9 @@ class R3D_WindshieldRainComponent : R3D_AircraftFrameComponent
 	[Attribute("", UIWidgets.Object, "Overlay meshes on the glass")]
 	protected ref array<ref R3D_RainSurface> m_aSurfaces;
 
+	[Attribute("0 0 0", UIWidgets.EditBox, "Moves every overlay mesh, aircraft space (m): for a longer or shorter version of an aircraft that shares the windshield")]
+	protected vector m_vMeshOffset;
+
 	[Attribute("", UIWidgets.Object, "Windshield wipers (none on aircraft without them)")]
 	protected ref array<ref R3D_WindshieldWiper> m_aWipers;
 
@@ -290,6 +293,8 @@ class R3D_WindshieldRainComponent : R3D_AircraftFrameComponent
 		owner.AddChild(e, pivot, EAddChildFlags.AUTO_TRANSFORM);
 		vector mat[4];
 		Math3D.MatrixIdentity4(mat);
+		if (bone.IsEmpty())
+			mat[3] = m_vMeshOffset;
 		e.SetLocalTransform(mat);
 		e.Update();
 		return e;
