@@ -1,0 +1,8 @@
+GenericEntity : "{6A7D20F4C1E5A001}Prefabs/Structures/R3D/Radar/R3D_GroundRadar_Base.et" {
+ ID "F0DBA538AC2A0552"
+ components {
+  FactionAffiliationComponent "{6A7D20F4C1E50001}" {
+   "faction affiliation" "USSR"
+  }
+ }
+}
