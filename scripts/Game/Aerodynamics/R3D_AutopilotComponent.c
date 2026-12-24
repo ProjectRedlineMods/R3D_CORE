@@ -526,7 +526,7 @@ class R3D_AutopilotComponent : R3D_AutopilotLanding
 		if (f.m_bAim && R3D_TestSwitch.IsOn("r3dApAimDebug") && GetGame().GetWorld().GetWorldTime() > m_fAimDbgAt)
 		{
 			m_fAimDbgAt = GetGame().GetWorld().GetWorldTime() + 1000;
-			Print(string.Format("R3D_AutopilotComponent AIMDBG: hdgErr %1 bankFF %2 bias %3 target %4 limit %5 want %6 f.m_fRoll %7 f.m_fStallEase %8 pull %9", hdgErr, bankFF, m_fAimBankBias, bankTarget, bankLimit, m_fWantBank, f.m_fRoll, f.m_fStallEase, AimPullingLocal()), LogLevel.NORMAL);
+			Print(string.Format("R3D_AutopilotComponent AIMDBG: hdgErr %1 bankFF %2 bias %3 target %4 limit %5 want %6 roll %7 stallEase %8 pull %9", hdgErr, bankFF, m_fAimBankBias, bankTarget, bankLimit, m_fWantBank, f.m_fRoll, f.m_fStallEase, AimPullingLocal()), LogLevel.NORMAL);
 		}
 		// upset (taken over far past the bank limit, or banked in a steep dive): wings level first, with the elevator
 		// unloaded; only then the attitude and climb loops pull. Pulling (or pushing) at 60-80 deg of bank turned the

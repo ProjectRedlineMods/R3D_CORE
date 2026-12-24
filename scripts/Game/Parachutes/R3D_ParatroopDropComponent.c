@@ -223,9 +223,9 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		if (!anyOpen)
 			return "#R3D-UI_NoExitOpen";
 		if (HeightAboveGround() < m_fMinHeight)
-			return WidgetManager.Translate("#R3D-UI_TooLowToJump", m_fMinHeight);
+			return R3D_Reason.Make("#R3D-UI_TooLowToJump", m_fMinHeight);
 		if (Airspeed() > m_fMaxSpeed)
-			return WidgetManager.Translate("#R3D-UI_TooFastToJump", Math.Round(m_fMaxSpeed * 1.944));
+			return R3D_Reason.Make("#R3D-UI_TooFastToJump", Math.Round(m_fMaxSpeed * 1.944));
 		return "";
 	}
 
@@ -528,9 +528,9 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		if (!HasCargoCanopy())
 			return "#R3D-UI_CargoCanopyNotSetUp2";
 		if (HeightAboveGround() < m_fMinHeight)
-			return WidgetManager.Translate("#R3D-UI_TooLow", Math.Round(HeightAboveGround()), m_fMinHeight);
+			return R3D_Reason.Make("#R3D-UI_TooLow", Math.Round(HeightAboveGround()), m_fMinHeight);
 		if (Airspeed() > m_fMaxSpeed)
-			return WidgetManager.Translate("#R3D-UI_TooFast", Math.Round(Airspeed() * 3.6), Math.Round(m_fMaxSpeed * 3.6));
+			return R3D_Reason.Make("#R3D-UI_TooFast", Math.Round(Airspeed() * 3.6), Math.Round(m_fMaxSpeed * 3.6));
 		// a vehicle with someone in it is simulated by that player's machine: the server could not throw it out cleanly
 		if (CargoHasPeople(LoadedCargo()))
 			return "#R3D-UI_EveryoneOutOfTheCargoFirst";
@@ -991,7 +991,7 @@ class R3D_JumpLightAction : ScriptedUserAction
 			string why = m_Drop.WhyNoJump();
 			if (!why.IsEmpty())
 			{
-				SetCannotPerformReason(why);
+				SetCannotPerformReason(R3D_Reason.Show(why));
 				return false;
 			}
 		}
@@ -1087,7 +1087,7 @@ class R3D_AirdropCargoAction : ScriptedUserAction
 			why = m_Drop.WhyNoAirdrop();
 		if (!why.IsEmpty())
 		{
-			SetCannotPerformReason(why);
+			SetCannotPerformReason(R3D_Reason.Show(why));
 			return false;
 		}
 		return true;

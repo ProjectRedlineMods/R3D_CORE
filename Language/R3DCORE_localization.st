@@ -776,5 +776,59 @@ StringTable {
    Comment "Cockpit and vehicle action texts"
    Modified 346299304
   }
+  CustomStringTableItem "{5C1D2E90C7F9A010}" {
+   Id "R3D-UI_RampDown"
+   Target_en_us "Down"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{5C1D2E90C7F9A011}" {
+   Id "R3D-UI_RampLevel"
+   Target_en_us "Level"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{5C1D2E90C7F9A012}" {
+   Id "R3D-UI_RampClosed"
+   Target_en_us "Closed"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{5C1D2E90C7F9A013}" {
+   Id "R3D-UI_RampOpen"
+   Target_en_us "Open"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{5C1D2E90C7F9A014}" {
+   Id "R3D-UI_RampOpenAirDrop"
+   Target_en_us "Open (air drop)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{5C1D2E90C7F9A015}" {
+   Id "R3D-UI_RampLoading"
+   Target_en_us "Loading Ramps Down"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{5C1D2E90C7F9A016}" {
+   Id "R3D-UI_Ramp"
+   Target_en_us "Ramp"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{5C1D2E90C7F9A017}" {
+   Id "R3D-UI_UpperDoor"
+   Target_en_us "Upper Door"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{5C1D2E90C7F9A018}" {
+   Id "R3D-UI_CargoDoors"
+   Target_en_us "Cargo Doors"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
  }
 }

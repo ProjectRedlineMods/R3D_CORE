@@ -1,6 +1,6 @@
 //! What an attack run knows: its settings, its progress and its stores. One attack is one action, R3D_AirAction_Attack, built up in
 //! layers, a file each: state, targets and safety, release, and the action itself, which plans and flies the runs
-[BaseContainerProps()]
+[BaseContainerProps(insertable: false)]
 class R3D_AirAttackState : R3D_AirAction
 {
 	[Attribute("0", UIWidgets.EditBox, "Speed in the dive, km/h (0: the mission's speed)")]

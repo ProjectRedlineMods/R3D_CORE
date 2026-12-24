@@ -12,6 +12,8 @@ Please read contributing.md before opening any issues or creating pull requests!
 
 ## For aircraft mods
 
+Start with [docs/AIRCRAFT_SETUP.md](docs/AIRCRAFT_SETUP.md): the base prefabs, what to set, and how to join the shared systems.
+
 ### Walking inside an aircraft (cargo bays, ramps)
 
 Soldiers can stand and walk inside a moving aircraft without sliding out. Core switches this on for every vehicle built on vanilla `Wheeled_Base`, keyed on collider names, so an aircraft mod does not need to override `Character_Base`. (An override replaces the whole prefab, so two mods overriding it would switch each other's aircraft off.)

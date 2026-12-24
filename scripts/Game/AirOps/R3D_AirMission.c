@@ -798,13 +798,19 @@ class R3D_AirMissionEntity : GenericEntity
 		return CrewPrefabSide();
 	}
 
+	//! The character that will fly it: the mission's own, else its aircraft's
+	protected ResourceName CrewPrefab()
+	{
+		R3D_AirResupplyAircraft def = R3D_AirResupplyCatalog.FindForPrefab(m_sAircraft);
+		if (m_sCrewPrefab.IsEmpty() && def)
+			return def.m_sCrewPrefab;
+		return m_sCrewPrefab;
+	}
+
 	//! Before a crew is on board: the side its character prefab is on ("" when there is no crew)
 	protected string CrewPrefabSide()
 	{
-		ResourceName crew = m_sCrewPrefab;
-		R3D_AirResupplyAircraft def = R3D_AirResupplyCatalog.FindForPrefab(m_sAircraft);
-		if (crew.IsEmpty() && def)
-			crew = def.m_sCrewPrefab;
+		ResourceName crew = CrewPrefab();
 		string key;
 		Resource res;
 		if (!crew.IsEmpty())
@@ -937,7 +943,12 @@ class R3D_AirMissionEntity : GenericEntity
 		if (id <= 0)
 			return "No requesting player";
 		Faction faction = SCR_FactionManager.SGetFaction(user);
-		string side = GetSide();
+		// the crew that will fly it, not the last flight's
+		string side = m_sFaction;
+		if (side.IsEmpty())
+			side = CrewPrefabSide();
+		if (side.IsEmpty() && !CrewPrefab().IsEmpty())
+			return "This mission's crew has no side";
 		if (!side.IsEmpty() && (!faction || faction.GetFactionKey() != side))
 			return "This mission belongs to another faction";
 		if (!R3D_CrewAccess.IsFit(user))

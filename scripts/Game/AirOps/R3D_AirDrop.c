@@ -237,12 +237,28 @@ class R3D_AirDropSystem : GameSystem
 		if (res && res.IsValid())
 		{
 			IEntityComponentSource src = SCR_BaseContainerTools.FindComponentSource(res, R3D_ParatroopDropComponent);
-			if (src && kind == R3D_EAirDropKind.PARA)
+			BaseContainerList exits;
+			if (src)
+				exits = src.GetObjectArray("m_aExits");
+			bool way;	// an exit for jumpers, or for cargo (with the place it leaves from set)
+			for (int e = 0; exits && e < exits.Count(); e++)
 			{
-				BaseContainerList exits = src.GetObjectArray("m_aExits");
-				can = exits && exits.Count() > 0;
+				bool on;
+				vector from;
+				if (kind == R3D_EAirDropKind.PARA)
+				{
+					exits.Get(e).Get("m_bPersonnel", on);
+					way = way || on;
+					continue;
+				}
+				exits.Get(e).Get("m_bCargo", on);
+				exits.Get(e).Get("m_vCargoOffset", from);
+				if (on && from != vector.Zero)
+					way = true;
 			}
-			else if (src)
+			if (kind == R3D_EAirDropKind.PARA)
+				can = way;
+			else if (way)
 			{
 				IEntityComponentSource slotsSrc = SCR_BaseContainerTools.FindComponentSource(res, SlotManagerComponent);
 				BaseContainerList slots;

@@ -226,7 +226,7 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 		string shown = m_RampStates[idx].DisplayName;
 		if (shown.IsEmpty())
 			shown = m_RampStates[idx].Name;
-		outName = WidgetManager.Translate("#R3D-UI_Set", m_RampName, WidgetManager.Translate(shown));
+		outName = WidgetManager.Translate("#R3D-UI_Set", WidgetManager.Translate(m_RampName), WidgetManager.Translate(shown));
 		return true;
 	}
 	

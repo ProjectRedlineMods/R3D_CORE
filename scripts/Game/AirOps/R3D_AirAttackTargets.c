@@ -1,5 +1,5 @@
 //! Finding what to aim at, and keeping clear of friendly units
-[BaseContainerProps()]
+[BaseContainerProps(insertable: false)]
 class R3D_AirAttackTargets : R3D_AirAttackState
 {
 	[Attribute("0", UIWidgets.ComboBox, "What is attacked", "", ParamEnumArray.FromEnum(R3D_EAirAttackTarget))]

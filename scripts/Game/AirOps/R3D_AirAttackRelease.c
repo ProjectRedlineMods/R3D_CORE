@@ -1,5 +1,5 @@
 //! Release: choosing the group, the trigger, and watching where it went
-[BaseContainerProps()]
+[BaseContainerProps(insertable: false)]
 class R3D_AirAttackRelease : R3D_AirAttackTargets
 {
 	[Attribute("0", UIWidgets.ComboBox, "How the weapon group is fired", "", ParamEnumArray.FromEnum(R3D_EAirAttackWeapon))]

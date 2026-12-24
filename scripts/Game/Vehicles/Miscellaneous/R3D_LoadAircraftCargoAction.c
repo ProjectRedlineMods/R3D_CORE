@@ -114,20 +114,27 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		return closest;
 	}
 	
-	protected IEntity m_Unloader;	// who unloads: they do not stand in their own way
+	static const float UNLOAD_LIFT = 0.6;	// m: the space is looked at from this height up (rough ground is not in the way)
 	protected bool m_bBlocked;
 
 	protected bool BlocksUnload(IEntity e)
 	{
-		if (e == GetOwner() || e == m_Unloader || e.GetParent())
+		if (e == GetOwner() || e.GetParent())
 			return true;
 		if (e.Type().IsInherited(BaseVehicle) || ChimeraCharacter.Cast(e) || e.FindComponent(R3D_LoadableCargoComponent))
 			m_bBlocked = true;
 		return !m_bBlocked;
 	}
 
-	//! A vehicle, a pallet or a person is where the cargo would be set down (the cargo's own size)
-	protected bool IsUnloadBlocked(IEntity user)
+	//! For the trace: everything but the aircraft and what is on it
+	protected bool IsInTheWay(notnull IEntity e, vector start = "0 0 0", vector dir = "0 0 0")
+	{
+		return e.GetRootParent() != GetOwner().GetRootParent();
+	}
+
+	//! Something solid, a vehicle, a pallet or a person is where the cargo would be set down (the cargo's own size)
+	protected bool IsUnloadBlocked()
+	
 	{
 		IEntity cargo = GetCurrentCargo();
 		if (!cargo)
@@ -136,11 +143,22 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		cargo.GetBounds(mins, maxs);
 		cargo.GetWorldTransform(mat);
 		mat[3] = GetOwner().CoordToParent(LoadingPos);
-		m_Unloader = user;
 		m_bBlocked = false;
 		GetGame().GetWorld().QueryEntitiesByOBB(mins, maxs, mat, BlocksUnload);
-		m_Unloader = null;
-		return m_bBlocked;
+		if (m_bBlocked)
+			return true;
+		TraceOBB trace = new TraceOBB();
+		for (int i = 0; i < 3; i++)
+			trace.Mat[i] = mat[i];
+		trace.Mins = mins;
+		trace.Maxs = maxs;
+		trace.Mins[1] = Math.Min(mins[1] + UNLOAD_LIFT, maxs[1] - 0.1);
+		trace.Start = mat[3];
+		trace.Flags = TraceFlags.ENTS;
+		trace.LayerMask = EPhysicsLayerPresets.Projectile;
+		trace.Exclude = cargo;
+		GetGame().GetWorld().TracePosition(trace, IsInTheWay);
+		return trace.TraceEnt != null;
 	}
 
 	override void Init(IEntity pOwnerEntity, GenericComponent pManagerComponent)
@@ -223,7 +241,7 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 
 		if (m_Cargo.GetCargo()) {
 			// down on the ground: half way it would be let go inside the hold
-			if (!IsRampGrounded() || IsUnloadBlocked(pUserEntity))
+			if (!IsRampGrounded() || IsUnloadBlocked())
 				return;
 			IEntity curCargo = m_Cargo.ReleaseCargo();
 			if (curCargo) {
@@ -305,7 +323,7 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		if (GetCurrentCargo())
 		{
 			// unloading: what is loaded, not what stands behind the ramp
-			if (!IsUnloadBlocked(user))
+			if (!IsUnloadBlocked())
 				return true;
 			SetCannotPerformReason("#R3D-UI_ClearTheSpaceBehindTheRamp");
 			return false;
