@@ -199,7 +199,7 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 		R3D_AutopilotComponent ap = R3D_AutopilotComponent.Cast(GetOwner().FindComponent(R3D_AutopilotComponent));
 		if (ap && ap.IsNoBoarding())
 		{
-			SetCannotPerformReason("Crew only");
+			SetCannotPerformReason("#R3D-UI_CrewOnly");
 			return false;
 		}
 		// standing: anyone, from inside or behind it. Moving: the crew
@@ -220,7 +220,7 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 
 		int idx = NextState(CurrentState(), IsMoving());
 		if (idx < 0) return false;
-		outName = string.Format("Set %1: %2", m_RampName, m_RampStates[idx].Name);
+		outName = WidgetManager.Translate("#R3D-UI_Set", m_RampName, m_RampStates[idx].Name);
 		return true;
 	}
 	

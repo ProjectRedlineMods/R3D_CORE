@@ -56,12 +56,12 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 	{
 		if (IsAnyOn())
 		{
-			outName = "Stop Engine";
+			outName = "#R3D-UI_StopEngine";
 			if (idx != -1) outName += string.Format(" %1", idx);
 		}
 		else
 		{
-			outName = "Start Engine";
+			outName = "#R3D-UI_StartEngine";
 			if (idx != -1) outName += string.Format(" %1", idx);
 		}
 		return true;
@@ -72,19 +72,19 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 	protected string WhyNotSwitch()
 	{
 		if (!m_AirplaneController)
-			return "Not available";
+			return "#R3D-UI_NotAvailable";
 		if (IsAnyOn())
 			return "";
 		// one switch for every engine (idx -1) still works for the good ones when another has failed
-		string why = "Not available";
+		string why = "#R3D-UI_NotAvailable";
 		foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
 		{
 			if (idx >= 0 && engine.GetIndex() != idx)
 				continue;
 			if (engine.IsFailed())
-				why = "Engine damaged";
+				why = "#R3D-UI_EngineDamaged";
 			else if (!engine.HasFuel())
-				why = "No fuel";
+				why = "#R3D-UI_NoFuel";
 			else
 			{
 				why = "";
@@ -94,9 +94,9 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 		if (!why.IsEmpty())
 			return why;
 		if (m_eStartNeeds == R3D_EStartNeeds.APU && !m_AirplaneController.GetAPUStatus())
-			return "APU not running";
+			return "#R3D-UI_APUNotRunning";
 		if (m_eStartNeeds == R3D_EStartNeeds.BATTERY && !m_AirplaneController.GetPowerStatus())
-			return "Battery off";
+			return "#R3D-UI_BatteryOff";
 		return "";
 	}
 

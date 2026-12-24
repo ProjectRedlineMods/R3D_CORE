@@ -290,5 +290,485 @@ StringTable {
    Comment "AI air support request form"
    Modified 346299304
   }
+  CustomStringTableItem "{0255C00F780957A2}" {
+   Id "R3D-UI_AISupplyFlight"
+   Target_en_us "AI supply flight"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{AF5A0D0F73AD5BB6}" {
+   Id "R3D-UI_APUNotRunning"
+   Target_en_us "APU not running"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{5871AE4F09B35D22}" {
+   Id "R3D-UI_AirResupplyRadio"
+   Target_en_us "Air resupply radio"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{77F8B54871D9535E}" {
+   Id "R3D-UI_AirdropCargo"
+   Target_en_us "Airdrop cargo"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{51E416CFC9C0539B}" {
+   Id "R3D-UI_AirframeDamage"
+   Target_en_us "%1: airframe damage"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{625D59DD0EE551C9}" {
+   Id "R3D-UI_AlreadyEjecting"
+   Target_en_us "Already ejecting"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{D605B3FDC78F5A63}" {
+   Id "R3D-UI_BatteryOff"
+   Target_en_us "Battery off"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{3F7A66F108485215}" {
+   Id "R3D-UI_BatteryOff2"
+   Target_en_us "Battery Off"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{5C9E5B74B18B50E7}" {
+   Id "R3D-UI_BatteryOn"
+   Target_en_us "Battery On"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{F78BC3712D7C5465}" {
+   Id "R3D-UI_BuildASupplyDepotAtThisBaseFirst"
+   Target_en_us "Build a supply depot at this base first"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{5F8709BA09565320}" {
+   Id "R3D-UI_CannotBeLoaded"
+   Target_en_us "Cannot be loaded"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{E01BD90C28A45509}" {
+   Id "R3D-UI_CargoCanopyNotSetUp"
+   Target_en_us "Cargo canopy not set up (mass per canopy)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{F62C0CE994075DD1}" {
+   Id "R3D-UI_CargoCanopyNotSetUp2"
+   Target_en_us "Cargo canopy not set up"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{1A6374DE21595C25}" {
+   Id "R3D-UI_CargoExitNotSetUp"
+   Target_en_us "Cargo exit not set up (cargo offset)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{FAC538C1BC7F5C67}" {
+   Id "R3D-UI_Caught"
+   Target_en_us "CAUGHT"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{33DDF4354A2B5574}" {
+   Id "R3D-UI_ClearTheSpaceBehindTheRamp"
+   Target_en_us "Clear the space behind the ramp"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{9E9B836A5AD15306}" {
+   Id "R3D-UI_CrewOnly"
+   Target_en_us "Crew only"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{9217D4AF1CE25754}" {
+   Id "R3D-UI_CutAway"
+   Target_en_us "Cut away"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{B8652CC171525FD6}" {
+   Id "R3D-UI_CutAwayHint"
+   Target_en_us "Hold Backspace (gamepad: Y) to cut away. You will fall from here."
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{89E9C3C07CE45D79}" {
+   Id "R3D-UI_Eject"
+   Target_en_us "Eject"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{45C73DA3CFBB57A3}" {
+   Id "R3D-UI_EnemyRadio"
+   Target_en_us "Enemy radio"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{E02120E3890B516B}" {
+   Id "R3D-UI_EngineDamaged"
+   Target_en_us "Engine damaged"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{10C66B2BE2F75077}" {
+   Id "R3D-UI_EveryoneOutFirst"
+   Target_en_us "Everyone out first"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{9A8F37E5F23152BD}" {
+   Id "R3D-UI_EveryoneOutOfTheCargoFirst"
+   Target_en_us "Everyone out of the cargo first"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{06B43F94F4185578}" {
+   Id "R3D-UI_Fast"
+   Target_en_us "Fast"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{850878AC71655FAD}" {
+   Id "R3D-UI_FullBrightness"
+   Target_en_us "Full brightness"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{BD4AB43E76675321}" {
+   Id "R3D-UI_Jump"
+   Target_en_us "Jump"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{550F89A1AC075180}" {
+   Id "R3D-UI_JumpLightCAUTION"
+   Target_en_us "Jump light: CAUTION (red, stand by)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{6AF51F4073DA5A33}" {
+   Id "R3D-UI_JumpLightJUMP"
+   Target_en_us "Jump light: JUMP (green, free jump for %1)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{F895A34D028853D4}" {
+   Id "R3D-UI_JumpLightJUMP2"
+   Target_en_us "Jump light: JUMP (green, sends %1)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{B0F4F36F4B125ECA}" {
+   Id "R3D-UI_JumpLightOff"
+   Target_en_us "Jump light: Off"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{7D4E84198FFB5FF2}" {
+   Id "R3D-UI_JumpModeFreeJump"
+   Target_en_us "Jump mode: Free jump (each jumper goes on green)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{E05DD04202085123}" {
+   Id "R3D-UI_JumpModeLoadmaster"
+   Target_en_us "Jump mode: Loadmaster (green sends the stick)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{BD0043BE4D2557CA}" {
+   Id "R3D-UI_LoadCargo"
+   Target_en_us "Load Cargo (%1)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{253C9DACC3A950E0}" {
+   Id "R3D-UI_LoadVehicle"
+   Target_en_us "Load Vehicle (None)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{2005692944FD50E9}" {
+   Id "R3D-UI_LoadVehicle2"
+   Target_en_us "Load Vehicle (Unknown)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{1D892E678C905856}" {
+   Id "R3D-UI_LoadVehicle3"
+   Target_en_us "Load Vehicle (%1)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{7A013F0C8E7B52AA}" {
+   Id "R3D-UI_Lower"
+   Target_en_us "Lower %1"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{D5E5ADF3F5A95D88}" {
+   Id "R3D-UI_LowerLandingGear"
+   Target_en_us "Lower Landing Gear"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{837DAF105AB55493}" {
+   Id "R3D-UI_LowerTheRamp"
+   Target_en_us "Lower the ramp"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{D7B4BE1ADC0F541D}" {
+   Id "R3D-UI_MFDBrightnessDown"
+   Target_en_us "MFD Brightness Down (%1)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{D7B4BE1ADC0F541E}" {
+   Id "R3D-UI_MFDBrightnessUp"
+   Target_en_us "MFD Brightness Up (%1)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{84F585029E255322}" {
+   Id "R3D-UI_MinimumBrightness"
+   Target_en_us "Minimum brightness"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{5D44A3FBC95F56F6}" {
+   Id "R3D-UI_NoCargoLoaded"
+   Target_en_us "No cargo loaded"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{37E4A9C5212B588E}" {
+   Id "R3D-UI_NoExitOpen"
+   Target_en_us "No exit open (open a paratroop door or lower the ramp)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{34BA313375FD53EB}" {
+   Id "R3D-UI_NoFuel"
+   Target_en_us "No fuel"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{AE42407AD2A554B7}" {
+   Id "R3D-UI_NoWiperControl"
+   Target_en_us "No wiper control"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{AB12019022055DA4}" {
+   Id "R3D-UI_NotAvailable"
+   Target_en_us "Not available"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{44241276541F5611}" {
+   Id "R3D-UI_NotConscious"
+   Target_en_us "Not conscious"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{9CFB929064B552E2}" {
+   Id "R3D-UI_NotInAnEjectionSeat"
+   Target_en_us "Not in an ejection seat"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{7C5FFACDA62A5515}" {
+   Id "R3D-UI_NotInFlight"
+   Target_en_us "Not in flight"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{032CBFA8011C5E05}" {
+   Id "R3D-UI_NotOnTheGround"
+   Target_en_us "Not on the ground"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{96CC0F65CBD05A5D}" {
+   Id "R3D-UI_NothingToLoad"
+   Target_en_us "Nothing to load"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{877FA0442EE55E01}" {
+   Id "R3D-UI_Off"
+   Target_en_us "Off"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{30B6BC77C4E15BF8}" {
+   Id "R3D-UI_OnlyFromInsideTheAircraft"
+   Target_en_us "Only from inside the aircraft"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{D82F263CF3DF5BE0}" {
+   Id "R3D-UI_OverMaximumPayload"
+   Target_en_us "Over maximum payload"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{6C1B9867BE315A26}" {
+   Id "R3D-UI_Overstress"
+   Target_en_us "OVERSTRESS"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{C7552BC4FCC850BF}" {
+   Id "R3D-UI_PilotsOnly"
+   Target_en_us "Pilots only"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{BF68C7AB43B75BEF}" {
+   Id "R3D-UI_Raise"
+   Target_en_us "Raise %1"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{4E464E10F67254D2}" {
+   Id "R3D-UI_RaiseLandingGear"
+   Target_en_us "Raise Landing Gear"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{9B4355B3BDE8548E}" {
+   Id "R3D-UI_Set"
+   Target_en_us "Set %1: %2"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{80A9ADB6AE985B1F}" {
+   Id "R3D-UI_Slow"
+   Target_en_us "Slow"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{C3B11ABE864D5E86}" {
+   Id "R3D-UI_StartAPU"
+   Target_en_us "Start APU"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{4084DCF8C4E15192}" {
+   Id "R3D-UI_StartEngine"
+   Target_en_us "Start Engine"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{CB6E34F357CB5B06}" {
+   Id "R3D-UI_StopAPU"
+   Target_en_us "Stop APU"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{566AD23685B45A35}" {
+   Id "R3D-UI_StopEngine"
+   Target_en_us "Stop Engine"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{51BA65C6D5F55C26}" {
+   Id "R3D-UI_StopTheAircraftFirst"
+   Target_en_us "Stop the aircraft first"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{3C01C9B004005F67}" {
+   Id "R3D-UI_TheLoadmasterSendsTheStick"
+   Target_en_us "The loadmaster sends the stick"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{7C06FD4CAF215D84}" {
+   Id "R3D-UI_TheResupplyRadioCanOnlyBeBuiltAtABas"
+   Target_en_us "The resupply radio can only be built at a base"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{58B78E7C64325FE9}" {
+   Id "R3D-UI_TheResupplyRadioCanOnlyBeBuiltAtABas2"
+   Target_en_us "The resupply radio can only be built at a base with a runway"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{34FBA07715DD53AC}" {
+   Id "R3D-UI_TooFastToJump"
+   Target_en_us "Too fast to jump (%1 kt or less)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{138903C6689B5D9A}" {
+   Id "R3D-UI_TooLow"
+   Target_en_us "Too low (%1 m, at least %2 m)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{288BB4F3709B53C2}" {
+   Id "R3D-UI_TooLowToJump"
+   Target_en_us "Too low to jump (%1 m above ground needed)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{B495A16F3AE15ECB}" {
+   Id "R3D-UI_TurnSeatToFace"
+   Target_en_us "Turn seat to face %1"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{30EC25DBA84E5475}" {
+   Id "R3D-UI_UnderWater"
+   Target_en_us "Under water"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{1D35ECC045975ED0}" {
+   Id "R3D-UI_UnloadVehicle"
+   Target_en_us "Unload Vehicle"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{F31E3E0320FC598A}" {
+   Id "R3D-UI_WaitForTheGreenLight"
+   Target_en_us "Wait for the green light"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{D1B867D2ED7C5345}" {
+   Id "R3D-UI_Wipers"
+   Target_en_us "Wipers: %1 (now %2)"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{0E3BFFA57CCF559E}" {
+   Id "R3D-UI_WipersOff"
+   Target_en_us "Wipers Off"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{204286A1A8CF5038}" {
+   Id "R3D-UI_WipersOn"
+   Target_en_us "Wipers On"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
  }
 }

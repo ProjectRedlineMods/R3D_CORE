@@ -182,18 +182,18 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 	{
 		int seat = SeatOf(character);
 		if (seat < 0)
-			return "Not in an ejection seat";
+			return "#R3D-UI_NotInAnEjectionSeat";
 		if (IsSeatUsed(seat) || m_aQueue.Contains(seat))
-			return "Already ejecting";
+			return "#R3D-UI_AlreadyEjecting";
 		CharacterControllerComponent ctl = CharacterControllerComponent.Cast(character.FindComponent(CharacterControllerComponent));
 		if (!ctl || ctl.GetLifeState() != ECharacterLifeState.ALIVE)
-			return "Not conscious";
+			return "#R3D-UI_NotConscious";
 		vector pos = character.GetOrigin();
 		BaseWorld world = GetOwner().GetWorld();
 		if (world.IsOcean() && pos[1] < world.GetOceanHeight(pos[0], pos[2]))
-			return "Under water";
+			return "#R3D-UI_UnderWater";
 		if (!m_bOnGround && HeightAboveGround() < 5)
-			return "Not on the ground";
+			return "#R3D-UI_NotOnTheGround";
 		return "";
 	}
 
@@ -626,7 +626,7 @@ class R3D_EjectAction : ScriptedUserAction
 
 	override bool GetActionNameScript(out string outName)
 	{
-		outName = "Eject";
+		outName = "#R3D-UI_Eject";
 		return true;
 	}
 

@@ -300,7 +300,7 @@ class R3D_TurnSeatAction : CompartmentUserAction
 		string facing = swivel.GetTurnName(swivel.FindSeat(GetCompartmentSlot().GetCompartmentUniqueName()), m_bRight);
 		if (facing.IsEmpty())
 			return false;
-		outName = "Turn seat to face " + facing;
+		outName = WidgetManager.Translate("#R3D-UI_TurnSeatToFace", facing);
 		return true;
 	}
 

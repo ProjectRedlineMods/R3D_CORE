@@ -14,9 +14,9 @@ class R3D_ToggleAircraftAPU : ScriptedUserAction
 	protected string WhyNotSwitch()
 	{
 		if (!m_AirplaneController)
-			return "Not available";
+			return "#R3D-UI_NotAvailable";
 		if (!m_AirplaneController.GetAPUStatus() && !m_AirplaneController.GetPowerStatus())
-			return "Battery off";
+			return "#R3D-UI_BatteryOff";
 		return "";
 	}
 
@@ -32,11 +32,11 @@ class R3D_ToggleAircraftAPU : ScriptedUserAction
 	{
 		if (m_AirplaneController.GetAPUStatus())
 		{
-			outName = "Stop APU";
+			outName = "#R3D-UI_StopAPU";
 		}
 		else
 		{
-			outName = "Start APU";
+			outName = "#R3D-UI_StartAPU";
 		}
 		return true;
 	}

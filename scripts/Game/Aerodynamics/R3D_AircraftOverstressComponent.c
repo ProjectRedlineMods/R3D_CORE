@@ -527,7 +527,7 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 			limit = GetNegativeGLimit();
 		string text = string.Format("%1 g (limit %2 g)", m_fLoad.ToString(-1, 1), limit.ToString(-1, 1));
 		if (over)
-			SCR_HintManagerComponent.ShowCustomHint(text + ": airframe damage", "OVERSTRESS", 2, false);
+			SCR_HintManagerComponent.ShowCustomHint(WidgetManager.Translate("#R3D-UI_AirframeDamage", text), "#R3D-UI_Overstress", 2, false);
 		else
 			SCR_HintManagerComponent.ShowCustomHint(text, "G LIMIT", 2, true);
 	}

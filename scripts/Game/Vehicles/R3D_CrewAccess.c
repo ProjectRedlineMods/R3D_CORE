@@ -106,7 +106,7 @@ class R3D_CrewAccess
 	static string WhyNot(IEntity aircraft, IEntity user, R3D_ECrewRole role)
 	{
 		if (!aircraft || !IsFit(user))
-			return "Not available";
+			return "#R3D-UI_NotAvailable";
 		if (role == R3D_ECrewRole.ANYONE)
 		{
 			if (!IsMoving(aircraft))
@@ -117,16 +117,16 @@ class R3D_CrewAccess
 		if (PilotCompartmentSlot.Cast(seat))
 			return "";
 		if (role == R3D_ECrewRole.PILOT)
-			return "Pilots only";
+			return "#R3D-UI_PilotsOnly";
 		ADM_AirplaneControllerComponent controller = ControllerOf(aircraft);
 		if (!seat)
 		{
 			if (controller && controller.IsInCabin(user))
 				return "";
-			return "Only from inside the aircraft";
+			return "#R3D-UI_OnlyFromInsideTheAircraft";
 		}
 		if (role == R3D_ECrewRole.ABOARD || !controller || controller.IsCrewSeat(seat))
 			return "";
-		return "Crew only";
+		return "#R3D-UI_CrewOnly";
 	}
 }

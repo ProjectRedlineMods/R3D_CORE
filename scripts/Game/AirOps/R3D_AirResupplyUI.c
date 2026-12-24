@@ -22,7 +22,7 @@ class R3D_AirResupplyOpenAction : ScriptedUserAction
 		FactionAffiliationComponent fac = FactionAffiliationComponent.Cast(GetOwner().FindComponent(FactionAffiliationComponent));
 		if (own && fac && fac.GetAffiliatedFaction() && fac.GetAffiliatedFaction() != own)
 		{
-			SetCannotPerformReason("Enemy radio");
+			SetCannotPerformReason("#R3D-UI_EnemyRadio");
 			return false;
 		}
 		return true;
@@ -47,7 +47,7 @@ class R3D_AirResupplyOpenAction : ScriptedUserAction
 
 	override bool GetActionNameScript(out string outName)
 	{
-		outName = "Air resupply radio";
+		outName = "#R3D-UI_AirResupplyRadio";
 		return true;
 	}
 }
@@ -172,7 +172,7 @@ modded class SCR_PlayerController
 			return;
 		R3D_AirResupplyStationComponent station = R3D_AirResupplyStationComponent.Cast(Replication.FindItem(stationId));
 		R3D_AirResupplySystem sys = R3D_AirResupplySystem.Get();
-		string why = "Not available";
+		string why = "#R3D-UI_NotAvailable";
 		if (station && sys)
 			why = sys.RequestFlight(GetPlayerId(), station);
 		if (why.IsEmpty())

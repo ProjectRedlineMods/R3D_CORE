@@ -43,10 +43,10 @@ class R3D_WiperModeAction : ScriptedUserAction
 	protected static string ModeName(int mode)
 	{
 		if (mode == 1)
-			return "Slow";
+			return "#R3D-UI_Slow";
 		if (mode == 2)
-			return "Fast";
-		return "Off";
+			return "#R3D-UI_Fast";
+		return "#R3D-UI_Off";
 	}
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
@@ -62,12 +62,12 @@ class R3D_WiperModeAction : ScriptedUserAction
 		if (m_iMaxMode <= 1)
 		{
 			if (next == 0)
-				outName = "Wipers Off";
+				outName = "#R3D-UI_WipersOff";
 			else
-				outName = "Wipers On";
+				outName = "#R3D-UI_WipersOn";
 			return true;
 		}
-		outName = string.Format("Wipers: %1 (now %2)", ModeName(next), ModeName(GetMode(m_Signals, m_sSignal)));
+		outName = WidgetManager.Translate("#R3D-UI_Wipers", WidgetManager.Translate(ModeName(next)), WidgetManager.Translate(ModeName(GetMode(m_Signals, m_sSignal))));
 		return true;
 	}
 
@@ -75,7 +75,7 @@ class R3D_WiperModeAction : ScriptedUserAction
 	{
 		if (!m_Controller || !m_Signals)
 		{
-			SetCannotPerformReason("No wiper control");
+			SetCannotPerformReason("#R3D-UI_NoWiperControl");
 			return false;
 		}
 		R3D_ECrewRole who = R3D_ECrewRole.ABOARD;

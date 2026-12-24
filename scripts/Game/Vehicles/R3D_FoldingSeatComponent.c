@@ -219,9 +219,9 @@ class R3D_FoldSeatAction : ScriptedUserAction
 	{
 		R3D_FoldingSeatComponent seat = GetSeat();
 		if (seat && seat.IsLowered())
-			outName = "Raise " + m_sSeatName;
+			outName = WidgetManager.Translate("#R3D-UI_Raise", m_sSeatName);
 		else
-			outName = "Lower " + m_sSeatName;
+			outName = WidgetManager.Translate("#R3D-UI_Lower", m_sSeatName);
 		return true;
 	}
 

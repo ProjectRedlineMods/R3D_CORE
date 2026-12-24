@@ -193,7 +193,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	string WhyNoPassengerJump()
 	{
 		if (m_bNeedsGreenLight && m_eJumpLight != R3D_EJumpLight.GREEN)
-			return "Wait for the green light";
+			return "#R3D-UI_WaitForTheGreenLight";
 		return WhyNoJump();
 	}
 
@@ -201,7 +201,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	string WhyNoOwnJump()
 	{
 		if (m_eJumpMode == R3D_EJumpMode.LOADMASTER)
-			return "The loadmaster sends the stick";
+			return "#R3D-UI_TheLoadmasterSendsTheStick";
 		return WhyNoPassengerJump();
 	}
 
@@ -221,11 +221,11 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			}
 		}
 		if (!anyOpen)
-			return "No exit open (open a paratroop door or lower the ramp)";
+			return "#R3D-UI_NoExitOpen";
 		if (HeightAboveGround() < m_fMinHeight)
-			return string.Format("Too low to jump (%1 m above ground needed)", m_fMinHeight);
+			return WidgetManager.Translate("#R3D-UI_TooLowToJump", m_fMinHeight);
 		if (Airspeed() > m_fMaxSpeed)
-			return string.Format("Too fast to jump (%1 kt or less)", Math.Round(m_fMaxSpeed * 1.944));
+			return WidgetManager.Translate("#R3D-UI_TooFastToJump", Math.Round(m_fMaxSpeed * 1.944));
 		return "";
 	}
 
@@ -517,23 +517,23 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	string WhyNoAirdrop()
 	{
 		if (!LoadedCargo())
-			return "No cargo loaded";
+			return "#R3D-UI_NoCargoLoaded";
 		if (!CargoExit())
-			return "Lower the ramp";
+			return "#R3D-UI_LowerTheRamp";
 		if (CargoExit().m_vCargoOffset == vector.Zero)	// a prefab error: the load would be let go inside the aircraft
-			return "Cargo exit not set up (cargo offset)";
+			return "#R3D-UI_CargoExitNotSetUp";
 		// a prefab error, caught here before the cargo is released: DropCargo divides by it for the canopy area
 		if (m_fMassPerCanopy <= 0)
-			return "Cargo canopy not set up (mass per canopy)";
+			return "#R3D-UI_CargoCanopyNotSetUp";
 		if (!HasCargoCanopy())
-			return "Cargo canopy not set up";
+			return "#R3D-UI_CargoCanopyNotSetUp2";
 		if (HeightAboveGround() < m_fMinHeight)
-			return string.Format("Too low (%1 m, at least %2 m)", Math.Round(HeightAboveGround()), m_fMinHeight);
+			return WidgetManager.Translate("#R3D-UI_TooLow", Math.Round(HeightAboveGround()), m_fMinHeight);
 		if (Airspeed() > m_fMaxSpeed)
 			return string.Format("Too fast (%1 km/h, at most %2 km/h)", Math.Round(Airspeed() * 3.6), Math.Round(m_fMaxSpeed * 3.6));
 		// a vehicle with someone in it is simulated by that player's machine: the server could not throw it out cleanly
 		if (CargoHasPeople(LoadedCargo()))
-			return "Everyone out of the cargo first";
+			return "#R3D-UI_EveryoneOutOfTheCargoFirst";
 		return "";
 	}
 
@@ -944,7 +944,7 @@ class R3D_ParachuteJumpAction : ScriptedUserAction
 
 	override bool GetActionNameScript(out string outName)
 	{
-		outName = "Jump";
+		outName = "#R3D-UI_Jump";
 		return true;
 	}
 
@@ -1001,13 +1001,13 @@ class R3D_JumpLightAction : ScriptedUserAction
 	override bool GetActionNameScript(out string outName)
 	{
 		if (m_eSetTo == R3D_EJumpLight.GREEN && m_Drop.GetJumpMode() == R3D_EJumpMode.FREE)
-			outName = string.Format("Jump light: JUMP (green, free jump for %1)", m_Drop.CountPassengers());
+			outName = WidgetManager.Translate("#R3D-UI_JumpLightJUMP", m_Drop.CountPassengers());
 		else if (m_eSetTo == R3D_EJumpLight.GREEN)
-			outName = string.Format("Jump light: JUMP (green, sends %1)", m_Drop.CountPassengers());
+			outName = WidgetManager.Translate("#R3D-UI_JumpLightJUMP2", m_Drop.CountPassengers());
 		else if (m_eSetTo == R3D_EJumpLight.RED)
-			outName = "Jump light: CAUTION (red, stand by)";
+			outName = "#R3D-UI_JumpLightCAUTION";
 		else
-			outName = "Jump light: Off";
+			outName = "#R3D-UI_JumpLightOff";
 		return true;
 	}
 
@@ -1049,9 +1049,9 @@ class R3D_JumpModeAction : ScriptedUserAction
 	override bool GetActionNameScript(out string outName)
 	{
 		if (m_eSetTo == R3D_EJumpMode.FREE)
-			outName = "Jump mode: Free jump (each jumper goes on green)";
+			outName = "#R3D-UI_JumpModeFreeJump";
 		else
-			outName = "Jump mode: Loadmaster (green sends the stick)";
+			outName = "#R3D-UI_JumpModeLoadmaster";
 		return true;
 	}
 
@@ -1095,7 +1095,7 @@ class R3D_AirdropCargoAction : ScriptedUserAction
 
 	override bool GetActionNameScript(out string outName)
 	{
-		outName = "Airdrop cargo";
+		outName = "#R3D-UI_AirdropCargo";
 		return true;
 	}
 

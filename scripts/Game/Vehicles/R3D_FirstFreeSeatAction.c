@@ -57,7 +57,7 @@ class R3D_FirstFreeSeatAction : ScriptedUserAction
 	{
 		if (R3D_NoBoarding.Blocks(GetOwner()))
 		{
-			SetCannotPerformReason("AI supply flight");
+			SetCannotPerformReason("#R3D-UI_AISupplyFlight");
 			return false;
 		}
 		if (!FindFreeSeat(user))

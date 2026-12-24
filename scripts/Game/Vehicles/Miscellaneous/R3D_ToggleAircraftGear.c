@@ -23,11 +23,11 @@ class R3D_ToggleAircraftGearAction : ScriptedUserAction
 		
 		if (GearDeployed)
 		{
-			outName = "Raise Landing Gear";
+			outName = "#R3D-UI_RaiseLandingGear";
 		}
 		else
 		{
-			outName = "Lower Landing Gear";
+			outName = "#R3D-UI_LowerLandingGear";
 		}
 		return true;
 	}

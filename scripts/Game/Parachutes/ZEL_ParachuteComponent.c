@@ -1382,7 +1382,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		{
 			m_bCaughtHint = true;
 			if (jumper == SCR_PlayerController.GetLocalControlledEntity())
-				SCR_HintManagerComponent.ShowCustomHint("Hold Backspace (gamepad: Y) to cut away. You will fall from here.", "CAUGHT", 10, true);
+				SCR_HintManagerComponent.ShowCustomHint("#R3D-UI_CutAwayHint", "#R3D-UI_Caught", 10, true);
 		}
 		return true;
 	}
@@ -1966,7 +1966,7 @@ class R3D_CutAwayAction : ScriptedUserAction
 
 	override bool GetActionNameScript(out string outName)
 	{
-		outName = "Cut away";
+		outName = "#R3D-UI_CutAway";
 		return true;
 	}
 

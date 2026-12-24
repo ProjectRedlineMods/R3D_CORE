@@ -241,21 +241,21 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 	override bool GetActionNameScript(out string outName)
 	{
 		if (GetCurrentCargo()) {
-			outName = "Unload Vehicle";
+			outName = "#R3D-UI_UnloadVehicle";
 			return true;
 		}
 		
 		loadTarget = GetBestTarget();
-		outName = "Load Vehicle (None)";
+		outName = "#R3D-UI_LoadVehicle";
 		if (loadTarget) {
 			SCR_EditableVehicleComponent editinfo = SCR_EditableVehicleComponent.Cast(loadTarget.FindComponent(SCR_EditableVehicleComponent));
 			R3D_LoadableCargoComponent cargo = R3D_LoadableCargoComponent.Cast(loadTarget.FindComponent(R3D_LoadableCargoComponent));
 			if (editinfo)
-				outName = string.Format("Load Vehicle (%1)", editinfo.GetDisplayName());
+				outName = WidgetManager.Translate("#R3D-UI_LoadVehicle3", editinfo.GetDisplayName());
 			else if (cargo)
-				outName = string.Format("Load Cargo (%1)", cargo.GetDisplayName());
+				outName = WidgetManager.Translate("#R3D-UI_LoadCargo", cargo.GetDisplayName());
 			else
-				outName = "Load Vehicle (Unknown)";
+				outName = "#R3D-UI_LoadVehicle2";
 		}
 		
 		return true;
@@ -266,14 +266,14 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 	{
 		if (R3D_NoBoarding.Blocks(GetOwner()))
 		{
-			SetCannotPerformReason("AI supply flight");
+			SetCannotPerformReason("#R3D-UI_AISupplyFlight");
 			return false;
 		}
 		string who = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.ANYONE);
 		if (who.IsEmpty() && IsInFlight())
-			who = "Not in flight";
+			who = "#R3D-UI_NotInFlight";
 		if (who.IsEmpty() && R3D_CrewAccess.IsMoving(GetOwner()))
-			who = "Stop the aircraft first";
+			who = "#R3D-UI_StopTheAircraftFirst";
 		if (!who.IsEmpty())
 		{
 			SetCannotPerformReason(who);
@@ -288,7 +288,7 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 			// unloading: what is loaded, not what stands behind the ramp
 			if (!IsUnloadBlocked())
 				return true;
-			SetCannotPerformReason("Clear the space behind the ramp");
+			SetCannotPerformReason("#R3D-UI_ClearTheSpaceBehindTheRamp");
 			return false;
 		}
 		IEntity target = GetBestTarget();
@@ -304,7 +304,7 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		R3D_AircraftMassComponent weight = R3D_AircraftMassComponent.Cast(GetOwner().GetRootParent().FindComponent(R3D_AircraftMassComponent));
 		if (weight && target.GetPhysics() && !weight.CanCarry(target.GetPhysics().GetMass()))
 		{
-			SetCannotPerformReason("Over maximum payload");
+			SetCannotPerformReason("#R3D-UI_OverMaximumPayload");
 			return false;
 		}
 		return true;

@@ -26,11 +26,11 @@ class R3D_ToggleAircraftPower : ScriptedUserAction
 	{
 		if (m_AirplaneController.GetPowerStatus())
 		{
-			outName = "Battery Off";
+			outName = "#R3D-UI_BatteryOff2";
 		}
 		else
 		{
-			outName = "Battery On";
+			outName = "#R3D-UI_BatteryOn";
 		}
 		return true;
 	}
