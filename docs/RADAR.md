@@ -1,0 +1,83 @@
+# Ground radar and radar warning (Arma Reforger, Enfusion)
+
+A radar searches for aircraft, can track one and lock on to it. An aircraft with a warning receiver tells its pilot that this
+is happening. The server decides everything; a player's game only gets what the receiver of the aircraft that player flies
+would know. Code: `scripts/Game/Vehicles/Sensors/`, display: `scripts/Game/Cockpit/R3D_RadarWarningDisplayComponent.c`.
+
+## For other mod authors: warn R3D aircraft of your system
+
+On the server, once a second or so for as long as it lasts:
+
+```
+R3D_RadarWarning.Report(aircraft, launcher, R3D_ERadarWarning.LOCK);
+```
+
+| Level | Number | Meaning |
+|---|---|---|
+| `SEARCH` | 1 | your radar sweeps over the aircraft |
+| `TRACK` | 2 | it follows the aircraft |
+| `LOCK` | 3 | it has locked on |
+| `INCOMING` | 4 | a guided projectile is on its way |
+
+- `aircraft`: the entity or any part of it. `launcher`: your radar, launcher or projectile. Its place gives the direction.
+- Optional: `strength` 0 to 1 (1: close; below 0: worked out from the distance), and `seconds` a call holds (3; at most 30).
+- The warning ends by itself when the calls stop. Any aircraft without a receiver, or with its power off, ignores it
+  and the call returns false, so you need no check of your own.
+
+Without making your mod depend on R3D_CORE, by name:
+
+```
+typename warning = "R3D_RadarWarning".ToType();	// null when R3D_CORE is not loaded
+if (warning)
+{
+	Managed api = Managed.Cast(warning.Spawn());
+	bool taken;
+	GetGame().GetScriptModule().Call(api, "Report", false, taken, aircraft, launcher, 3, -1.0, 3.0);
+}
+```
+
+Mods built on Radar Development Framework need no change: their warnings are read through its own published call.
+
+## Systems that report nothing
+
+The receiver also looks for guided projectiles in flight: one that steers and closes in on the aircraft gives
+`INCOMING`. The server cannot see what guides it, so heat seekers count too. It cannot see a lock
+before the launch, because the game does not tell other mods about one.
+
+Server settings, all optional, in `$profile:R3D/Radar.json`:
+
+```
+{ "incomingWarning": true, "incomingRange": 3000 }
+```
+
+`incomingWarning` false switches this off for the whole server. `incomingRange` is in metres, at most 6000.
+
+## Ground radar
+
+`Prefabs/Structures/R3D/Radar/R3D_GroundRadar_US.et` and `_USSR.et`. Off when placed. Switch it on at the radar (held action),
+in Game Master with the check box **Radar on** in its properties, by script with `SetOn(true)`, or set **Starts On**.
+
+Any entity can carry `R3D_RadarComponent`. Main settings: range for a target of size 1, search area, seconds between scans,
+lowest height above the ground it can find, and seconds of tracking until it locks (0: it only searches). It needs a faction to tell
+friend from enemy: a radar of no faction tracks anything, and an aircraft of no faction is never tracked.
+
+For your own launcher, on the server: `GetContacts()`, `GetTracked()`, `GetLocked()`, `GetOnScan()`.
+
+What it can find: entities with `R3D_RadarTargetComponent` (size seen from the side, above and front), and every helicopter of the base game.
+
+## Aircraft
+
+Add to the aircraft prefab:
+
+1. `R3D_RadarTargetComponent`, so that radars find it.
+2. `R3D_RadarWarningReceiverComponent`: sounds. The tones in `Sounds/Vehicles/_SharedData/Warnings/R3D_RadarWarning.acp` can be used;
+   add the file to the vehicle's sound component.
+3. `R3D_RadarWarningDisplayComponent`: the cockpit display. It needs a thin face just over the instrument (material
+   `Assets/Cockpit/R3D_RadarWarningFace.emat`, UV 0 to 1 over the face, vertices in the aircraft's model space) and how to draw it:
+   `R3D_RadarScopeFace` for a round scope, `R3D_RadarLampFace` for a panel of lamps.
+
+On the scope, S is a search radar, T one that tracks, T in a flashing box a lock, and M in a flashing circle a guided projectile. The stronger the source,
+the nearer the middle.
+
+For anything else, the signals `RadarWarning` (level), `RadarWarningSide` (degrees from the nose, right positive) and
+`RadarWarningStrength` follow the most urgent source on the pilot's machine, and `GetSigns()` lists them all.

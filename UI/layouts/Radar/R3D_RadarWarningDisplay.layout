@@ -1,0 +1,55 @@
+FrameWidgetClass {
+ Name "rootFrame"
+ Color 0 0 0 0
+ {
+  RTTextureWidgetClass "{6A7D20F4C1E50401}" {
+   Name "RTTexture0"
+   Slot FrameWidgetSlot "{6A7D20F4C1E50402}" {
+    PositionX 0
+    OffsetLeft 0
+    PositionY 0
+    OffsetTop 0
+    SizeX 512
+    OffsetRight -512
+    SizeY 512
+    OffsetBottom -512
+   }
+   Color 1 1 1 1
+   {
+    ImageWidgetClass "{6A7D20F4C1E50403}" {
+     Name "Background"
+     Slot FrameWidgetSlot "{6A7D20F4C1E50404}" {
+      PositionX 0
+      OffsetLeft 0
+      PositionY 0
+      OffsetTop 0
+      SizeX 512
+      OffsetRight -512
+      SizeY 512
+      OffsetBottom -512
+     }
+     Color 0 0 0 1
+    }
+    CanvasWidgetClass "{6A7D20F4C1E50405}" {
+     Name "Canvas"
+     Slot FrameWidgetSlot "{6A7D20F4C1E50406}" {
+      PositionX 0
+      OffsetLeft 0
+      PositionY 0
+      OffsetTop 0
+      SizeX 512
+      OffsetRight -512
+      SizeY 512
+      OffsetBottom -512
+     }
+     Color 1 1 1 1
+     FontProperties {
+      FontProperties "{6A7D20F4C1E50407}" {
+       Font "{CD2634D279AB011A}UI/Fonts/Roboto/Roboto_Bold.fnt"
+      }
+     }
+    }
+   }
+  }
+ }
+}

@@ -242,7 +242,7 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 		}
 	}
 
-	protected static bool IsLocalPlayerAboard(IEntity owner)
+	static bool IsLocalPlayerAboard(IEntity owner)
 	{
 		ChimeraCharacter me = ChimeraCharacter.Cast(SCR_PlayerController.GetLocalControlledEntity());
 		return me && me.IsInVehicle() && me.GetRootParent() == owner.GetRootParent();

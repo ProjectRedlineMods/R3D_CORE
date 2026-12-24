@@ -13,7 +13,7 @@ enum R3D_ERadarWarning
 //!   R3D_RadarWarning.Report(aircraft, launcher, R3D_ERadarWarning.LOCK);
 //! Each call holds for `seconds`; the warning ends by itself when the calls stop. An aircraft without a warning receiver
 //! ignores it. See docs/RADAR.md, also for how to call it without making your mod depend on R3D_CORE.
-class R3D_RadarWarning
+class R3D_RadarWarning : Managed
 {
 	//! aircraft: the entity or any part of it. source: your radar, launcher or projectile. strength: 0..1, how loud (1: close);
 	//! below 0: worked out from the distance. Returns true when a receiver took it.
