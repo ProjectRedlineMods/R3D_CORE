@@ -38,6 +38,9 @@ class R3D_MovingPartSound
 	[Attribute("", UIWidgets.EditBox, "Played while the part moves and ended when it stops (a loop, or one long enough)")]
 	string m_sMove;
 
+	[Attribute("1", UIWidgets.EditBox, "Turning slower than this counts as standing still, deg/s (higher for a door that swings to and fro at its stop)")]
+	float m_fMinTurn;
+
 	int m_iBone = -1;
 	int m_iSignal = -1;
 	bool m_bReady;			// seen at rest at least once: it does not sound while the aircraft is being set up
@@ -45,6 +48,10 @@ class R3D_MovingPartSound
 	bool m_bResumed;		// the camera has just come into range: a part already under way gets no start sound
 	bool m_bWasShut;		// at the last rest
 	float m_fStill;			// time without movement, s
+	vector m_vShut[4];		// the bone with the part shut, learnt when it rests there
+	bool m_bHasShut;
+	float m_fShutFor;		// time at rest with the switch at shut, s
+	bool m_bAway;			// this movement has left the shut pose
 	vector m_vLast[4];
 	bool m_bHasLast;
 	AudioHandle m_MoveHandle = AudioHandle.Invalid;
@@ -61,12 +68,15 @@ class R3D_MovingPartSoundComponent : R3D_AircraftFrameComponent
 	[Attribute("150", UIWidgets.EditBox, "Parts are watched only while the camera is this near, m")]
 	protected float m_fRange;
 
-	protected static const float STEP = 0.05;			// time between two looks at the bones, s
-	protected static const float MIN_TURN = 0.0175;		// slower than this is standing still, rad/s (1 deg/s)
+	protected static const float STEP = 0.05;			// time between two looks at the bones while all is still, s
 	protected static const float MIN_SLIDE = 0.01;		// the same for sliding parts, m/s
-	protected static const float STILL_TIME = 0.15;		// still this long: the part has stopped, s
+	protected static const float STILL_TIME = 0.08;		// still this long: the part has stopped, s
+	protected static const float PAUSE_TIME = 1;		// a door may pause this long at its latch before it moves on, s
+	protected static const float ARRIVED_TURN = 0.009;	// this near its shut pose the part has arrived, rad (0.5 deg)
+	protected static const float ARRIVED_SLIDE = 0.05;	// the same, m
+	protected static const float LATCH_TURN = 0.2;		// an open part this near its shut pose is only unlatched, rad (11 deg)
 	protected static const float MAX_STEP = 0.5;		// a longer gap (the game froze) says nothing about movement, s
-	protected static const float SETTLE_TIME = 1;		// still this long after spawning: ready to sound, s
+	protected static const float SETTLE_TIME = 1.1;		// still this long after spawning: ready to sound, s
 
 	protected SoundComponent m_Sound;
 	protected SignalsManagerComponent m_Signals;
@@ -74,6 +84,7 @@ class R3D_MovingPartSoundComponent : R3D_AircraftFrameComponent
 	protected float m_fSince;
 	protected int m_iPlayed;
 	protected bool m_bInRange;
+	protected bool m_bAnyMoving;		// then every frame counts: the sound has to end with the movement
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
@@ -107,7 +118,7 @@ class R3D_MovingPartSoundComponent : R3D_AircraftFrameComponent
 	{
 		super.EOnFrame(owner, timeSlice);
 		m_fSince += timeSlice;
-		if (m_fSince < STEP)
+		if (m_fSince < STEP && !m_bAnyMoving)
 			return;
 		float dt = m_fSince;
 		m_fSince = 0;
@@ -117,14 +128,19 @@ class R3D_MovingPartSoundComponent : R3D_AircraftFrameComponent
 		Animation anim = owner.GetAnimation();
 		if (!anim || vector.DistanceSq(cam[3], owner.GetOrigin()) > m_fRange * m_fRange)
 		{
+			m_bAnyMoving = false;
 			if (m_bInRange)
 				Silence();
 			m_bInRange = false;
 			return;
 		}
 		m_bInRange = true;
+		m_bAnyMoving = false;
 		foreach (R3D_MovingPartSound part : m_aParts)
+		{
 			UpdatePart(anim, part, dt);
+			m_bAnyMoving = m_bAnyMoving || part.m_bMoving;
+		}
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -138,16 +154,19 @@ class R3D_MovingPartSoundComponent : R3D_AircraftFrameComponent
 		}
 		vector now[4];
 		if (!anim.GetBoneMatrix(part.m_iBone, now))
+		{
+			EndMove(part);
+			part.m_bMoving = false;
+			part.m_bHasLast = false;
 			return;
+		}
 		if (dt > MAX_STEP)
 			part.m_bHasLast = false;
 		bool moved;
 		if (part.m_bHasLast)
 		{
 			moved = vector.Distance(now[3], part.m_vLast[3]) > MIN_SLIDE * dt;
-			// for a small turn the longest change of the three axes is the angle in radians
-			for (int k = 0; k < 3 && !moved; k++)
-				moved = vector.Distance(now[k], part.m_vLast[k]) > MIN_TURN * dt;
+			moved = moved || Turn(now, part.m_vLast) > part.m_fMinTurn * Math.DEG2RAD * dt;
 		}
 		for (int k = 0; k < 4; k++)
 			part.m_vLast[k] = now[k];
@@ -161,20 +180,35 @@ class R3D_MovingPartSoundComponent : R3D_AircraftFrameComponent
 			part.m_fStill = 0;
 		else
 			part.m_fStill += dt;
+		bool shut = IsShut(part);
+		if (shut && !moved)
+			part.m_fShutFor += dt;
+		else
+			part.m_fShutFor = 0;
 
 		if (!part.m_bReady)
 		{
 			if (part.m_fStill < SETTLE_TIME)
 				return;
 			part.m_bReady = true;
-			part.m_bWasShut = IsShut(part);
+			Rest(part, now);
 			return;
 		}
 
 		vector at = now[3] + part.m_vOffset;
-		if (moved && !part.m_bMoving)
+		bool nearShut = part.m_bHasShut && Turn(now, part.m_vShut) < ARRIVED_TURN && vector.Distance(now[3], part.m_vShut[3]) < ARRIVED_SLIDE;
+		if (!part.m_bMoving)
 		{
+			if (part.m_fStill >= STILL_TIME)
+			{
+				part.m_bResumed = false;
+				Rest(part, now);
+			}
+			// arrived shut and still coming to rest is no new movement
+			if (!moved || (nearShut && shut))
+				return;
 			part.m_bMoving = true;
+			part.m_bAway = !nearShut;
 			if (!part.m_bResumed)
 			{
 				if (part.m_bWasShut)
@@ -183,27 +217,51 @@ class R3D_MovingPartSoundComponent : R3D_AircraftFrameComponent
 					Play(part.m_sCloseStart, at);
 			}
 			part.m_MoveHandle = Play(part.m_sMove, at);
+			return;
 		}
-		else if (moved && part.m_MoveHandle == AudioHandle.Invalid)
-		{
+
+		if (moved && part.m_MoveHandle == AudioHandle.Invalid)
 			part.m_MoveHandle = Play(part.m_sMove, at);	// it was refused before
-		}
-		else if (part.m_bMoving && part.m_fStill >= STILL_TIME)
+		part.m_bAway = part.m_bAway || !nearShut;
+		bool stopped;
+		if (shut && part.m_bHasShut)
+			stopped = nearShut && (part.m_bAway || part.m_fStill >= STILL_TIME);	// at once: the bang belongs to the moment it meets the frame
+		else
+			stopped = part.m_fStill >= STILL_TIME && (!part.m_bHasShut || Turn(now, part.m_vShut) > LATCH_TURN);
+		if (!stopped && part.m_fStill < PAUSE_TIME)
+			return;
+		part.m_bMoving = false;
+		part.m_bWasShut = shut;
+		EndMove(part);
+		if (shut)
+			Play(part.m_sCloseStop, at);
+		else
+			Play(part.m_sOpenStop, at);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! How far the bone has turned between two poses, rad: for small turns the largest change of its three axes
+	protected float Turn(vector a[4], vector b[4])
+	{
+		return Math.Max(vector.Distance(a[0], b[0]), Math.Max(vector.Distance(a[1], b[1]), vector.Distance(a[2], b[2])));
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! The part stands still: note whether it is shut, and what that looks like
+	protected void Rest(R3D_MovingPartSound part, vector now[4])
+	{
+		if (part.m_bHasShut)
 		{
-			part.m_bMoving = false;
-			EndMove(part);
-			part.m_bWasShut = IsShut(part);
-			if (part.m_bWasShut)
-				Play(part.m_sCloseStop, at);
-			else
-				Play(part.m_sOpenStop, at);
+			part.m_bWasShut = Turn(now, part.m_vShut) < LATCH_TURN;
+			return;
 		}
-		if (part.m_fStill >= STILL_TIME)
-		{
-			if (part.m_bResumed)
-				part.m_bWasShut = IsShut(part);
-			part.m_bResumed = false;
-		}
+		// the switch changes up to a second before the part moves: only a longer rest shows the shut pose
+		part.m_bWasShut = part.m_fShutFor >= PAUSE_TIME;
+		if (!part.m_bWasShut)
+			return;
+		for (int k = 0; k < 4; k++)
+			part.m_vShut[k] = now[k];
+		part.m_bHasShut = true;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -253,6 +311,7 @@ class R3D_MovingPartSoundComponent : R3D_AircraftFrameComponent
 			part.m_bResumed = true;
 			part.m_bHasLast = false;
 			part.m_fStill = 0;
+			part.m_fShutFor = 0;
 		}
 	}
 
