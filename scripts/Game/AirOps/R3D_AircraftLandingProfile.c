@@ -22,7 +22,7 @@ class R3D_AircraftLandingProfile
 	protected float m_fApproachSpeed = 240;
 	protected float m_fTouchdownSpeedShare = 0.82;
 	protected float m_fBrakeDecel = 2.8;
-	protected float m_fReverseForce = 40000;
+	protected float m_fReverseForce = 0;
 	protected float m_fStopMargin = 100;
 	protected float m_fFlareTime = 7.5;
 	protected float m_fFlareHeight = 12;
@@ -81,7 +81,7 @@ class R3D_AircraftLandingProfile
 			else if (cls == "R3D_AircraftMassComponent" || (type && type.IsInherited(R3D_AircraftMassComponent)))
 			{
 				m_fKgPerSupply = GetF(comp, "m_fKgPerSupply", 1.25);
-				m_fMaxPayloadKg = GetF(comp, "m_fMaxPayload", 19051);
+				m_fMaxPayloadKg = GetF(comp, "m_fMaxPayload", 0);
 				kgPerLitre = GetF(comp, "m_fKgPerLitre", 0.8);
 			}
 			else if (cls.Contains("FuelManagerComponent"))

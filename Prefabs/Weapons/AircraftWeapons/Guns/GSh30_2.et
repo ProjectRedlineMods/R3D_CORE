@@ -17,7 +17,7 @@ GenericEntity : "{EFC76BFD1984F44D}Prefabs/Weapons/Core/Cannon_base.et" {
    Attributes SCR_ItemAttributeCollection "{51F080D5C64F12C5}" {
     ItemDisplayName WeaponUIInfo "{5D667A653DFFE3CB}" {
      Name "GSh-30-2"
-     Description "Twin-barrel 30 mm aircraft cannon (Su-25)"
+     Description "Twin-barrel 30 mm aircraft cannon"
     }
    }
   }
@@ -89,7 +89,7 @@ GenericEntity : "{EFC76BFD1984F44D}Prefabs/Weapons/Core/Cannon_base.et" {
    }
    UIInfo WeaponUIInfo "{CC3BA6A2C42F09F4}" {
     Name "GSh-30-2"
-    Description "Twin-barrel 30 mm aircraft cannon (Su-25)"
+    Description "Twin-barrel 30 mm aircraft cannon"
     m_bShowWeaponName 1
    }
   }

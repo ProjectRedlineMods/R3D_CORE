@@ -7,7 +7,7 @@ class R3D_AirResupplyAircraft
 	[Attribute("", UIWidgets.ResourceNamePicker, "Aircraft prefab (needs R3D_AutopilotComponent; R3D_AircraftMassComponent for its weight)", "et")]
 	ResourceName m_sPrefab;
 
-	[Attribute("", UIWidgets.EditBox, "Name players see, e.g. C-130J")]
+	[Attribute("", UIWidgets.EditBox, "Name players see")]
 	string m_sDisplayName;
 
 	[Attribute(UIWidgets.EditBox, desc: "Faction keys that use it (US, USSR, FIA ...); empty: every faction")]
@@ -16,7 +16,7 @@ class R3D_AirResupplyAircraft
 	[Attribute("0", UIWidgets.EditBox, "Higher wins when several aircraft suit one faction")]
 	int m_iPriority;
 
-	[Attribute("290", UIWidgets.EditBox, "Speed at the hot start, km/h")]
+	[Attribute("300", UIWidgets.EditBox, "Speed at the hot start, km/h: set your aircraft's own")]
 	float m_fStartSpeed;
 
 	[Attribute("600", UIWidgets.EditBox, "Height above the ground on the way in and out, metres")]
@@ -43,7 +43,7 @@ class R3D_AirResupplyAircraft
 	[Attribute("8", UIWidgets.EditBox, "Seconds the ramp takes to move fully (its animation; the signal itself changes at once)")]
 	float m_fRampSeconds;
 
-	[Attribute("22", UIWidgets.EditBox, "Radius of its turn on the ground, metres: arriving at the supply dump from the far side, it turns 90 degrees off the taxilane so the ramp faces the dump, and back onto it after the offload")]
+	[Attribute("20", UIWidgets.EditBox, "Radius of its turn on the ground, metres (set your aircraft's own; 0: it does not turn round): arriving at the supply dump from the far side, it turns 90 degrees off the taxilane so the ramp faces the dump, and back onto it after the offload")]
 	float m_fGroundTurnRadius;
 
 	bool UsableBy(string factionKey)

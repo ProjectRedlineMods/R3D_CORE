@@ -526,7 +526,7 @@ class R3D_TerrainAwarenessComponent : ScriptComponent
 				sweepable++;
 		}
 		// turning hard (an orbit, a terrain-following turn): the whole fan every time, as the kept hits drift off the
-		// track it now looks along (a C-130 orbiting low at 40 deg of bank flew up over hills it had kept from 1 s before)
+		// track it now looks along (a transport orbiting low at 40 deg of bank flew up over hills it had kept from 1 s before)
 		// also the whole fan: asked for, the first pass (nothing kept yet), and no ray along the path at this angle
 		bool full = m_iSweepRays <= 0 || forceFull || m_fLastSenseAt < 0 || sweepable == count;
 		if (m_fLastSenseAt >= 0 && now > m_fLastSenseAt)

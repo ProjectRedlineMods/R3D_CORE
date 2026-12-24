@@ -6,11 +6,6 @@ Vehicle : "{62F416029692CE40}Prefabs/Vehicles/Core/Wheeled_Base.et" {
     "{E3B548401E29F800}Sounds/Vehicles/Wheeled/M151A2/Vehicles_M151A2_Rain.acp" "{D90F39F89E7BAADF}Sounds/Vehicles/Wheeled/UAZ469/Vehicles_UAZ469_Dampers.acp" "{BA8A5BD290F5FB34}Sounds/Vehicles/_SharedData/Destruction/Vehicles_Destruction.acp" "{5767E5671BFDBF00}Sounds/Vehicles/_SharedData/Crashes/Truck/Vehicles_Crashes_Truck.acp" "{F1030E91E4B33E24}Sounds/Vehicles/_SharedData/WaterInteractions/Vehicles_WaterInteractions.acp"
    }
    OnFrameUpdate 0
-   SoundPoints {
-    SoundPointInfo Rain_Window_Front {
-     Offset 0 3.4814 6.1361
-    }
-   }
    Wheels {
     VehicleWheelSound WheelCTR {
      SoundPoint PointInfo "{5E2CF5AF88DDE185}" {
@@ -324,8 +319,8 @@ Vehicle : "{62F416029692CE40}Prefabs/Vehicles/Core/Wheeled_Base.et" {
    SignalsSourceAccess SignalsSourceAccessClass "{5E340568E4622047}" {
     signalsSuffix ""
    }
-   AttachType InventoryStorageSlot GAU8 {
-    PivotID "GAU8"
+   AttachType InventoryStorageSlot Gun {
+    PivotID "slot_gun"
    }
   }
   ActionsManagerComponent "{C97BE5489221AE18}" {
@@ -339,33 +334,28 @@ Vehicle : "{62F416029692CE40}Prefabs/Vehicles/Core/Wheeled_Base.et" {
     }
     UserActionContext "{5E60B45B1B80A01C}" {
      Position PointInfo "{5E60B45B19D40ADD}" {
-      Offset 0 3.0346 -4.9882
      }
     }
     UserActionContext "{5E06DA9F300EB3C6}" {
      ContextName "pilot_getin"
      Position PointInfo "{5E06DA9F3F7154EF}" {
       PivotID "interact_getin"
-      Offset -0.228 -0.8117 0.2887
      }
     }
     UserActionContext "{5E3E2753D06E4371}" {
      ContextName "light_switch"
      Position PointInfo "{5E3E2753D6F9E835}" {
-      Offset -0.3561 2.9824 4.7382
      }
     }
     UserActionContext "{5E3E27538A5CC464}" {
      ContextName "light_switch_landing"
      Position PointInfo "{5E3E27538C7293DF}" {
-      Offset -0.3265 3.2159 5.4248
      }
     }
     UserActionContext "{5E4603A4C4D3A01F}" {
      ContextName "starter_switch"
      Position PointInfo "{5E4603A43A0F9B25}" {
       PivotID "Scene_Root"
-      Offset -0.3004 2.9773 5.1298
      }
     }
    }
@@ -389,5 +379,5 @@ Vehicle : "{62F416029692CE40}Prefabs/Vehicles/Core/Wheeled_Base.et" {
    Streamable Enabled
   }
  }
- coords 0 0 -1.846
+ coords 0 0 0
 }

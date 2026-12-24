@@ -16,10 +16,10 @@ class R3D_CargoOffloadComponent : ScriptGameComponent
 	[Attribute(desc: "Pallet slots on the bay floor, aircraft model space (first is offloaded first: put the aftmost first)")]
 	protected ref array<vector> m_aSlots;
 
-	[Attribute("0 0.9 -12.5", UIWidgets.EditBox, "Top of the ramp (hinge), on the floor, aircraft model space")]
+	[Attribute("0 0 0", UIWidgets.EditBox, "Top of the ramp (hinge), on the floor, aircraft model space")]
 	protected vector m_vRampTop;
 
-	[Attribute("0 0 -16.5", UIWidgets.EditBox, "Foot of the lowered ramp, aircraft model space (height is taken from the ground)")]
+	[Attribute("0 0 0", UIWidgets.EditBox, "Foot of the lowered ramp, aircraft model space (height is taken from the ground)")]
 	protected vector m_vRampFoot;
 
 	[Attribute(desc: "Where pallets are set down, aircraft model space (height from the ground); used in turn")]
@@ -34,13 +34,13 @@ class R3D_CargoOffloadComponent : ScriptGameComponent
 	[Attribute("250", UIWidgets.EditBox, "Supplies one pallet stands for")]
 	protected int m_iSuppliesPerPallet;
 
-	[Attribute("-2 0 -17", UIWidgets.EditBox, "Inside of the aircraft for finding players on board: low corner, aircraft model space (ramp included)")]
+	[Attribute("0 0 0", UIWidgets.EditBox, "Inside of the aircraft for finding players on board: low corner, aircraft model space (ramp included)")]
 	protected vector m_vInsideMin;
 
-	[Attribute("2 4 12", UIWidgets.EditBox, "Inside of the aircraft: high corner, aircraft model space")]
+	[Attribute("0 0 0", UIWidgets.EditBox, "Inside of the aircraft: high corner, aircraft model space")]
 	protected vector m_vInsideMax;
 
-	[Attribute("0 0 -24", UIWidgets.EditBox, "Clear spot on the ground where players found on board are put before the ramp closes, aircraft model space")]
+	[Attribute("0 0 0", UIWidgets.EditBox, "Clear spot on the ground where players found on board are put before the ramp closes, aircraft model space")]
 	protected vector m_vClearSpot;
 
 	[RplProp(onRplName: "OnOffloadRpl")]

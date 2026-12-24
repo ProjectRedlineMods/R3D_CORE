@@ -41,7 +41,7 @@ class R3D_LoopedGunSound : ScriptGameComponent
 		SetEventMask(owner, EntityEvent.FRAME);
 	}
 	
-	//! The muzzle sits on the weapon entity itself (the A-10's GAU-8) or inside its WeaponComponent (weapons built on
+	//! The muzzle sits on the weapon entity itself or inside its WeaponComponent (weapons built on
 	//! Cannon_base, such as the GSh-30-2); a weapon's muzzle can also arrive after OnPostInit, so it is looked up again
 	//! each frame until found
 	protected void FindMuzzle(IEntity owner)

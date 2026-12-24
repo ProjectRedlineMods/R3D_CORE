@@ -123,7 +123,7 @@ class ADM_ControlSurfaceDragDevice: ADM_ControlSurface
 //! section's maximum lift rises by about that much. Its stall comes only a little earlier: m_fStallDrop shifts the
 //! section's curves by up to that many degrees (adding a little lift before the stall too). The other surfaces turn their
 //! whole deflection into angle of attack; for a flap that made the flapped section stall several degrees sooner than a
-//! clean one (5 deg at half flap on the C-130), so flaps cut the stall margin. The added lift stays past the stall.
+//! clean one (5 deg at half flap on one transport), so flaps cut the stall margin. The added lift stays past the stall.
 [BaseContainerProps()]
 class ADM_ControlSurfaceFlap: ADM_ControlSurfaceDragDevice
 {

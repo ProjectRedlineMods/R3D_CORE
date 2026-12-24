@@ -141,7 +141,7 @@ class R3D_AirAction_Engines : R3D_AirAction
 	[Attribute("0", UIWidgets.CheckBox, "On (else off)")]
 	bool m_bOn;
 
-	protected static const float START_TIME = 240;	// longest spool-up it waits for, seconds (An-12B: 120)
+	protected static const float START_TIME = 240;	// longest spool-up it waits for, seconds (some turboprops need 120)
 	protected float m_fGiveUp;
 	protected float m_fReadyAt;	// not done before this: the aircraft's own start time (its start sound runs that long)
 
@@ -699,7 +699,7 @@ class R3D_AirMissionEntityClass : GenericEntityClass
 //! called (server); spawns the aircraft at the first waypoint and flies the route, doing each waypoint's actions.
 class R3D_AirMissionEntity : GenericEntity
 {
-	[Attribute("", UIWidgets.ResourceNamePicker, "Aircraft prefab (needs R3D_AutopilotComponent), e.g. the C-130 or A-10", "et", category: "Aircraft")]
+	[Attribute("", UIWidgets.ResourceNamePicker, "Aircraft prefab (needs R3D_AutopilotComponent), from an aircraft mod", "et", category: "Aircraft")]
 	ResourceName m_sAircraft;
 
 	[Attribute("US", UIWidgets.EditBox, "Faction key (crew, messages)", category: "Aircraft")]

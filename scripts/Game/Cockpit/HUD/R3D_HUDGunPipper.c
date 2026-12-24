@@ -5,7 +5,7 @@
 //! to it goes to the flight data (AIMRNG fields) for range scales and dials, and an arc round the pipper shows it
 //! (full sweep at m_fArcRange, unwinding anticlockwise as the range closes). With no impact within m_fMaxTime the pipper
 //! sits on the round's path at m_fFreeRange, without the arc.
-//! Calibrate m_fDrag and m_fInherit against the game's own rounds (see the Su-25 test -r3dGunSight).
+//! Calibrate m_fDrag and m_fInherit against the game's own rounds (fire a test burst and compare).
 [BaseContainerProps(), BaseContainerCustomStringTitleField("Gun pipper")]
 class R3D_HUDGunPipper : R3D_HUDSymbol
 {
@@ -190,7 +190,7 @@ class R3D_HUDGunPipper : R3D_HUDSymbol
 }
 
 //------------------------------------------------------------------------------------------------
-//! Acceleration caret (Su-25): a short line fixed to the glass with a tick at its middle and a small triangle on it,
+//! Acceleration caret: a short line fixed to the glass with a tick at its middle and a small triangle on it,
 //! right of the tick when the aircraft speeds up along its nose, left when it slows down
 [BaseContainerProps(), BaseContainerCustomStringTitleField("Acceleration caret")]
 class R3D_HUDAccelCaret : R3D_HUDSymbol
@@ -225,7 +225,7 @@ class R3D_HUDAccelCaret : R3D_HUDSymbol
 }
 
 //------------------------------------------------------------------------------------------------
-//! Climb arc (Su-25): an arc right of a centre, climb rates in m/s along it (level at its middle, climbs above), a
+//! Climb arc: an arc right of a centre, climb rates in m/s along it (level at its middle, climbs above), a
 //! caret at the present rate and the rate boxed beside it
 [BaseContainerProps(), BaseContainerCustomStringTitleField("Climb arc")]
 class R3D_HUDClimbArc : R3D_HUDSymbol
@@ -304,7 +304,7 @@ class R3D_HUDClimbArc : R3D_HUDSymbol
 }
 
 //------------------------------------------------------------------------------------------------
-//! Pitch scale on a spine (Su-25): pitch compressed onto a vertical spine fixed to the glass, labelled every
+//! Pitch scale on a spine: pitch compressed onto a vertical spine fixed to the glass, labelled every
 //! m_fLabelStep degrees on its left; the horizon a dashed line from the spine, and rungs (two short bars with a notch,
 //! pointing to the horizon) at the labelled angles. The horizon and the rungs turn with the bank about the spine.
 [BaseContainerProps(), BaseContainerCustomStringTitleField("Pitch spine")]
@@ -397,7 +397,7 @@ class R3D_HUDPitchSpine : R3D_HUDSymbol
 }
 
 //------------------------------------------------------------------------------------------------
-//! Vertical scale fixed to the glass (Su-25 range scale): numbered ticks on the left of a line, a hollow arrow on its
+//! Vertical scale fixed to the glass (such as a range scale): numbered ticks on the left of a line, a hollow arrow on its
 //! right pointing at the present value of a flight data field; nothing while the field has no value
 [BaseContainerProps(), BaseContainerCustomStringTitleField("m_sField")]
 class R3D_HUDVerticalScale : R3D_HUDSymbol
@@ -467,7 +467,7 @@ class R3D_HUDVerticalScale : R3D_HUDSymbol
 }
 
 //------------------------------------------------------------------------------------------------
-//! Altitude in metres (Su-25): radar altitude with a suffix (Cyrillic Р) while it is below m_fRadarBelow, barometric
+//! Altitude in metres: radar altitude with a suffix (Cyrillic Р) while it is below m_fRadarBelow, barometric
 //! altitude above
 [BaseContainerProps(), BaseContainerCustomStringTitleField("Altitude (m)")]
 class R3D_HUDAltitudeM : R3D_HUDSymbol

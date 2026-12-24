@@ -29,7 +29,7 @@ class R3D_AircraftMassComponent : ScriptComponent
 	[Attribute("100", UIWidgets.EditBox, "Weight of a person on board with kit, kg", category: "Weight")]
 	protected float m_fKgPerPerson;
 
-	[Attribute("19051", UIWidgets.EditBox, "Maximum payload, kg (C-130J: 42,000 lb); 0 for no limit", category: "Weight")]
+	[Attribute("0", UIWidgets.EditBox, "Maximum payload, kg: set your aircraft's own. 0 for no limit", category: "Weight")]
 	protected float m_fMaxPayload;
 
 	[Attribute("0", UIWidgets.CheckBox, "Count the stores loaded on the hardpoints (ejectable bombs and rockets, at their physics mass) as payload", category: "Weight")]

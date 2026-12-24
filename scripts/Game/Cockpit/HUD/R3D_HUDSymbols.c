@@ -36,7 +36,7 @@ class R3D_HUDBoresight : R3D_HUDSymbol
 [BaseContainerProps(), BaseContainerCustomStringTitleField("Horizon")]
 class R3D_HUDHorizon : R3D_HUDSymbol
 {
-	[Attribute("13", UIWidgets.EditBox, "Half length, degrees of heading either side (by default to just past the speed and altitude dials, as on the C-130J)")]
+	[Attribute("13", UIWidgets.EditBox, "Half length, degrees of heading either side (by default to just past the speed and altitude dials)")]
 	float m_fHalfLength;
 
 	[Attribute("2.5", UIWidgets.EditBox, "Half gap in the middle, degrees")]
@@ -190,7 +190,7 @@ class R3D_HUDHeadingTape : R3D_HUDSymbol
 	[Attribute("0.9", UIWidgets.EditBox, "Text height, degrees")]
 	float m_fTextSize;
 
-	[Attribute("1", UIWidgets.CheckBox, "The current heading boxed above the tape (C-130J); off: only the pointer under it")]
+	[Attribute("1", UIWidgets.CheckBox, "The current heading boxed above the tape; off: only the pointer under it")]
 	bool m_bBox;
 
 	override void Draw(R3D_HUDDraw d)
@@ -235,7 +235,7 @@ class R3D_HUDHeadingTape : R3D_HUDSymbol
 }
 
 //------------------------------------------------------------------------------------------------
-//! Round dial fixed to the glass (C-130J style airspeed and altitude): a ring of ten dots, a needle that goes once
+//! Round dial fixed to the glass (airspeed, altitude): a ring of ten dots, a needle that goes once
 //! round per m_fPerRev of the value (from the top, clockwise), the value in the middle
 [BaseContainerProps(), BaseContainerCustomStringTitleField("m_sField")]
 class R3D_HUDDial : R3D_HUDSymbol
@@ -282,7 +282,7 @@ class R3D_HUDDial : R3D_HUDSymbol
 }
 
 //------------------------------------------------------------------------------------------------
-//! Vertical speed arc beside a dial (C-130J: left of the altimeter): marks for 0 and 1, 2, 3 thousand feet a minute
+//! Vertical speed arc beside a dial (such as left of the altimeter): marks for 0 and 1, 2, 3 thousand feet a minute
 //! up and down, and a caret at the present vertical speed
 [BaseContainerProps(), BaseContainerCustomStringTitleField("Vertical speed")]
 class R3D_HUDVerticalSpeedArc : R3D_HUDSymbol

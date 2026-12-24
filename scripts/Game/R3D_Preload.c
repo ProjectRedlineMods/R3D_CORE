@@ -1,7 +1,7 @@
 //! The first-time cost of an aircraft is paid when the game starts instead of in play.
 //!
-//! The first entity of a big prefab that a game creates loads its meshes, materials and the rest: the first C-130 to
-//! stream in to a client took about 100 ms, one frame, and every C-130 after it about 5 ms for the rest of the session
+//! The first entity of a big prefab that a game creates loads its meshes, materials and the rest: the first large aircraft to
+//! stream in to a client took about 100 ms, one frame, and every one after it about 5 ms for the rest of the session
 //! (the engine keeps them once loaded). A dedicated server pays it too: a stick of paratroopers' first canopies
 //! held a server frame for 30-45 ms. So when the game starts, every machine creates each registered prefab once, out of
 //! sight and not replicated, one a frame, and deletes it the next frame (a server before any player has joined).
@@ -14,7 +14,7 @@
 //!       override void CollectPrefabs(notnull array<ResourceName> prefabs)
 //!       {
 //!           super.CollectPrefabs(prefabs);
-//!           prefabs.Insert("{9BF2099EE33D7D15}Prefabs/Vehicles/FixedWing/R3D_C130/R3D_C130.et");
+//!           prefabs.Insert("{GUID}Prefabs/Vehicles/FixedWing/MyAircraft/MyAircraft.et");
 //!       }
 //!   }
 //!

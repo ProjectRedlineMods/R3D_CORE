@@ -31,5 +31,5 @@ Ranks exist only in Conflict (`SCR_CharacterRankComponent` needs `SCR_GameModeCa
 so the panel cannot be laid out.
 
 ## Ownership
-The drop aircraft (C-130, An-12B) and their prefabs belong to the aircraft mods and their threads; Core only uses what
+The drop aircraft and their prefabs belong to the aircraft mods and their threads; Core only uses what
 they already expose (`R3D_ParatroopDropComponent`, `R3D_AircraftCargoComponent`, `R3D_AutopilotComponent`, ramp action).
