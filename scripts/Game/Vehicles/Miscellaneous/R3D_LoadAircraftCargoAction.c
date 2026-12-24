@@ -152,8 +152,8 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 			trace.Mat[i] = mat[i];
 		trace.Mins = mins;
 		trace.Maxs = maxs;
-		// the ground: the terrain, or what the aircraft itself stands on (a mesh above the terrain)
-		float ground = Math.Max(GetGame().GetWorld().GetSurfaceY(mat[3][0], mat[3][2]), GetOwner().GetOrigin()[1] - 0.2);
+		// the ground: the terrain, or what the aircraft itself stands on (a mesh above the terrain), sloping as it stands
+		float ground = Math.Max(GetGame().GetWorld().GetSurfaceY(mat[3][0], mat[3][2]), GetOwner().CoordToParent(Vector(LoadingPos[0], -0.2, LoadingPos[2]))[1]);
 		// from just above it, not from the cargo's own bottom: a vehicle's box leaves its wheels out
 		trace.Mins[1] = Math.Min(ground + UNLOAD_LIFT - mat[3][1], maxs[1] - 0.1);
 		trace.Start = mat[3];
