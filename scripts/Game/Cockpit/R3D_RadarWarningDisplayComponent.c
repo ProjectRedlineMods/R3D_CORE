@@ -249,7 +249,7 @@ class R3D_RadarLampFace : R3D_RadarWarningFace
 	//! Angles in degrees; the range runs to the right from `from` to `to`
 	static bool IsBetween(float angle, float from, float to)
 	{
-		return to - from >= 360 || Math.Repeat(angle - from, 360) <= Math.Repeat(to - from, 360);
+		return to - from >= 360 || Math.Repeat(angle - from, 360) < Math.Repeat(to - from, 360);	// "to" belongs to the next lamp
 	}
 }
 
@@ -301,15 +301,15 @@ class R3D_RadarWarningDisplayComponent : R3D_AircraftFrameComponent
 			return;
 		m_fNext = m_fTime + STEP;
 		array<ref R3D_RadarWarningSign> signs = m_Receiver.GetSigns();	// empty for anyone but the pilot
+		if (signs.IsEmpty() && !m_wRoot)
+			return;
+		if (!R3D_RadarWarningReceiverComponent.IsLocalPlayerFlying(owner))
+		{
+			Close();
+			return;
+		}
 		if (signs.IsEmpty())
 		{
-			if (!m_wRoot)
-				return;
-			if (!R3D_CrewAccess.IsPilot(owner, SCR_PlayerController.GetLocalControlledEntity()))
-			{
-				Close();
-				return;
-			}
 			if (m_aCommands.IsEmpty())
 				return;
 		}
@@ -347,6 +347,8 @@ class R3D_RadarWarningDisplayComponent : R3D_AircraftFrameComponent
 		if (!m_Screen)
 		{
 			Close();
+			m_bFailed = false;
+			m_fNext = m_fTime + 5;	// try again later
 			return false;
 		}
 		m_Screen.SetObject(mesh.GetResource().ToVObject(), string.Empty);

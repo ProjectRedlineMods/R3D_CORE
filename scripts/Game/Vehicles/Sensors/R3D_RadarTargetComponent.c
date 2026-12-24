@@ -28,6 +28,15 @@ class R3D_RadarTargetComponent : ScriptComponent
 //! Everything a radar can find (server)
 class R3D_RadarTargets
 {
+	//! Still there to be found: neither deleted nor destroyed
+	static bool IsThere(IEntity target)
+	{
+		if (!target || target.IsDeleted())
+			return false;
+		SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.GetDamageManager(target);
+		return !damage || damage.GetState() != EDamageState.DESTROYED;
+	}
+
 	protected static ref array<IEntity> s_aAll = {};
 
 	//! Server: a mod can add an entity without the component; it counts as size 1. It drops out when it is deleted.

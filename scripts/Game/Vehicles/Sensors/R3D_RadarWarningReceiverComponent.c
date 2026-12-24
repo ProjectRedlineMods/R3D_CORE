@@ -75,6 +75,9 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 	//! strongest first: id (8 bits), bearing (8), strength (3), level (3)
 	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected ref array<int> m_aSent = {};
+	//! Another number after every change of pilot, so that a new pilot's machine gets the list even when it stayed the same
+	[RplProp(condition: RplCondition.OwnerOnly)]
+	protected int m_iSeat;
 
 	// server
 	protected ref array<ref R3D_RadarWarningSource> m_aSources = {};
@@ -117,9 +120,10 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 	//! Server: the player flying it, 0 for none
 	protected int GetPilotPlayer()
 	{
-		IEntity pilot;
-		if (m_Controller && m_Controller.GetPilotCompartmentSlot())
-			pilot = m_Controller.GetPilotCompartmentSlot().GetOccupant();
+		Vehicle vehicle = Vehicle.Cast(GetOwner());
+		if (!vehicle)
+			return 0;
+		IEntity pilot = vehicle.GetPilot();
 		if (!pilot)
 			return 0;
 		return GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(pilot);
@@ -133,6 +137,7 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 			return false;
 		if (strength < 0)
 			strength = 1 - vector.Distance(source.GetOrigin(), GetOwner().GetOrigin()) / 15000;
+		strength = Math.Clamp(strength, 0, 1);
 		R3D_RadarWarningSource heard;
 		foreach (R3D_RadarWarningSource known : m_aSources)
 		{
@@ -143,7 +148,7 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 		}
 		if (!heard)
 		{
-			if (m_aSources.Count() >= MOST_HEARD && !DropLesser(level))
+			if (m_aSources.Count() >= MOST_HEARD && !DropLesser(level + strength * 0.9))
 				return false;
 			heard = new R3D_RadarWarningSource();
 			heard.m_Source = source;
@@ -151,23 +156,32 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 			m_aSources.Insert(heard);
 		}
 		heard.m_vPlace = source.GetOrigin();
-		heard.m_fStrength = Math.Clamp(strength, 0, 1);
+		heard.m_fStrength = strength;
 		heard.m_aUntil[level] = Math.Max(heard.m_aUntil[level], Now() + Math.Clamp(seconds, 0.5, 30));
 		return true;
 	}
 
-	//! Makes room for a source of this level: drops one that is less urgent, if there is one
-	protected bool DropLesser(R3D_ERadarWarning level)
+	//! Makes room: drops the least urgent source, if it is less urgent than this. urgency: the level, and by strength within it
+	protected bool DropLesser(float urgency)
 	{
 		float now = Now();
+		int least = -1;
 		foreach (int i, R3D_RadarWarningSource known : m_aSources)
 		{
-			if (known.GetLevel(now) >= level)
+			float its = known.GetLevel(now);
+			if (!known.m_Source)
+				its = 0;
+			else if (its > 0)
+				its += known.m_fStrength * 0.9;
+			if (its >= urgency)
 				continue;
-			m_aSources.Remove(i);
-			return true;
+			urgency = its;
+			least = i;
 		}
-		return false;
+		if (least == -1)
+			return false;
+		m_aSources.Remove(least);
+		return true;
 	}
 
 	//! 0..255, one no other source has now
@@ -198,22 +212,17 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 		int pilot = GetPilotPlayer();
 		if (pilot != m_iPilot)
 		{
-			// emptied now and filled again at the next step, so that a new pilot gets the whole list
 			m_iPilot = pilot;
+			m_iSeat++;
 			m_Watch.Reset();
-			if (!m_aSent.IsEmpty())
-			{
-				m_aSent.Clear();
-				Replication.BumpMe();
-			}
-			return;
+			Replication.BumpMe();
 		}
 		if (!IsWorking())
 		{
+			m_Watch.Reset();
 			if (m_aSources.IsEmpty() && m_aSent.IsEmpty())
 				return;
 			m_aSources.Clear();
-			m_Watch.Reset();
 			Send(now);
 			return;
 		}
@@ -328,9 +337,11 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 	}
 
 	//! A server that also plays has the list of every aircraft: it may use only that of the one its player flies
-	protected static bool IsLocalPlayerFlying(IEntity owner)
+	static bool IsLocalPlayerFlying(IEntity owner)
 	{
-		return R3D_CrewAccess.IsPilot(owner, SCR_PlayerController.GetLocalControlledEntity());
+		Vehicle vehicle = Vehicle.Cast(owner);
+		IEntity me = SCR_PlayerController.GetLocalControlledEntity();
+		return vehicle && me && vehicle.GetPilot() == me;
 	}
 
 	protected void SetSignals()

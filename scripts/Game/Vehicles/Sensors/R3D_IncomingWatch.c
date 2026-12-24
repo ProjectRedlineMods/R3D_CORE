@@ -94,14 +94,17 @@ class R3D_IncomingWatch
 	{
 		float dt = now - round.m_fTime;
 		vector pos = round.m_Round.GetOrigin();
+		if (dt > LONG_PAUSE)
+		{
+			round.m_vPosition = pos;
+			round.m_fTime = now;
+			round.m_iSamples = 0;
+			round.m_iHoming = 0;
+			return;
+		}
 		vector vel = (pos - round.m_vPosition) * (1 / dt);
 		// each velocity is that of the middle of its pause, so they lie half of both pauses apart
 		vector turn = (vel - round.m_vVelocity) * (2 / (dt + round.m_fPause));
-		if (dt > LONG_PAUSE)
-		{
-			round.m_iSamples = 0;
-			round.m_iHoming = 0;
-		}
 		round.m_fPause = dt;
 		round.m_vPosition = pos;
 		round.m_vVelocity = vel;

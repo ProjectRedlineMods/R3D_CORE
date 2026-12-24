@@ -82,6 +82,8 @@ class R3D_RadarComponent : ScriptComponent
 	protected float m_fTrackedSince;
 	protected bool m_bLocked;
 	protected IEntity m_LookedAt;	// for the trace filter
+	protected float m_fTrackSeen;	// the tracked one was last in sight
+	protected bool m_bHidden;		// and has been out of it since
 	protected ref ScriptInvokerBase<R3D_RadarScanMethod> m_OnScan;
 
 	//------------------------------------------------------------------------------------------------
@@ -96,7 +98,8 @@ class R3D_RadarComponent : ScriptComponent
 		Replication.BumpMe();
 		if (on)
 		{
-			m_fNextScan = 0;
+			// radars switched on together do not all scan in the same frame
+			m_fNextScan = Now() + Math.RandomFloat(0, m_fScanTime);
 			GetGame().GetCallqueue().CallLater(Step, STEP * 1000, true);
 			return;
 		}
@@ -122,7 +125,7 @@ class R3D_RadarComponent : ScriptComponent
 	//! Server: what it tracks or has locked, null for nothing
 	IEntity GetTracked()
 	{
-		if (!m_Tracked)
+		if (!m_Tracked || !R3D_RadarTargets.IsThere(m_Tracked.m_Target))
 			return null;
 		return m_Tracked.m_Target;
 	}
@@ -166,11 +169,7 @@ class R3D_RadarComponent : ScriptComponent
 		bool scan = now >= m_fNextScan;
 		if (scan)
 		{
-			// the first pause is of random length: radars switched on together do not all scan in the same frame
-			float pause = m_fScanTime;
-			if (m_fNextScan == 0)
-				pause *= Math.RandomFloat(0.5, 1);
-			m_fNextScan = now + pause;
+			m_fNextScan = now + m_fScanTime;
 			Scan(now);
 		}
 		if (m_fLockTime > 0)
@@ -183,7 +182,7 @@ class R3D_RadarComponent : ScriptComponent
 	{
 		for (int i = m_aContacts.Count() - 1; i >= 0; i--)
 		{
-			if (!m_aContacts[i].m_Target || now - m_aContacts[i].m_fLastSeen > m_fMemory)
+			if (!R3D_RadarTargets.IsThere(m_aContacts[i].m_Target) || now - m_aContacts[i].m_fLastSeen > m_fMemory)
 				m_aContacts.RemoveOrdered(i);
 		}
 		float strength;
@@ -233,32 +232,39 @@ class R3D_RadarComponent : ScriptComponent
 	{
 		m_Tracked = null;
 		m_bLocked = false;
+		m_bHidden = false;
 	}
 
 	protected void Track(float now)
 	{
-		if (m_Tracked && !IsHostile(m_Tracked.m_Target))
+		// hidden for too long, even if it is back in sight now
+		if (m_Tracked && (!IsHostile(m_Tracked.m_Target) || (m_bHidden && now - m_fTrackSeen > m_fLockMemory)))
 			DropTrack();
 		float strength;
+		array<R3D_RadarContact> hidden = {};
 		if (m_Tracked && !Look(m_Tracked.m_Target, strength))
 		{
-			if (now - m_Tracked.m_fLastSeen <= m_fLockMemory)
+			m_bHidden = true;
+			if (now - m_fTrackSeen <= m_fLockMemory)
 				return;
+			hidden.Insert(m_Tracked);
 			DropTrack();
 		}
-		if (!m_Tracked)
+		while (!m_Tracked)
 		{
-			R3D_RadarContact next = PickContact();
+			R3D_RadarContact next = PickContact(hidden);
 			if (!next)
 				return;
 			if (!Look(next.m_Target, strength))
 			{
-				next.m_iScans = 0;	// gone since the last scan: the others get their turn
-				return;
+				hidden.Insert(next);	// since the last scan
+				continue;
 			}
 			m_Tracked = next;
 			m_fTrackedSince = now;
 		}
+		m_bHidden = false;
+		m_fTrackSeen = now;
 		Seen(m_Tracked, now);
 		if (now - m_fTrackedSince >= m_fLockTime)
 			m_bLocked = true;
@@ -269,13 +275,13 @@ class R3D_RadarComponent : ScriptComponent
 	}
 
 	//! The nearest hostile contact seen often enough and lately
-	protected R3D_RadarContact PickContact()
+	protected R3D_RadarContact PickContact(notnull array<R3D_RadarContact> hidden)
 	{
 		R3D_RadarContact best;
 		float bestDist;
 		foreach (R3D_RadarContact contact : m_aContacts)
 		{
-			if (contact.m_iScans < m_iTrackScans || !contact.m_Target || Now() - contact.m_fLastSeen > m_fScanTime + STEP || !IsHostile(contact.m_Target))
+			if (contact.m_iScans < m_iTrackScans || hidden.Contains(contact) || Now() - contact.m_fLastSeen > m_fScanTime + STEP || !IsHostile(contact.m_Target))
 				continue;
 			float dist = vector.DistanceSq(contact.m_vPosition, GetOwner().GetOrigin());
 			if (best && dist >= bestDist)
@@ -289,7 +295,7 @@ class R3D_RadarComponent : ScriptComponent
 	//! A radar of no faction tracks aircraft of any faction. An aircraft of no faction (nobody aboard) is left alone.
 	protected bool IsHostile(IEntity target)
 	{
-		if (!target)
+		if (!R3D_RadarTargets.IsThere(target))
 			return false;
 		Faction other = SCR_FactionManager.SGetFaction(target);
 		if (!other)
@@ -305,10 +311,7 @@ class R3D_RadarComponent : ScriptComponent
 	{
 		strength = 0;
 		IEntity owner = GetOwner();
-		if (!target || target.GetRootParent() == owner.GetRootParent())
-			return false;
-		SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.GetDamageManager(target);
-		if (damage && damage.GetState() == EDamageState.DESTROYED)
+		if (!R3D_RadarTargets.IsThere(target) || target.GetRootParent() == owner.GetRootParent())
 			return false;
 		vector from = owner.CoordToParent(m_vAntenna);
 		vector at = R3D_RadarTargets.GetCentre(target);

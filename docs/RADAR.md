@@ -37,7 +37,8 @@ if (warning)
 }
 ```
 
-Mods built on Radar Development Framework need no change: their warnings are read through its own published call.
+Mods built on Radar Development Framework should need no change: while a player flies the aircraft, their
+warnings are read through its own published call. This was checked against a stand-in with the same call, not with the mod itself.
 
 ## Systems that report nothing
 
