@@ -136,7 +136,8 @@ class R3D_RadarScopeFace : R3D_RadarWarningFace
 
 enum R3D_ERadarLampRule
 {
-	SIDE,		//!< a source lies in the lamp's direction: from m_fFrom to m_fTo degrees right of the nose
+	SIDE,		//!< the most urgent source lies in the lamp's direction: from m_fFrom to m_fTo degrees right of the nose
+	SIDE_OTHER,	//!< another source does
 	STRENGTH,	//!< the most urgent source is at least this strong (m_fFrom, 0..1)
 	LEVEL,		//!< the most urgent source has at least this level (m_fFrom, R3D_ERadarWarning)
 	LOCKED		//!< locked on, or a guided projectile on its way: flashes
@@ -155,6 +156,9 @@ class R3D_RadarLamp
 	[Attribute("0.02 0.02 0", UIWidgets.EditBox, "Half its width and height, face units")]
 	vector m_vSize;
 
+	[Attribute("0", UIWidgets.EditBox, "Turned to the right, degrees")]
+	float m_fTurn;
+
 	[Attribute("1", UIWidgets.CheckBox, "Round; otherwise a rectangle")]
 	bool m_bRound;
 
@@ -171,15 +175,12 @@ class R3D_RadarLamp
 	float m_fTo;
 }
 
-//! A panel of lamps around the outline of an aircraft. The lamps of the most urgent source are bright, those of the others dim.
+//! A panel of lamps around the outline of an aircraft
 [BaseContainerProps()]
 class R3D_RadarLampFace : R3D_RadarWarningFace
 {
 	[Attribute("", UIWidgets.Object, "Lamps")]
 	protected ref array<ref R3D_RadarLamp> m_aLamps;
-
-	[Attribute("0.35", UIWidgets.EditBox, "Brightness of the direction lamps of the less urgent sources", params: "0 1")]
-	protected float m_fDim;
 
 	override void Draw(notnull array<ref CanvasWidgetCommand> commands, notnull array<ref R3D_RadarWarningSign> signs, float time)
 	{
@@ -188,61 +189,65 @@ class R3D_RadarLampFace : R3D_RadarWarningFace
 			return;
 		foreach (R3D_RadarLamp lamp : m_aLamps)
 		{
-			float light = GetLight(lamp, signs, time);
-			if (light <= 0)
-				continue;
-			Color c = Color.FromInt(lamp.m_Color.PackToInt());
-			c.SetR(c.R() * light);
-			c.SetG(c.G() * light);
-			c.SetB(c.B() * light);
-			int color = c.PackToInt();
-			float x = lamp.m_vPlace[0] * SIZE;
-			float y = lamp.m_vPlace[1] * SIZE;
-			float w = lamp.m_vSize[0] * SIZE;
-			float h = lamp.m_vSize[1] * SIZE;
-			array<float> v = {x - w, y - h, x + w, y - h, x + w, y + h, x - w, y + h};
-			if (lamp.m_bRound)
-				v = Ring(x, y, h, 16);
-			Fill(v, color);
+			if (IsLit(lamp, signs, time))
+				Fill(Outline(lamp), lamp.m_Color.PackToInt());
 		}
 	}
 
-	//! 0: dark, 1: bright
-	protected float GetLight(R3D_RadarLamp lamp, array<ref R3D_RadarWarningSign> signs, float time)
+	protected array<float> Outline(R3D_RadarLamp lamp)
+	{
+		int corners = 4;
+		float reach = 1.41421;
+		float first = 45;
+		if (lamp.m_bRound)
+		{
+			corners = 16;
+			reach = 1;
+			first = 0;
+		}
+		float s = Math.Sin(lamp.m_fTurn * Math.DEG2RAD);
+		float c = Math.Cos(lamp.m_fTurn * Math.DEG2RAD);
+		array<float> v = {};
+		for (int i = 0; i < corners; i++)
+		{
+			float a = (first + 360.0 * i / corners) * Math.DEG2RAD;
+			// across in units of height, so that a turned lamp keeps its shape on the face
+			float x = Math.Sin(a) * reach * lamp.m_vSize[0] * m_fAspect;
+			float y = -Math.Cos(a) * reach * lamp.m_vSize[1];
+			v.Insert((lamp.m_vPlace[0] + (x * c - y * s) / m_fAspect) * SIZE);
+			v.Insert((lamp.m_vPlace[1] + x * s + y * c) * SIZE);
+		}
+		return v;
+	}
+
+	protected bool IsLit(R3D_RadarLamp lamp, array<ref R3D_RadarWarningSign> signs, float time)
 	{
 		R3D_RadarWarningSign worst = signs[0];
-		bool lit;
 		switch (lamp.m_eRule)
 		{
 			case R3D_ERadarLampRule.SIDE:
-				foreach (int i, R3D_RadarWarningSign sign : signs)
+				return IsBetween(worst.m_fSide, lamp.m_fFrom, lamp.m_fTo);
+			case R3D_ERadarLampRule.SIDE_OTHER:
+				for (int i = 1; i < signs.Count(); i++)
 				{
-					if (!IsBetween(sign.m_fSide, lamp.m_fFrom, lamp.m_fTo))
-						continue;
-					if (i == 0)
-						return 1;
-					return m_fDim;
+					if (IsBetween(signs[i].m_fSide, lamp.m_fFrom, lamp.m_fTo))
+						return true;
 				}
-				return 0;
+				return false;
 			case R3D_ERadarLampRule.STRENGTH:
-				lit = worst.m_fStrength >= lamp.m_fFrom;
-				break;
+				return worst.m_fStrength >= lamp.m_fFrom;
 			case R3D_ERadarLampRule.LEVEL:
-				lit = worst.m_eLevel >= lamp.m_fFrom;
-				break;
+				return worst.m_eLevel >= lamp.m_fFrom;
 			case R3D_ERadarLampRule.LOCKED:
-				lit = worst.m_eLevel >= R3D_ERadarWarning.LOCK && Blink(time, 4);
-				break;
+				return worst.m_eLevel >= R3D_ERadarWarning.LOCK && Blink(time, 4);
 		}
-		if (lit)
-			return 1;
-		return 0;
+		return false;
 	}
 
 	//! Angles in degrees; the range runs to the right from `from` to `to`
 	static bool IsBetween(float angle, float from, float to)
 	{
-		return Math.Repeat(angle - from, 360) <= Math.Repeat(to - from, 360);
+		return to - from >= 360 || Math.Repeat(angle - from, 360) <= Math.Repeat(to - from, 360);
 	}
 }
 
@@ -254,7 +259,8 @@ class R3D_RadarWarningDisplayComponentClass : R3D_AircraftFrameComponentClass
 //! Shows the warnings of the aircraft's R3D_RadarWarningReceiverComponent on an instrument of the cockpit. The aircraft mod
 //! gives a thin face (m_sMesh) that lies just over the instrument, in the aircraft's model space, and says how it is drawn
 //! (m_Face). The face is transparent: what is dark in the picture shows the instrument itself.
-//! Visual only and local: it exists only while the local player is aboard, and is redrawn only while there is a warning.
+//! Visual only and local: made at the first warning the local pilot gets, gone when they leave the pilot's seat, and
+//! redrawn only while there is a warning.
 class R3D_RadarWarningDisplayComponent : R3D_AircraftFrameComponent
 {
 	[Attribute("", UIWidgets.ResourceNamePicker, "Face over the instrument; its material must use \"$rendertarget\"", "xob")]
@@ -292,16 +298,23 @@ class R3D_RadarWarningDisplayComponent : R3D_AircraftFrameComponent
 		if (m_fTime < m_fNext)
 			return;
 		m_fNext = m_fTime + STEP;
-		if (!R3D_RadarWarningReceiverComponent.IsLocalPlayerAboard(owner))
+		array<ref R3D_RadarWarningSign> signs = m_Receiver.GetSigns();	// empty for anyone but the pilot
+		if (signs.IsEmpty())
 		{
-			Close();
+			if (!m_wRoot)
+				return;
+			if (!R3D_CrewAccess.IsPilot(owner, SCR_PlayerController.GetLocalControlledEntity()))
+			{
+				Close();
+				return;
+			}
+			if (m_aCommands.IsEmpty())
+				return;
+		}
+		else if (!m_wCanvas && !Open(owner))
+		{
 			return;
 		}
-		if (!m_wCanvas && !Open(owner))
-			return;
-		array<ref R3D_RadarWarningSign> signs = m_Receiver.GetSigns();
-		if (signs.IsEmpty() && m_aCommands.IsEmpty())
-			return;
 		m_aCommands.Clear();
 		m_Face.Draw(m_aCommands, signs, m_fTime);
 		m_wCanvas.SetDrawCommands(m_aCommands);
@@ -329,6 +342,11 @@ class R3D_RadarWarningDisplayComponent : R3D_AircraftFrameComponent
 		sp.TransformMode = ETransformMode.WORLD;
 		owner.GetWorldTransform(sp.Transform);
 		m_Screen = GetGame().SpawnEntity(GenericEntity, owner.GetWorld(), sp);
+		if (!m_Screen)
+		{
+			Close();
+			return false;
+		}
 		m_Screen.SetObject(mesh.GetResource().ToVObject(), string.Empty);
 		m_Screen.SetFlags(EntityFlags.VISIBLE, false);
 		owner.AddChild(m_Screen, -1, EAddChildFlags.AUTO_TRANSFORM);
@@ -343,12 +361,15 @@ class R3D_RadarWarningDisplayComponent : R3D_AircraftFrameComponent
 
 	protected void Close()
 	{
-		if (m_wRT && m_Screen)
+		// already deleted when it went with the aircraft
+		bool there = m_Screen && !m_Screen.IsDeleted();
+		if (m_wRT && there)
 			m_wRT.RemoveRenderTarget(m_Screen);
 		if (m_wRoot)
 			m_wRoot.RemoveFromHierarchy();
-		if (m_Screen)
+		if (there)
 			delete m_Screen;
+		m_Screen = null;
 		m_wRoot = null;
 		m_wRT = null;
 		m_wCanvas = null;

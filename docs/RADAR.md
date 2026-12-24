@@ -1,8 +1,8 @@
 # Ground radar and radar warning (Arma Reforger, Enfusion)
 
 A radar searches for aircraft, can track one and lock on to it. An aircraft with a warning receiver tells its pilot that this
-is happening. The server decides everything; a player's game only gets what the receiver of the aircraft that player flies
-would know. Code: `scripts/Game/Vehicles/Sensors/`, display: `scripts/Game/Cockpit/R3D_RadarWarningDisplayComponent.c`.
+is happening. The server decides everything. Contacts and locks stay on the server: a player's game only gets what the receiver
+of the aircraft that player flies would know, and nobody else aboard gets it. Whether a radar station is on is known to every machine. Code: `scripts/Game/Vehicles/Sensors/`, display: `scripts/Game/Cockpit/R3D_RadarWarningDisplayComponent.c`.
 
 ## For other mod authors: warn R3D aircraft of your system
 
@@ -20,8 +20,9 @@ R3D_RadarWarning.Report(aircraft, launcher, R3D_ERadarWarning.LOCK);
 | `INCOMING` | 4 | a guided projectile is on its way |
 
 - `aircraft`: the entity or any part of it. `launcher`: your radar, launcher or projectile. Its place gives the direction.
-- Optional: `strength` 0 to 1 (1: close; below 0: worked out from the distance), and `seconds` a call holds (3; at most 30).
-- The warning ends by itself when the calls stop. Any aircraft without a receiver, or with its power off, ignores it
+- Optional: `strength` 0 to 1 (1: close; below 0: worked out from the distance), and `seconds` a call holds (3; from 0.5 to 30).
+- The warning ends by itself when the calls stop, or at once when the launcher entity is deleted. Any aircraft without a
+  receiver, destroyed, or with its power off, ignores it
   and the call returns false, so you need no check of your own.
 
 Without making your mod depend on R3D_CORE, by name:
@@ -41,8 +42,9 @@ Mods built on Radar Development Framework need no change: their warnings are rea
 ## Systems that report nothing
 
 The receiver also looks for guided projectiles in flight: one that steers and closes in on the aircraft gives
-`INCOMING`. The server cannot see what guides it, so heat seekers count too. It cannot see a lock
-before the launch, because the game does not tell other mods about one.
+`INCOMING`. This runs while a player flies the aircraft, and only sees projectiles that fly on the game's `MissileMoveComponent`.
+It goes by how the projectile moves, over a few looks, so it can miss one or be late. The server cannot see what guides it, so heat
+seekers count too. It cannot see a lock before the launch, because the game does not tell other mods about one.
 
 Server settings, all optional, in `$profile:R3D/Radar.json`:
 
@@ -59,7 +61,7 @@ in Game Master with the check box **Radar on** in its properties, by script with
 
 Any entity can carry `R3D_RadarComponent`. Main settings: range for a target of size 1, search area, seconds between scans,
 lowest height above the ground it can find, and seconds of tracking until it locks (0: it only searches). It needs a faction to tell
-friend from enemy: a radar of no faction tracks anything, and an aircraft of no faction is never tracked.
+friend from enemy: a radar of no faction tracks aircraft of any faction, and an aircraft of no faction (nobody aboard) is never tracked.
 
 For your own launcher, on the server: `GetContacts()`, `GetTracked()`, `GetLocked()`, `GetOnScan()`.
 
@@ -71,7 +73,8 @@ Add to the aircraft prefab:
 
 1. `R3D_RadarTargetComponent`, so that radars find it.
 2. `R3D_RadarWarningReceiverComponent`: sounds. The tones in `Sounds/Vehicles/_SharedData/Warnings/R3D_RadarWarning.acp` can be used;
-   add the file to the vehicle's sound component.
+   add the file to the vehicle's sound component. It works with the aircraft's electrical power (`ADM_AirplaneControllerComponent`);
+   for an aircraft without that component clear **Needs Power**.
 3. `R3D_RadarWarningDisplayComponent`: the cockpit display. It needs a thin face just over the instrument (material
    `Assets/Cockpit/R3D_RadarWarningFace.emat`, UV 0 to 1 over the face, vertices in the aircraft's model space) and how to draw it:
    `R3D_RadarScopeFace` for a round scope, `R3D_RadarLampFace` for a panel of lamps.
@@ -80,4 +83,4 @@ On the scope, S is a search radar, T one that tracks, T in a flashing box a lock
 the nearer the middle.
 
 For anything else, the signals `RadarWarning` (level), `RadarWarningSide` (degrees from the nose, right positive) and
-`RadarWarningStrength` follow the most urgent source on the pilot's machine, and `GetSigns()` lists them all.
+`RadarWarningStrength` follow the most urgent source on the pilot's machine, and `GetSigns()` lists the eight most urgent.

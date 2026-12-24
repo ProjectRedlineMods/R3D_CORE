@@ -3,6 +3,7 @@ class R3D_RadarWarningSource
 {
 	IEntity m_Source;
 	int m_iId;
+	vector m_vPlace;		//!< where it was at the last report
 	float m_fStrength;		//!< 0..1
 	ref array<float> m_aUntil = {0, 0, 0, 0, 0};	//!< by R3D_ERadarWarning: holds until this world time, s
 
@@ -33,14 +34,14 @@ class R3D_RadarWarningReceiverComponentClass : R3D_AircraftFrameComponentClass
 }
 
 //! Radar warning receiver of an aircraft. Base system: each aircraft mod adds it and sets its sounds and display.
-//! The server collects what radars and other mods report (R3D_RadarWarning), and watches for guided projectiles. The
-//! machine flying the aircraft gets only this list: direction to a few degrees, strength in steps and level, for the
-//! strongest eight. No other machine gets anything.
+//! The server collects what radars and other mods report (R3D_RadarWarning). While a player flies the aircraft it also
+//! watches for guided projectiles. The machine flying the aircraft gets only this list: direction to a few degrees,
+//! strength in steps and level, for the eight most urgent. No other player's machine gets anything.
 //! There it sets the signals RadarWarning (R3D_ERadarWarning, 0: nothing), RadarWarningSide (degrees from the nose, right
 //! positive) and RadarWarningStrength (0..1) for the most urgent one, plays the sounds, and GetSigns() gives a display them all.
 class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 {
-	[Attribute("1", UIWidgets.CheckBox, "Works only while the aircraft has electrical power")]
+	[Attribute("1", UIWidgets.CheckBox, "Works only while the aircraft has electrical power (ADM_AirplaneControllerComponent). Off for an aircraft without that component")]
 	protected bool m_bNeedsPower;
 
 	[Attribute("1", UIWidgets.CheckBox, "Warns of guided projectiles in flight too (the server can switch this off: $profile:R3D/Radar.json)")]
@@ -68,6 +69,7 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 	protected float m_fIncomingRepeat;
 
 	protected static const int MOST = 8;
+	protected static const int MOST_HEARD = 32;	// a faulty mod must not fill the list
 	protected static const float STEP = 0.25;
 
 	//! strongest first: id (8 bits), bearing (8), strength (3), level (3)
@@ -78,6 +80,7 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 	protected ref array<ref R3D_RadarWarningSource> m_aSources = {};
 	protected ref R3D_IncomingWatch m_Watch;
 	protected int m_iNextId;
+	protected int m_iPilot;		// player id, 0: no player flies it
 	protected bool m_bReadFramework;
 
 	// the crew's machine
@@ -102,37 +105,86 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 		return R3D_RadarWarningReceiverComponent.Cast(aircraft.GetRootParent().FindComponent(R3D_RadarWarningReceiverComponent));
 	}
 
-	//! Has power, or needs none
+	//! Has power, or needs none, and the aircraft is not destroyed
 	bool IsWorking()
 	{
-		return !m_bNeedsPower || !m_Controller || m_Controller.GetPowerStatus();
+		SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.GetDamageManager(GetOwner());
+		if (damage && damage.GetState() == EDamageState.DESTROYED)
+			return false;
+		return !m_bNeedsPower || (m_Controller && m_Controller.GetPowerStatus());
+	}
+
+	//! Server: the player flying it, 0 for none
+	protected int GetPilotPlayer()
+	{
+		IEntity pilot;
+		if (m_Controller && m_Controller.GetPilotCompartmentSlot())
+			pilot = m_Controller.GetPilotCompartmentSlot().GetOccupant();
+		if (!pilot)
+			return 0;
+		return GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(pilot);
 	}
 
 	//------------------------------------------------------------------------------------------------
 	//! Server, through R3D_RadarWarning.Report
 	bool Hear(notnull IEntity source, R3D_ERadarWarning level, float strength, float seconds)
 	{
-		if (!Replication.IsServer() || !IsWorking())
+		if (!Replication.IsServer() || level <= R3D_ERadarWarning.NONE || level > R3D_ERadarWarning.INCOMING || !IsWorking())
 			return false;
 		if (strength < 0)
 			strength = 1 - vector.Distance(source.GetOrigin(), GetOwner().GetOrigin()) / 15000;
 		R3D_RadarWarningSource heard;
 		foreach (R3D_RadarWarningSource known : m_aSources)
 		{
-			if (known.m_Source == source)
-				heard = known;
+			if (known.m_Source != source)
+				continue;
+			heard = known;
+			break;
 		}
 		if (!heard)
 		{
+			if (m_aSources.Count() >= MOST_HEARD && !DropLesser(level))
+				return false;
 			heard = new R3D_RadarWarningSource();
 			heard.m_Source = source;
-			m_iNextId = (m_iNextId + 1) & 0xFF;
-			heard.m_iId = m_iNextId;
+			heard.m_iId = NewId();
 			m_aSources.Insert(heard);
 		}
+		heard.m_vPlace = source.GetOrigin();
 		heard.m_fStrength = Math.Clamp(strength, 0, 1);
-		heard.m_aUntil[level] = Now() + Math.Clamp(seconds, 0.5, 30);
+		heard.m_aUntil[level] = Math.Max(heard.m_aUntil[level], Now() + Math.Clamp(seconds, 0.5, 30));
 		return true;
+	}
+
+	//! Makes room for a source of this level: drops one that is less urgent, if there is one
+	protected bool DropLesser(R3D_ERadarWarning level)
+	{
+		float now = Now();
+		foreach (int i, R3D_RadarWarningSource known : m_aSources)
+		{
+			if (known.GetLevel(now) >= level)
+				continue;
+			m_aSources.Remove(i);
+			return true;
+		}
+		return false;
+	}
+
+	//! 0..255, one no other source has now
+	protected int NewId()
+	{
+		bool taken = true;
+		while (taken)
+		{
+			m_iNextId = (m_iNextId + 1) & 0xFF;
+			taken = false;
+			foreach (R3D_RadarWarningSource known : m_aSources)
+			{
+				if (known.m_iId == m_iNextId)
+					taken = true;
+			}
+		}
+		return m_iNextId;
 	}
 
 	protected float Now()
@@ -143,18 +195,33 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 	protected void Step()
 	{
 		float now = Now();
+		int pilot = GetPilotPlayer();
+		if (pilot != m_iPilot)
+		{
+			// emptied now and filled again at the next step, so that a new pilot gets the whole list
+			m_iPilot = pilot;
+			m_Watch.Reset();
+			if (!m_aSent.IsEmpty())
+			{
+				m_aSent.Clear();
+				Replication.BumpMe();
+			}
+			return;
+		}
 		if (!IsWorking())
 		{
+			if (m_aSources.IsEmpty() && m_aSent.IsEmpty())
+				return;
 			m_aSources.Clear();
+			m_Watch.Reset();
 			Send(now);
 			return;
 		}
-		m_bReadFramework = !m_bReadFramework;
-		if (m_bReadFramework)
-			R3D_RadarFrameworkBridge.Read(GetOwner());
-		R3D_RadarSettings settings = R3D_RadarSettings.Get();
-		if (m_bIncoming && settings.m_bIncomingWarning)
-			m_Watch.Look(now, settings.m_fIncomingRange);
+		// nobody to warn: the search below is left out. What radars report is kept, it costs nothing until one does.
+		if (IsWatched())
+			Watch(now);
+		if (m_aSources.IsEmpty() && m_aSent.IsEmpty())
+			return;
 		for (int i = m_aSources.Count() - 1; i >= 0; i--)
 		{
 			if (!m_aSources[i].m_Source || m_aSources[i].GetLevel(now) == R3D_ERadarWarning.NONE)
@@ -163,13 +230,29 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 		Send(now);
 	}
 
+	protected bool IsWatched()
+	{
+		return m_iPilot > 0;
+	}
+
+	//! What is not reported by itself
+	protected void Watch(float now)
+	{
+		m_bReadFramework = !m_bReadFramework;
+		if (m_bReadFramework)
+			R3D_RadarFrameworkBridge.Read(GetOwner());
+		R3D_RadarSettings settings = R3D_RadarSettings.Get();
+		if (m_bIncoming && settings.m_bIncomingWarning)
+			m_Watch.Look(now, settings.m_fIncomingRange);
+	}
+
 	//! Sent only when something changed
 	protected void Send(float now)
 	{
 		array<int> list = {};
 		foreach (R3D_RadarWarningSource source : m_aSources)
 		{
-			vector to = source.m_Source.GetOrigin() - GetOwner().GetOrigin();
+			vector to = source.m_vPlace - GetOwner().GetOrigin();
 			int bearing = Math.Round(Math.Repeat(Math.Atan2(to[0], to[2]) * Math.RAD2DEG, 360) / 360 * 256);
 			int strength = Math.Round(source.m_fStrength * 7);
 			int level = source.GetLevel(now);
@@ -212,6 +295,8 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
+		if (m_aSent.IsEmpty() && m_aSigns.IsEmpty() && m_aHeard.IsEmpty())
+			return;
 		float now = Now();
 		if (now < m_fNextUpdate)
 			return;
@@ -224,7 +309,7 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 	protected void ReadSigns(IEntity owner)
 	{
 		m_aSigns.Clear();
-		if (m_aSent.IsEmpty() || !IsWorking() || !IsLocalPlayerAboard(owner))
+		if (m_aSent.IsEmpty() || !IsWorking() || !IsLocalPlayerFlying(owner))
 			return;
 		vector nose = owner.VectorToParent(vector.Forward);
 		float heading = Math.Atan2(nose[0], nose[2]) * Math.RAD2DEG;
@@ -242,10 +327,10 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 		}
 	}
 
-	static bool IsLocalPlayerAboard(IEntity owner)
+	//! A server that also plays has the list of every aircraft: it may use only that of the one its player flies
+	protected static bool IsLocalPlayerFlying(IEntity owner)
 	{
-		ChimeraCharacter me = ChimeraCharacter.Cast(SCR_PlayerController.GetLocalControlledEntity());
-		return me && me.IsInVehicle() && me.GetRootParent() == owner.GetRootParent();
+		return R3D_CrewAccess.IsPilot(owner, SCR_PlayerController.GetLocalControlledEntity());
 	}
 
 	protected void SetSignals()

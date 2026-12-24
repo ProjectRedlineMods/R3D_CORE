@@ -33,7 +33,7 @@ class R3D_RadarTargets
 	//! Server: a mod can add an entity without the component; it counts as size 1. It drops out when it is deleted.
 	static void Add(IEntity entity)
 	{
-		if (entity && GetGame() && GetGame().InPlayMode() && Replication.IsServer() && !s_aAll.Contains(entity))
+		if (entity && GetGame() && GetGame().InPlayMode() && Replication.IsServer() && !GetAll().Contains(entity))
 			s_aAll.Insert(entity);
 	}
 

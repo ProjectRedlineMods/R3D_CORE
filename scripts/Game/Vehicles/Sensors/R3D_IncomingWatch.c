@@ -5,6 +5,7 @@ class R3D_IncomingRound
 	vector m_vPosition;
 	vector m_vVelocity;
 	float m_fTime;
+	float m_fPause;		//!< between the last two looks, s
 	int m_iSamples;
 	int m_iHoming;		//!< looks in a row that found it steering towards the aircraft
 	bool m_bNear;		//!< still found by the search
@@ -18,6 +19,7 @@ class R3D_IncomingWatch
 {
 	protected static const float SEARCH_TIME = 0.5;		// seconds between searches for new rounds
 	protected static const float LOOK_TIME = 0.2;		// shortest time between two looks, for a steady reading
+	protected static const float LONG_PAUSE = 1;		// after a longer one the looks start anew
 	protected static const float STEERING = 3;			// m/s2 across its path, free fall taken off
 	protected static const float BOOST = 150;			// m/s2 along its path: the motor pushes too hard for a clean reading
 	protected static const float MISS_SHARE = 0.2;		// passes within this share of its distance from the aircraft
@@ -31,6 +33,13 @@ class R3D_IncomingWatch
 	void R3D_IncomingWatch(IEntity aircraft)
 	{
 		m_Aircraft = aircraft;
+	}
+
+	//! Forget every round, after a pause in the looks
+	void Reset()
+	{
+		m_aRounds.Clear();
+		m_fNextSearch = 0;
 	}
 
 	//! Call a few times a second. Reports to the aircraft's receiver.
@@ -86,7 +95,14 @@ class R3D_IncomingWatch
 		float dt = now - round.m_fTime;
 		vector pos = round.m_Round.GetOrigin();
 		vector vel = (pos - round.m_vPosition) * (1 / dt);
-		vector turn = (vel - round.m_vVelocity) * (1 / dt);
+		// each velocity is that of the middle of its pause, so they lie half of both pauses apart
+		vector turn = (vel - round.m_vVelocity) * (2 / (dt + round.m_fPause));
+		if (dt > LONG_PAUSE)
+		{
+			round.m_iSamples = 0;
+			round.m_iHoming = 0;
+		}
+		round.m_fPause = dt;
 		round.m_vPosition = pos;
 		round.m_vVelocity = vel;
 		round.m_fTime = now;

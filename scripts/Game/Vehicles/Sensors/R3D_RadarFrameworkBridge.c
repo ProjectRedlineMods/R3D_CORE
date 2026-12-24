@@ -42,6 +42,7 @@ class R3D_RadarFrameworkBridge
 			return;
 		ScriptModule scripts = GetGame().GetScriptModule();
 		int count;
+		scripts.Call(s_List, "Clear", false, null);	// one list for every aircraft
 		if (!scripts.Call(s_Sensor, "CollectRwrThreats", false, count, aircraft, s_List) || !scripts.Call(s_List, "Count", false, count))
 			return;
 		for (int i = 0; i < count; i++)

@@ -163,17 +163,29 @@ class R3D_RadarComponent : ScriptComponent
 			return;
 		}
 		float now = Now();
-		if (now >= m_fNextScan)
+		bool scan = now >= m_fNextScan;
+		if (scan)
 		{
-			m_fNextScan = now + m_fScanTime;
+			// the first pause is of random length: radars switched on together do not all scan in the same frame
+			float pause = m_fScanTime;
+			if (m_fNextScan == 0)
+				pause *= Math.RandomFloat(0.5, 1);
+			m_fNextScan = now + pause;
 			Scan(now);
 		}
 		if (m_fLockTime > 0)
 			Track(now);
+		if (scan && m_OnScan)
+			m_OnScan.Invoke(this);
 	}
 
 	protected void Scan(float now)
 	{
+		for (int i = m_aContacts.Count() - 1; i >= 0; i--)
+		{
+			if (!m_aContacts[i].m_Target || now - m_aContacts[i].m_fLastSeen > m_fMemory)
+				m_aContacts.RemoveOrdered(i);
+		}
 		float strength;
 		foreach (IEntity target : R3D_RadarTargets.GetAll())
 		{
@@ -183,13 +195,6 @@ class R3D_RadarComponent : ScriptComponent
 			if (found)
 				Found(target, now);
 		}
-		for (int i = m_aContacts.Count() - 1; i >= 0; i--)
-		{
-			if (!m_aContacts[i].m_Target || now - m_aContacts[i].m_fLastSeen > m_fMemory)
-				m_aContacts.RemoveOrdered(i);
-		}
-		if (m_OnScan)
-			m_OnScan.Invoke(this);
 	}
 
 	protected void Found(IEntity target, float now)
@@ -197,8 +202,10 @@ class R3D_RadarComponent : ScriptComponent
 		R3D_RadarContact contact;
 		foreach (R3D_RadarContact known : m_aContacts)
 		{
-			if (known.m_Target == target)
-				contact = known;
+			if (known.m_Target != target)
+				continue;
+			contact = known;
+			break;
 		}
 		if (!contact)
 		{
@@ -230,18 +237,28 @@ class R3D_RadarComponent : ScriptComponent
 
 	protected void Track(float now)
 	{
-		if (m_Tracked && (!m_Tracked.m_Target || now - m_Tracked.m_fLastSeen > m_fLockMemory))
+		if (m_Tracked && !IsHostile(m_Tracked.m_Target))
 			DropTrack();
-		if (!m_Tracked)
+		float strength;
+		if (m_Tracked && !Look(m_Tracked.m_Target, strength))
 		{
-			m_Tracked = PickContact();
-			m_fTrackedSince = now;
+			if (now - m_Tracked.m_fLastSeen <= m_fLockMemory)
+				return;
+			DropTrack();
 		}
 		if (!m_Tracked)
-			return;
-		float strength;
-		if (!Look(m_Tracked.m_Target, strength))
-			return;
+		{
+			R3D_RadarContact next = PickContact();
+			if (!next)
+				return;
+			if (!Look(next.m_Target, strength))
+			{
+				next.m_iScans = 0;	// gone since the last scan: the others get their turn
+				return;
+			}
+			m_Tracked = next;
+			m_fTrackedSince = now;
+		}
 		Seen(m_Tracked, now);
 		if (now - m_fTrackedSince >= m_fLockTime)
 			m_bLocked = true;
@@ -269,14 +286,16 @@ class R3D_RadarComponent : ScriptComponent
 		return best;
 	}
 
-	//! A radar of no faction tracks anything. An aircraft of no faction is left alone.
+	//! A radar of no faction tracks aircraft of any faction. An aircraft of no faction (nobody aboard) is left alone.
 	protected bool IsHostile(IEntity target)
 	{
-		Faction own = SCR_FactionManager.SGetFaction(GetOwner());
-		if (!own)
-			return true;
+		if (!target)
+			return false;
 		Faction other = SCR_FactionManager.SGetFaction(target);
-		return other && (own.IsFactionEnemy(other) || other.IsFactionEnemy(own));
+		if (!other)
+			return false;
+		Faction own = SCR_FactionManager.SGetFaction(GetOwner());
+		return !own || own.IsFactionEnemy(other) || other.IsFactionEnemy(own);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -287,6 +306,9 @@ class R3D_RadarComponent : ScriptComponent
 		strength = 0;
 		IEntity owner = GetOwner();
 		if (!target || target.GetRootParent() == owner.GetRootParent())
+			return false;
+		SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.GetDamageManager(target);
+		if (damage && damage.GetState() == EDamageState.DESTROYED)
 			return false;
 		vector from = owner.CoordToParent(m_vAntenna);
 		vector at = R3D_RadarTargets.GetCentre(target);
