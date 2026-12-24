@@ -382,8 +382,10 @@ class R3D_RadarComponent : ScriptComponent
 	override void OnDelete(IEntity owner)
 	{
 		if (GetGame() && GetGame().GetCallqueue())
+		{
 			GetGame().GetCallqueue().Remove(Begin);
 			GetGame().GetCallqueue().Remove(Step);
+		}
 		super.OnDelete(owner);
 	}
 }
