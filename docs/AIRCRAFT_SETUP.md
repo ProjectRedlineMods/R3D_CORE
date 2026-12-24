@@ -2,8 +2,9 @@
 
 Core holds the systems every airplane shares: flight model, engines, autopilot, air operations, sound and instrument
 code, parachutes, base prefabs. Everything that belongs to one aircraft (wings, weights, speeds, curves, seats, sounds,
-texts, art) stays in that aircraft's own mod. An aircraft mod adds to Core; it never overrides a Core or game file, so
-several of them load side by side.
+texts, art) stays in that aircraft's own mod. An aircraft mod adds to Core and does not replace its files. Where the game
+shares one file between mods (entity catalogs, the editor's lists, the input config), add entries of your own with new ids and leave
+the rest alone: the game merges them, so several aircraft mods load side by side.
 
 Model, colliders and tuning are described in the [wiki](https://github.com/ProjectRedlineMods/R3D_CORE/wiki). This page
 covers what to derive from, what to set, and how to join in with the shared systems.
@@ -51,8 +52,11 @@ Vehicle : "{87ED4395C8467417}Prefabs/Vehicles/Core/R3D_Airplane_Base.et" {
    m_EngIndex 1
    m_vThrustInfo PointInfo "{6A10C0DE00000011}" {
     Offset 0 0 2
+    Angles 0 180 0
    }
    m_fMaxThrust 3000
+   m_fMinRPM 700
+   m_fMaxRPM 2700
   }
   RigidBody "{51DAA09FECF52BBF}" {
    Mass 1100
@@ -69,7 +73,7 @@ Use ids of your own for everything you add.
 |---|---|
 | `RigidBody` | empty mass and centre of mass; `InertiaOverride` in `VehicleWheeledSimulation` for a large aircraft |
 | `ADM_FixedWingSimulation` | wings, control surfaces, landing gear, drag areas |
-| `ADM_EngineComponent`, one per engine | `m_EngIndex` 1, 2, 3 ..., thrust, spool times, fuel burn, hit zone |
+| `ADM_EngineComponent`, one per engine | `m_EngIndex` 1, 2, 3 ..., thrust, `m_fMinRPM` and `m_fMaxRPM` (both above 0: propeller sound needs them), spool times, fuel burn, hit zone. `m_vThrustInfo` points where the exhaust goes: `Angles 0 180 0` pushes forward |
 | `R3D_AutopilotComponent` | its speeds, bank and descent limits, landing profile. The defaults are only a starting point |
 | `R3D_AircraftMassComponent` | `m_fMaxPayload` |
 | `R3D_NwkPlaneMovementComponent` | `m_fMaxOwnerSpeed`: the fastest it can really go plus a margin, m/s (default 500). The server refuses faster movement from a player's machine |
@@ -86,9 +90,11 @@ Each is a modded class in your mod that calls `super`, so the lists of several m
 | avoid the hitch when it first appears | `R3D_Preload.CollectPrefabs` | the aircraft's prefab, not each paint |
 
 In the `R3D_AirResupplyAircraft` config, switch off what the aircraft does not do: `m_bLandsSupplies`,
-`m_bDropsSupplies`, `m_bDropsTroops` (all on by default). An aircraft is only picked for a drop when it can do it: troops need
-exits in `R3D_ParatroopDropComponent`, supplies an `R3D_LoadableCargoSlot`. A pallet needs a physics body that can fall, and
-must fit the payload left.
+`m_bDropsSupplies`, `m_bDropsTroops` (all on by default). An aircraft is only picked for a drop when it can do it. Troops need
+an exit for personnel in `R3D_ParatroopDropComponent` that is not behind a door (the AI crew only works the ramp). Supplies need
+`R3D_AircraftCargoComponent`, an `R3D_LoadableCargoSlot`, and an exit for cargo with `m_vCargoOffset` set. A pallet needs an
+`RplComponent` and a physics body that can fall, and must fit the payload left: derive yours from Core's
+`R3D_SupplyPallet_Airdrop.et`.
 
 ## 4. Sound and instruments
 
@@ -97,7 +103,7 @@ must fit the payload left.
 - `R3D_InstrumentSignalsComponent` moves the needles. Simple dials are entries in `m_aNeedles`: a value of the flight data
   (`IAS`, `ALT`, `VS`, `HDG`, `RPM1` ...) or `signal:<name>`, and the signal it sets, with scale and limits. For readings
   of your own, derive from it, override `UpdateNeedles` and call `super`.
-- A component of your own that must run on every player's machine derives from `R3D_AircraftFrameComponent`. A plain
+- A component of your own that must run on every player's machine (what players see and hear needs no network messages) derives from `R3D_AircraftFrameComponent`. A plain
   `ScriptComponent` gets no frames where the aircraft belongs to someone else.
 
 ## 5. Player actions and the server

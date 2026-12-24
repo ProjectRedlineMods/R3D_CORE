@@ -501,16 +501,21 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		return cargo.GetCargo();
 	}
 
+	//! An open cargo exit, one that is set up (the place it leaves from) before one that is not
 	protected R3D_ParachuteExit CargoExit()
 	{
 		if (!m_aExits)
 			return null;
+		R3D_ParachuteExit bare;
 		foreach (R3D_ParachuteExit exit : m_aExits)
 		{
-			if (exit.m_bCargo && IsExitOpen(exit))
+			if (!exit.m_bCargo || !IsExitOpen(exit))
+				continue;
+			if (exit.m_vCargoOffset != vector.Zero)
 				return exit;
+			bare = exit;
 		}
-		return null;
+		return bare;
 	}
 
 	//! Why the cargo cannot be airdropped now ("" when it can)
@@ -936,7 +941,7 @@ class R3D_ParachuteJumpAction : ScriptedUserAction
 		string why = m_Drop.WhyNoOwnJump();
 		if (!why.IsEmpty())
 		{
-			SetCannotPerformReason(why);
+			SetCannotPerformReason(R3D_Reason.Show(why));
 			return false;
 		}
 		return true;

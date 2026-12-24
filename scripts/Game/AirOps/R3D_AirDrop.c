@@ -240,15 +240,18 @@ class R3D_AirDropSystem : GameSystem
 			BaseContainerList exits;
 			if (src)
 				exits = src.GetObjectArray("m_aExits");
-			bool way;	// an exit for jumpers, or for cargo (with the place it leaves from set)
+			bool way;	// an exit for jumpers behind no door (the crew only works the ramp), or for cargo (with the place it leaves from set)
 			for (int e = 0; exits && e < exits.Count(); e++)
 			{
 				bool on;
 				vector from;
 				if (kind == R3D_EAirDropKind.PARA)
 				{
+					int door = -1;
 					exits.Get(e).Get("m_bPersonnel", on);
-					way = way || on;
+					exits.Get(e).Get("m_iDoorIndex", door);
+					if (on && door < 0)
+						way = true;
 					continue;
 				}
 				exits.Get(e).Get("m_bCargo", on);
@@ -258,7 +261,7 @@ class R3D_AirDropSystem : GameSystem
 			}
 			if (kind == R3D_EAirDropKind.PARA)
 				can = way;
-			else if (way)
+			else if (way && SCR_BaseContainerTools.FindComponentSource(res, R3D_AircraftCargoComponent))
 			{
 				IEntityComponentSource slotsSrc = SCR_BaseContainerTools.FindComponentSource(res, SlotManagerComponent);
 				BaseContainerList slots;
@@ -266,7 +269,10 @@ class R3D_AirDropSystem : GameSystem
 					slots = slotsSrc.GetObjectArray("Slots");
 				for (int i = 0; slots && i < slots.Count(); i++)
 				{
-					if (slots.Get(i) && slots.Get(i).GetClassName() == "R3D_LoadableCargoSlot")
+					typename type;
+					if (slots.Get(i))
+						type = slots.Get(i).GetClassName().ToType();
+					if (type && type.IsInherited(R3D_LoadableCargoSlot))
 						can = true;
 				}
 			}

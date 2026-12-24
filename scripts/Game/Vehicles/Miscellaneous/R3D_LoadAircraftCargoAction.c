@@ -114,7 +114,7 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		return closest;
 	}
 	
-	static const float UNLOAD_LIFT = 0.6;	// m: the space is looked at from this height up (rough ground is not in the way)
+	static const float UNLOAD_LIFT = 0.25;	// m above the ground: lower things (a kerb, the runway's own mesh) are not in the way
 	protected bool m_bBlocked;
 
 	protected bool BlocksUnload(IEntity e)
@@ -152,7 +152,7 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 			trace.Mat[i] = mat[i];
 		trace.Mins = mins;
 		trace.Maxs = maxs;
-		trace.Mins[1] = Math.Min(mins[1] + UNLOAD_LIFT, maxs[1] - 0.1);
+		trace.Mins[1] = Math.Min(Math.Max(mins[1], UNLOAD_LIFT), maxs[1] - 0.1);
 		trace.Start = mat[3];
 		trace.Flags = TraceFlags.ENTS;
 		trace.LayerMask = EPhysicsLayerPresets.Projectile;

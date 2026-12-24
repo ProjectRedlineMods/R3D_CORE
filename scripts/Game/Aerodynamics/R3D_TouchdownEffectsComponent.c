@@ -8,10 +8,10 @@ class R3D_TouchdownEffectsComponentClass : R3D_AircraftFrameComponentClass
 //! follows how hard the tyre comes down: a smooth landing leaves a small puff and no sound, a hard one a thick cloud and
 //! a loud screech.
 //!
-//! The machine simulating the aircraft (its wheel contacts are real there) sees each wheel touch down and sends the
-//! contact point and how hard it hit to everyone (unreliable RPC, at most one per wheel and landing); every machine with
-//! a screen spawns the smoke there and plays the screech from this component's own sound project (no part of the
-//! aircraft's sound setup is needed). A dedicated server only relays.
+//! Every player's own machine works this out for itself and nothing is sent: it changes nothing in the game. The machine
+//! simulating the aircraft reads its wheel contacts. Elsewhere the wheels are not simulated, so the tyres' height above
+//! the ground is watched as the aircraft is drawn there; the puff may differ a little from one screen to another. A
+//! dedicated server does nothing.
 class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 {
 	[Attribute("{CB7FF9B17383E587}Particles/Vehicle/R3D_Tyre_Touchdown_Smoke.ptc", UIWidgets.ResourceNamePicker, "Smoke at the tyre's contact point", "ptc")]
@@ -53,11 +53,22 @@ class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 	[Attribute("3", UIWidgets.EditBox, "Tyre sink rate at contact for the loudest screech and the most smoke, m/s")]
 	protected float m_fLoudSink;
 
+	[Attribute("1500", UIWidgets.EditBox, "Worked out while a camera is within this distance, metres (aircraft simulated elsewhere)")]
+	protected float m_fRange;
+
+	static const float NEAR_GROUND = 40;	// m above the ground from which the tyres are watched
+	static const float TOUCH_GAP = 0.1;		// m between tyre and ground that counts as touching (the drawn aircraft lags a little)
+	static const float LIFT_GAP = 0.5;		// m from which it is off the ground again
+
+	protected ADM_FixedWingSimulation m_FixedWing;
+	protected ADM_AirplaneControllerComponent m_Controller;
 	protected VehicleWheeledSimulation m_WheelSim;
 	protected RplComponent m_Rpl;
 	protected ref array<float> m_aAirSince = {};	// per wheel: world time it left the ground; -1 on the ground
 	protected ref array<float> m_aAirRpm = {};		// per wheel: its RPM in the last frame without contact
 	protected ref array<float> m_aAirSink = {};		// per wheel: how fast its tyre came down in the last frame without contact, m/s
+	protected ref array<vector> m_aLastTyre = {};	// per wheel, watched aircraft: where the tyre's lowest point was in the last frame
+	protected float m_fWatchedAt = -1;				// ... and when; -1: not watched in the last frame
 	protected ref array<AudioHandle> m_aScreeches = {};
 	protected ref array<float> m_aScreechEnd = {};
 	protected float m_fLastSmoke = -1;
@@ -71,7 +82,10 @@ class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 		super.OnPostInit(owner);
 		m_WheelSim = VehicleWheeledSimulation.Cast(owner.FindComponent(VehicleWheeledSimulation));
 		m_Rpl = RplComponent.Cast(owner.FindComponent(RplComponent));
-		if (!System.IsConsoleApp() && !m_sScreechSound.IsEmpty())
+		m_FixedWing = ADM_FixedWingSimulation.Cast(owner.FindComponent(ADM_FixedWingSimulation));
+		if (System.IsConsoleApp())
+			return;	// a dedicated server has no screen
+		if (!m_sScreechSound.IsEmpty())
 			AudioSystem.PlayEventInitialize(m_sScreechSound);
 		SetEventMask(owner, EntityEvent.FRAME);
 	}
@@ -80,29 +94,46 @@ class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
 		super.EOnFrame(owner, timeSlice);
+		if (!m_Controller)
+			m_Controller = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
 		float now = owner.GetWorld().GetWorldTime() / 1000.0;
 		UpdateScreeches(now);
-		if (m_WheelSim && (!m_Rpl || m_Rpl.IsOwner()))
+		if (!m_WheelSim)
+			return;
+		if (!m_Rpl || m_Rpl.IsOwner())
+		{
+			m_fWatchedAt = -1;
 			DetectTouchdowns(owner, now);
+		}
+		else
+			WatchTyres(owner, now);
+	}
+
+	protected int SetUpWheels()
+	{
+		int count = m_WheelSim.WheelCount();
+		if (m_aAirSince.Count() == count)
+			return count;
+		m_aAirSince.Clear();
+		m_aAirRpm.Clear();
+		m_aAirSink.Clear();
+		m_aLastTyre.Clear();
+		m_fWatchedAt = -1;
+		for (int i = 0; i < count; i++)
+		{
+			m_aAirSince.Insert(-1);
+			m_aAirRpm.Insert(0);
+			m_aAirSink.Insert(0);
+			m_aLastTyre.Insert(vector.Zero);
+		}
+		return count;
 	}
 
 	//------------------------------------------------------------------------------------------------
 	//! Simulating machine: a wheel that touches the ground after a while in the air, at speed, still turning slowly
 	protected void DetectTouchdowns(IEntity owner, float now)
 	{
-		int count = m_WheelSim.WheelCount();
-		if (m_aAirSince.Count() != count)
-		{
-			m_aAirSince.Clear();
-			m_aAirRpm.Clear();
-			m_aAirSink.Clear();
-			for (int i = 0; i < count; i++)
-			{
-				m_aAirSince.Insert(-1);
-				m_aAirRpm.Insert(0);
-				m_aAirSink.Insert(0);
-			}
-		}
+		int count = SetUpWheels();
 		Physics ph = owner.GetPhysics();
 		if (!ph)
 			return;
@@ -128,76 +159,116 @@ class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 			float rolling = kmh / 3.6 / (2 * Math.PI * radius) * 60;
 			if (m_aAirRpm[w] > rolling * m_fMaxSpinShare)
 				continue;
-			// how hard the tyre hit, a little less at low speed (less to spin up)
-			float speedShare = Math.Clamp(kmh / 200, 0.5, 1);
-			float sink = m_aAirSink[w];
-			float smoke = 1;
-			float screech = 0;
-			if (m_fLoudSink > 0)
-				smoke = Math.Clamp(sink / m_fLoudSink, 0, 1) * speedShare;
-			// the tyre spins up with a screech whenever it smokes: the softest for a smooth touchdown, louder and longer the harder it hit
-			screech = Math.Clamp(m_fSoftScreech + (1 - m_fSoftScreech) * smoke, 0, 1);
-			Touchdown(m_WheelSim.WheelGetContactPosition(w), smoke, screech);
+			Touchdown(m_WheelSim.WheelGetContactPosition(w), m_aAirSink[w], kmh);
 		}
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! Simulating machine: show it here and send it on
-	protected void Touchdown(vector at, float smoke, float screech)
+	//! Any other player's machine: each tyre's height above the ground, from where the aircraft is drawn here
+	protected void WatchTyres(IEntity owner, float now)
+	{
+		CameraManager cams = GetGame().GetCameraManager();
+		vector org = owner.GetOrigin();
+		if (!cams || !cams.CurrentCamera() || vector.DistanceSq(cams.CurrentCamera().GetOrigin(), org) > m_fRange * m_fRange)
+		{
+			m_fWatchedAt = -1;
+			return;
+		}
+		int count = SetUpWheels();
+		bool known = m_fWatchedAt >= 0;
+		float dt = now - m_fWatchedAt;
+		if (known && dt <= 0)
+			return;
+		m_fWatchedAt = now;
+		bool high = org[1] - owner.GetWorld().GetSurfaceY(org[0], org[2]) > NEAR_GROUND;
+		for (int w = 0; w < count; w++)
+		{
+			vector tyre;
+			if (!TyreBottom(owner, w, tyre))
+				continue;
+			vector moved = tyre - m_aLastTyre[w];
+			m_aLastTyre[w] = tyre;
+			vector ground;
+			float gap = LIFT_GAP;
+			if (!high)
+				gap = GapBelow(owner, tyre, ground);
+			if (gap >= LIFT_GAP)
+			{
+				if (m_aAirSince[w] < 0)
+					m_aAirSince[w] = now;
+			}
+			if (gap > TOUCH_GAP)
+			{
+				if (known)	// smoothed over a few frames: the drawn position comes in steps
+					m_aAirSink[w] = Math.Lerp(m_aAirSink[w], -moved[1] / dt, Math.Clamp(dt * 8, 0, 1));
+				continue;
+			}
+			float airSince = m_aAirSince[w];
+			m_aAirSince[w] = -1;
+			if (!known || airSince < 0 || now - airSince < m_fMinAirTime)
+				continue;
+			moved[1] = 0;
+			float kmh = moved.Length() / dt * 3.6;
+			if (kmh >= m_fMinSpeed && (!m_Controller || m_Controller.IsGearDeployed()))
+				Touchdown(ground, m_aAirSink[w], kmh);
+		}
+	}
+
+	//! World position of the lowest point of a wheel's tyre, from the gear leg it belongs to; false when it has none
+	protected bool TyreBottom(IEntity owner, int w, out vector at)
+	{
+		// good across and fore and aft, but not in height (see ADM_FixedWingSimulation): that comes from the leg
+		vector wheel = m_WheelSim.WheelGetPosition(w);
+		if (!m_FixedWing)
+			return false;
+		float best = float.MAX;
+		foreach (ADM_LandingGear gear : m_FixedWing.GetGear())
+		{
+			if (!gear.m_vPosition)
+				continue;
+			vector leg = gear.m_vPosition.GetModelTransformAxis(3);
+			float d = (leg[0] - wheel[0]) * (leg[0] - wheel[0]) + (leg[2] - wheel[2]) * (leg[2] - wheel[2]);
+			if (d >= best)
+				continue;
+			best = d;
+			at = Vector(wheel[0], leg[1] - m_WheelSim.WheelGetRadius(w), wheel[2]);
+		}
+		at = owner.CoordToParent(at);
+		return best < float.MAX;
+	}
+
+	//! Metres from the tyre down to the ground or runway (negative: in it); LIFT_GAP when there is none near
+	protected float GapBelow(IEntity owner, vector tyre, out vector ground)
+	{
+		TraceParam trace = new TraceParam();
+		trace.Start = tyre + "0 1 0";
+		trace.End = tyre - Vector(0, LIFT_GAP, 0);
+		trace.Flags = TraceFlags.WORLD | TraceFlags.ENTS;
+		trace.LayerMask = EPhysicsLayerPresets.Projectile;
+		trace.Exclude = owner;
+		float share = owner.GetWorld().TraceMove(trace, IsGround);
+		if (share >= 1)
+			return LIFT_GAP;
+		ground = vector.Lerp(trace.Start, trace.End, share);
+		return tyre[1] - ground[1];
+	}
+
+	protected bool IsGround(notnull IEntity e, vector start = "0 0 0", vector dir = "0 0 0")
+	{
+		return e.GetRootParent() != GetOwner().GetRootParent();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! sink: how fast the tyre came down, m/s
+	protected void Touchdown(vector at, float sink, float kmh)
 	{
 		m_iTouchdowns++;
-		Play(at, smoke, screech);
-		if (!m_Rpl)
-			return;
-		if (m_Rpl.IsMaster())
-			Rpc(RpcDo_Touchdown, at, smoke, screech);
-		else
-			Rpc(RpcAsk_Touchdown, at, smoke, screech);
-	}
-
-	static const float REPORT_RATE = 4;		// touchdowns a second the server passes on for one aircraft ...
-	static const float REPORT_BURST = 24;	// ... and this many at once (every wheel of a large aircraft)
-	static const float REPORT_REACH = 60;	// m from the aircraft, and what it covers in a second
-	protected float m_fReportTokens = REPORT_BURST;
-	protected float m_fReportAt;
-
-	//! Server: whether a touchdown reported by the machine that flies it can be one of this aircraft's
-	protected bool IsTouchdownPlausible(vector at, float smoke, float screech)
-	{
-		float now = GetOwner().GetWorld().GetWorldTime() / 1000.0;
-		m_fReportTokens = Math.Min(m_fReportTokens + (now - m_fReportAt) * REPORT_RATE, REPORT_BURST);
-		m_fReportAt = now;
-		if (m_fReportTokens < 1)
-			return false;
-		m_fReportTokens -= 1;
-		if (!R3D_OwnerMoveCheck.IsUsable(at) || !R3D_OwnerMoveCheck.IsUsableNumber(smoke) || !R3D_OwnerMoveCheck.IsUsableNumber(screech))
-			return false;
-		float reach = REPORT_REACH;
-		Physics ph = GetOwner().GetPhysics();
-		if (ph)
-			reach += ph.GetVelocity().Length();
-		return vector.DistanceSq(at, GetOwner().GetOrigin()) < reach * reach;
-	}
-
-	[RplRpc(RplChannel.Unreliable, RplRcver.Server)]
-	protected void RpcAsk_Touchdown(vector at, float smoke, float screech)
-	{
-		if (!IsTouchdownPlausible(at, smoke, screech))
-			return;
-		smoke = Math.Clamp(smoke, 0, 1);
-		screech = Math.Clamp(screech, 0, 1);
-		Rpc(RpcDo_Touchdown, at, smoke, screech);
-		// a hosting player's screen
-		if (!System.IsConsoleApp())
-			Play(at, smoke, screech);
-	}
-
-	[RplRpc(RplChannel.Unreliable, RplRcver.Broadcast)]
-	protected void RpcDo_Touchdown(vector at, float smoke, float screech)
-	{
-		if (m_Rpl && m_Rpl.IsOwner())
-			return;	// the simulating machine showed it already
-		Play(at, smoke, screech);
+		// how hard the tyre hit, a little less at low speed (less to spin up)
+		float smoke = 1;
+		if (m_fLoudSink > 0)
+			smoke = Math.Clamp(sink / m_fLoudSink, 0, 1) * Math.Clamp(kmh / 200, 0.5, 1);
+		// the tyre spins up with a screech whenever it smokes: the softest for a smooth touchdown, louder and longer the harder it hit
+		Play(at, smoke, Math.Clamp(m_fSoftScreech + (1 - m_fSoftScreech) * smoke, 0, 1));
 	}
 
 	//------------------------------------------------------------------------------------------------
