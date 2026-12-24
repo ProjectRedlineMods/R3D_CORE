@@ -197,6 +197,12 @@ class R3D_AutopilotComponent : ScriptComponent
 	[Attribute("120", UIWidgets.EditBox, "Flaps up at this height above the runway, metres", category: "Takeoff")]
 	protected float m_fFlapsUpHeight;
 
+	[Attribute("0", UIWidgets.EditBox, "Flaps up from the takeoff setting only from this speed on, at the reference weight, km/h (heavier needs more by sqrt(mass / reference)). Set it above the clean wing's stall, or a heavy aircraft sinks as they come in. 0: by the wing's stall margin alone", category: "Takeoff")]
+	protected float m_fFlapsUpSpeed;
+
+	[Attribute("0", UIWidgets.EditBox, "Fastest climb above the flaps-up height while still gaining m_fFlapsUpSpeed, m/s (not with higher ground ahead). 0: m_fMaxClimb", category: "Takeoff")]
+	protected float m_fFlapsUpClimb;
+
 	[Attribute("300", UIWidgets.EditBox, "Climb straight ahead to this height above the runway, then hold the runway heading there, metres", category: "Takeoff")]
 	protected float m_fTakeoffClearHeight;
 
@@ -2456,7 +2462,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		if (takeoff && m_fWheelAGL < m_fFlapsUpHeight)
 			goAround = true;
 		// a takeoff cut short by another command (a route, a hold) leaves its flaps out: up they come here
-		if (!takeoff && !landing && m_bTakeoffFlapsOut && (!m_Sim || m_Sim.GetWingStallMargin() > 3))
+		if (!takeoff && !landing && m_bTakeoffFlapsOut && TakeoffFlapsMayComeUp(kmh))
 		{
 			m_Input.SetPilotFlaps(0);
 			m_bTakeoffFlapsOut = false;
@@ -2547,7 +2553,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		float band = Math.Max(m_fAltitudeDeadband, 1);
 		if (Math.AbsFloat(altErr) < band)
 			altErr = altErr * Math.AbsFloat(altErr) / band;
-		float climbTarget = Math.Clamp(altErr * m_fAltitudeGain, -MaxDescent(), m_fMaxClimb);
+		float climbTarget = Math.Clamp(altErr * m_fAltitudeGain, -MaxDescent(), MaxClimb(landing || goAround, pos[1]));
 		// high ground close ahead and the floor well above: climb at once, not eased
 		float slew = m_fClimbSlew;
 		if (m_fTerrainFloor > pos[1] + 30 && !(landing && m_bGlideCaptured))
@@ -3406,6 +3412,25 @@ class R3D_AutopilotComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	// Takeoff
 
+	//! The takeoff flaps may come up: the wing has lift to spare, and the speed is there if the aircraft sets one
+	protected bool TakeoffFlapsMayComeUp(float kmh)
+	{
+		if (m_fFlapsUpSpeed > 0 && kmh < m_fFlapsUpSpeed * WeightFactor())
+			return false;
+		return !m_Sim || m_Sim.GetWingStallMargin() > 3;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Fastest climb now, m/s: with the takeoff flaps still out above the flaps-up height a shallower one if the aircraft
+	//! sets it, so the speed to take them up is gained (not with higher ground ahead)
+	protected float MaxClimb(bool lowOrLanding, float height)
+	{
+		if (m_bTakeoffFlapsOut && !lowOrLanding && m_fFlapsUpSpeed > 0 && m_fFlapsUpClimb > 0 && m_fTerrainFloor < height)
+			return Math.Min(m_fMaxClimb, m_fFlapsUpClimb);
+		return m_fMaxClimb;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! Takeoff: run-up, roll, rotation and the rejected takeoff fly the frame here (returns true); the climb-out is
 	//! flown by the normal flight code toward the runway heading at full power (returns false), with gear and flaps
 	//! raised here and HOLD once at the clear height
@@ -3432,7 +3457,7 @@ class R3D_AutopilotComponent : ScriptComponent
 				RetractGear();
 			// (the wing's own margin: the tailplane's, with the elevator held over, is no measure of lift to spare
 			// and kept the flaps out for the whole flight)
-			if (m_fWheelAGL > m_fFlapsUpHeight && (!m_Sim || m_Sim.GetWingStallMargin() > 3))
+			if (m_fWheelAGL > m_fFlapsUpHeight && TakeoffFlapsMayComeUp(kmh))
 			{
 				m_Input.SetPilotFlaps(0);
 				m_bTakeoffFlapsUp = true;
