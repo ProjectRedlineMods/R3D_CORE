@@ -151,6 +151,31 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// What the player set out to do goes with the action: when two start it together, the second does not undo the first
+	protected bool m_bAsked;			// the server has been told
+	protected bool m_bAskedUnload;
+
+	override protected bool OnSaveActionData(ScriptBitWriter writer)
+	{
+		writer.WriteBool(m_bStartedLoaded);
+		return true;
+	}
+
+	override protected bool OnLoadActionData(ScriptBitReader reader)
+	{
+		m_bAsked = reader.ReadBool(m_bAskedUnload);
+		return true;
+	}
+
+	protected bool m_bStartedLoaded;	// the player's machine
+
+	override void OnActionStart(IEntity pUserEntity)
+	{
+		super.OnActionStart(pUserEntity);
+		m_bStartedLoaded = GetCurrentCargo() != null;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! Runs on the server. The vehicle to load is chosen here, from where things are on the server: the target the
 	//! player's menu showed only exists on the player's machine.
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
@@ -161,6 +186,10 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 			return;
 		R3D_LoadableCargoSlot slot = GetCargoSlot();
 		if (!slot || !slot.IsEnabled()) return;
+		bool asked = m_bAsked;
+		m_bAsked = false;
+		if (asked && m_bAskedUnload != (m_Cargo.GetCargo() != null))
+			return;
 		UpdateRampBoneAngle();
 
 		if (m_Cargo.GetCargo()) {

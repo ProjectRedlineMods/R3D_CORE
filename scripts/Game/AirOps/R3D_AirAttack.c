@@ -204,7 +204,10 @@ class R3D_AirAction_Attack : R3D_AirAction
 		UnwatchLaunch();
 		UnwatchBurst();
 		if (run.GetAircraft() && run.GetInput())
+		{
 			ReleaseWeapons(run);
+			run.GetInput().CancelStores();
+		}
 		m_fBurstUntil = 0;
 		m_bMissilePass = false;
 		if (m_Impacts)
@@ -214,6 +217,8 @@ class R3D_AirAction_Attack : R3D_AirAction
 	void AbortRadio(R3D_AirMissionRun run)
 	{
 		ReleaseWeapons(run);
+		if (run.GetInput())
+			run.GetInput().CancelStores();
 		// Let the gun tracker credit the last round the rack releases after the trigger goes up.
 		if (m_Impacts)
 			GetGame().GetCallqueue().CallLater(m_Impacts.Stop, 500);
@@ -969,6 +974,7 @@ class R3D_AirAction_Attack : R3D_AirAction
 		FireModeManagerComponentClass data = modes.GetPrefabData();
 		if (!data || group >= data.GetNumberOfWeaponsGroups())
 			return false;
+		bool guns;
 		array<int> ids = {};
 		data.GetWeaponIndices(group, ids);
 		array<WeaponSlotComponent> slots = {};
@@ -981,10 +987,14 @@ class R3D_AirAction_Attack : R3D_AirAction
 			if (!weapon || !weapon.GetCurrentMuzzle() || weapon.GetCurrentMuzzle().GetAmmoCount() <= 0)
 				continue;
 			BaseMuzzleComponent muzzle = weapon.GetCurrentMuzzle();
-			if (!gunsOnly || !(RocketEjectorMuzzleComponent.Cast(muzzle) || MuzzleInMagComponent.Cast(muzzle)))
+			if (!gunsOnly)
 				return true;
+			// (one store in the group and the trigger releases stores, not the gun)
+			if (RocketEjectorMuzzleComponent.Cast(muzzle) || MuzzleInMagComponent.Cast(muzzle))
+				return false;
+			guns = true;
 		}
-		return false;
+		return guns;
 	}
 
 	protected bool CanFlyPass(R3D_AirMissionRun run)

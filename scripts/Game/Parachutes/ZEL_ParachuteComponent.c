@@ -387,8 +387,46 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	protected bool m_bWasAboard;				// server: the jumper has been in the seat
 	static const float LEAVE_SEAT_WITHIN = 3;	// s: later than this nobody is taken out of the aircraft's seat any more
 	static const float BOARD_WAIT = 8;			// s the server waits for a jumper still in the aircraft (longer: a slow connection)
+	static const float BOARD_WAIT_LAUNCH = 4;	// s the same for an ejection seat, which can then be used again
+	static const float CALLED_OFF_WAIT = 3;		// s from telling the jumper's machine to stay seated to taking the canopy away
+	[RplProp()]
+	protected bool m_bCalledOff;				// nobody leaves a seat for this canopy any more
+	protected float m_fCalledOffAt = -1;		// server: s
 	static const float BOARD_WAIT_OUT = 25;		// s for one already out of it
 	protected float m_fFirstTryAt = -1;			// jumper's machine: s, first try to get in
+
+	//! Server: this canopy waits for its jumper no longer. One still in the aircraft's seat is first told to stay there:
+	//! their machine may be about to leave it.
+	protected bool HasGivenUp()
+	{
+		float now = Now();
+		bool seated = IsInOtherSeat();
+		if (m_fCalledOffAt >= 0)
+		{
+			if (seated)
+				return now - m_fCalledOffAt > CALLED_OFF_WAIT;
+			// they had left it already: falling, so the canopy goes on waiting
+			m_fCalledOffAt = -1;
+			m_bCalledOff = false;
+			Replication.BumpMe();
+			return false;
+		}
+		if (now - m_fDeployedAt <= BoardWait())
+			return false;
+		if (!seated)
+			return true;
+		m_fCalledOffAt = now;
+		m_bCalledOff = true;
+		Replication.BumpMe();
+		return false;
+	}
+
+	//! The jumper sits somewhere else than in this canopy
+	protected bool IsInOtherSeat()
+	{
+		ChimeraCharacter c = ChimeraCharacter.Cast(GetLoad());
+		return c && c.GetCompartmentAccessComponent() && c.GetCompartmentAccessComponent().GetCompartment() && !JumperAboard();
+	}
 
 	//! Server: s until the canopy of a jumper who does not get in is taken away
 	protected float BoardWait()
@@ -398,6 +436,8 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 			return 4;
 		if (!c.GetCompartmentAccessComponent() || !c.GetCompartmentAccessComponent().GetCompartment())
 			return BOARD_WAIT_OUT;
+		if (m_fLaunchTime > 0)
+			return BOARD_WAIT_LAUNCH;
 		return BOARD_WAIT;
 	}
 
@@ -519,7 +559,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		// too late to leave the aircraft: the server is about to take this canopy away
 		if (m_fFirstTryAt < 0)
 			m_fFirstTryAt = now;
-		if (inOther && now - m_fFirstTryAt > LEAVE_SEAT_WITHIN)
+		if (inOther && (m_bCalledOff || now - m_fFirstTryAt > LEAVE_SEAT_WITHIN))
 			return;
 		float again = 1;
 		// launched out of an aircraft: the first request is lost while they are still getting out of that seat, so it is
@@ -1025,7 +1065,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 		// aircraft's seat (they can be sent again); one already out of it is falling, and gets much longer to reach it
 		if (Replication.IsServer() && !m_bWasAboard)
 			m_bWasAboard = JumperAboard();
-		if (m_bJumper && !m_bWasAboard && !m_bCut && Replication.IsServer() && !m_bAborted && m_fLandAskedAt < 0 && Now() - m_fDeployedAt > BoardWait())
+		if (m_bJumper && !m_bWasAboard && !m_bCut && Replication.IsServer() && !m_bAborted && m_fLandAskedAt < 0 && HasGivenUp())
 		{
 			m_bAborted = true;
 			Print(string.Format("ZEL_ParachuteComponent: %1 did not get into the canopy within %2 s; canopy removed", GetLoad(), BoardWait()), LogLevel.WARNING);
@@ -1875,7 +1915,7 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	override void OnDelete(IEntity owner)
 	{
 		GetGame().GetCallqueue().Remove(RemoveCanopy);
-		GetGame().GetCallqueue().Remove(RpcAsk_Opened);
+		GetGame().GetCallqueue().Remove(OpenAsked);
 		GetGame().GetCallqueue().Remove(CheckLanded);
 	}
 }

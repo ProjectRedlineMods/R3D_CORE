@@ -23,6 +23,12 @@ enum R3D_EAirMissionStart
 [BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
 class R3D_AirAction
 {
+	//! Drops something that is meant for the waypoint's place
+	bool IsDrop()
+	{
+		return false;
+	}
+
 	[Attribute("", UIWidgets.EditBox, "Note shown in the editor")]
 	string m_sNote;
 
@@ -111,7 +117,7 @@ class R3D_AirAction_SetRamp : R3D_AirAction
 		if (state.IsEmpty())
 		{
 			if (m_bOpen)
-				state = run.GetDef().m_sRampOpenState;
+				state = run.GetDef().OpenState(!run.OnGround());
 			else
 				state = run.GetDef().m_sRampClosedState;
 		}
@@ -290,6 +296,11 @@ class R3D_AirAction_JumpLight : R3D_AirAction
 [BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
 class R3D_AirAction_DropCargo : R3D_AirAction
 {
+	override bool IsDrop()
+	{
+		return true;
+	}
+
 	override void Begin(R3D_AirMissionRun run)
 	{
 		string why;
@@ -320,6 +331,11 @@ class R3D_AirAction_DropCargo : R3D_AirAction
 [BaseContainerProps(), BaseContainerCustomTitleField("m_sNote")]
 class R3D_AirAction_Paradrop : R3D_AirAction
 {
+	override bool IsDrop()
+	{
+		return true;
+	}
+
 	protected float m_fGiveUp;
 
 	override void Begin(R3D_AirMissionRun run)
@@ -418,6 +434,7 @@ class R3D_AirAction_Land : R3D_AirAction
 			ap.SetTaxiAfterLanding(null, "");
 			if (m_fGiveUp > 0)
 				run.Fail("Land: not down after " + m_fTimeout + " s");
+			run.m_bAirborneAfterFail = !run.OnGround();
 			return true;
 		}
 		if (ap.GetMode() == R3D_EAutopilotMode.LAND)
@@ -540,7 +557,7 @@ class R3D_AirAction_Taxi : R3D_AirAction
 			int node = -1;
 			if (af)
 				node = af.FindNode(GetNode(af));
-			if (node >= 0 && run.GetAircraft() && vector.DistanceXZ(run.GetAircraft().GetOrigin(), af.GetNodePosition(GetNode(af))) > TAXI_REACH)
+			if (node >= 0 && run.GetAircraft() && vector.DistanceXZ(run.GetAircraft().GetOrigin(), af.GetNodePosition(GetNode(af))) > R3D_AutopilotComponent.TAXI_REACH + 20)
 			{
 				run.Fail("Taxi: stopped short of " + m_sAirfield + " " + m_sNode);
 				EndMission(run);
@@ -551,8 +568,6 @@ class R3D_AirAction_Taxi : R3D_AirAction
 		// aircraft, when that client reports it)
 		return false;
 	}
-
-	static const float TAXI_REACH = 100;	// m from the node
 
 	//! What comes after a taxi (ramp, cargo, takeoff) belongs to the place it did not reach
 	protected void EndMission(R3D_AirMissionRun run)
@@ -598,7 +613,7 @@ class R3D_AirAction_Takeoff : R3D_AirAction
 				run.Log("nearest takeoff point: runway " + r.m_sName);
 		}
 		if (!r)
-			r = R3D_AirMissionEntity.FindRunway(m_sAirfield, m_sRunway);
+			r = R3D_AirMissionEntity.FindRunway(m_sAirfield, m_sRunway, false);
 		if (!r || !run.GetAutopilot())
 		{
 			run.Fail("no runway " + m_sAirfield + " " + m_sRunway);
@@ -660,7 +675,7 @@ class R3D_AirAction_Takeoff : R3D_AirAction
 
 	override void Check(R3D_AirMissionEntity mission, int index, notnull array<string> problems)
 	{
-		if (!R3D_AirMissionEntity.FindRunway(m_sAirfield, m_sRunway))
+		if (!R3D_AirMissionEntity.FindRunway(m_sAirfield, m_sRunway, false))
 			problems.Insert(string.Format("WP %1: Takeoff: no runway '%2' at airfield '%3' (in this world)", index, m_sRunway, m_sAirfield));
 	}
 
@@ -789,6 +804,9 @@ class R3D_AirMissionEntity : GenericEntity
 
 	[Attribute("3600", UIWidgets.EditBox, "Hard limit: the aircraft is removed this many seconds after the start", category: "Start")]
 	float m_fMaxSeconds;
+
+	[Attribute("400", UIWidgets.EditBox, "Cargo and paratroopers are only dropped this close beside their waypoint, metres (0: anywhere): further off, it flies round for another run, twice at most", category: "Flight")]
+	float m_fDropOffset;
 
 	[Attribute("60", UIWidgets.EditBox, "Players calling it in (RequestMission): seconds from one start to the next", category: "Player requests")]
 	float m_fRequestWait;
@@ -947,13 +965,21 @@ class R3D_AirMissionEntity : GenericEntity
 		return null;
 	}
 
-	static R3D_AirfieldRunway FindRunway(string airfield, string runway)
+	//! With no name: the first that is for this use (landing or takeoff)
+	static R3D_AirfieldRunway FindRunway(string airfield, string runway, bool landing = true)
 	{
 		R3D_AirfieldData af = FindAirfield(airfield);
 		if (!af || !af.m_aRunways || af.m_aRunways.IsEmpty())
 			return null;
 		if (runway.IsEmpty())
-			return af.m_aRunways[0];
+		{
+			foreach (R3D_AirfieldRunway any : af.m_aRunways)
+			{
+				if ((landing && any.m_bLanding) || (!landing && any.m_bTakeoff))
+					return any;
+			}
+			return null;
+		}
 		foreach (R3D_AirfieldRunway r : af.m_aRunways)
 		{
 			if (r.m_sName == runway)
@@ -1089,6 +1115,20 @@ class R3D_AirMissionEntity : GenericEntity
 	}
 
 	//! A point at or near the ground (takeoff, landing or taxi)
+	//! Something is dropped there
+	bool HasDrop(int i)
+	{
+		R3D_AirWaypoint wp = GetWaypoint(i);
+		if (!wp || !wp.m_aActions)
+			return false;
+		foreach (R3D_AirAction a : wp.m_aActions)
+		{
+			if (a && a.IsDrop())
+				return true;
+		}
+		return false;
+	}
+
 	bool IsGroundPoint(int i)
 	{
 		vector p = GetWaypointWorld(i);
@@ -1325,6 +1365,7 @@ class R3D_AirMissionRun
 	ref array<string> m_aFailed = {};
 	bool m_bTaxiFromLanding;	//!< the landing just done is already taxiing on to the next action's node
 	bool m_bAirborneAfterFail;	//!< a landing was given up in the air: the rest of its waypoint, on the ground, is left out
+	protected bool m_bNoLanding;	// given up once in this mission
 	protected bool m_bOver;
 	protected R3D_AirAction_Attack m_RadioAttack;
 	protected FuelManagerComponent m_RadioFuel;
@@ -1601,9 +1642,33 @@ class R3D_AirMissionRun
 			// only after that), or close to it, or the autopilot finished the route
 			vector to = GetWaypointPos(m_iIndex) - m_Aircraft.GetOrigin();
 			to[1] = 0;
-			bool passed = vector.Dot(to, m_vLegDir) <= 0;
+			float ahead = vector.Dot(to, m_vLegDir);
+			// flying back for another run at it: straight on once far enough before it again
+			if (m_bGoingBack)
+			{
+				if (ahead > GO_BACK * 0.8)
+					m_bGoingBack = false;
+				return;
+			}
+			bool passed = ahead <= 0;
 			if (!passed && to.Length() > 40 && (m_AP.GetMode() == R3D_EAutopilotMode.ROUTE || m_AP.GetMode() == R3D_EAutopilotMode.ORBIT))
 				return;
+			// a drop belongs over the waypoint: too far beside it, round again, then without the drop
+			float beside = Math.Sqrt(Math.Max(to.LengthSq() - ahead * ahead, 0));
+			m_bSkipDrops = false;
+			if (beside > m_Mission.m_fDropOffset && m_Mission.m_fDropOffset > 0 && m_Mission.HasDrop(m_iIndex))
+			{
+				if (m_iGoneBack < GO_BACK_TRIES)
+				{
+					m_iGoneBack++;
+					Log(string.Format("WP %1 passed %2 m to the side: another run at it", m_iIndex, Math.Round(beside)));
+					GoBack();
+					return;
+				}
+				Fail(string.Format("WP %1 passed %2 m to the side: no drop", m_iIndex, Math.Round(beside)));
+				m_bSkipDrops = true;
+			}
+			m_iGoneBack = 0;
 			m_bFlying = false;
 			m_iAction = -1;
 			Log(string.Format("at WP %1 %2 (T+%3 s)", m_iIndex, m_Mission.GetWaypoint(m_iIndex).m_sName, Math.Round(Now() - m_fStartedAt)));
@@ -1629,8 +1694,13 @@ class R3D_AirMissionRun
 			{
 				Fail(string.Format("WP %1: no landing, the rest of it left out", m_iIndex));
 				m_iAction = count;
+				m_bNoLanding = true;
 			}
 			m_bAirborneAfterFail = false;
+			if (m_iAction >= count)
+				break;
+			while (m_bSkipDrops && m_iAction < count && wp.m_aActions[m_iAction] && wp.m_aActions[m_iAction].IsDrop())
+				m_iAction++;
 			if (m_iAction >= count)
 				break;
 			R3D_AirAction next = wp.m_aActions[m_iAction];
@@ -1671,13 +1741,27 @@ class R3D_AirMissionRun
 			return;
 		}
 		// flying (a landing was given up), and the next point is on the ground: there is no way there
-		if (m_Mission.IsGroundPoint(m_iIndex) && !OnGround())
+		if (m_bNoLanding && m_Mission.IsGroundPoint(m_iIndex) && !OnGround())
 		{
 			Fail(string.Format("in the air, cannot go to WP %1 on the ground", m_iIndex));
 			Finish("no landing", true);
 			return;
 		}
 		FlyLeg(from);
+	}
+
+	static const float GO_BACK = 6000;		// m before the waypoint
+	static const int GO_BACK_TRIES = 2;
+	protected bool m_bGoingBack;
+	protected int m_iGoneBack;
+	protected bool m_bSkipDrops;			// at this waypoint
+
+	//! The same leg once more: back to a point well before the waypoint, then over it
+	protected void GoBack()
+	{
+		vector p = GetWaypointPos(m_iIndex);
+		m_bGoingBack = true;
+		m_AP.EngageRoute({p - m_vLegDir * GO_BACK, p, p + m_vLegDir * 5000}, m_fSpeedKmh);
 	}
 
 	//! Arrival uses the actual leg direction, including when breaking off far from the initial point.

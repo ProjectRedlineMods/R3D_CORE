@@ -1017,6 +1017,7 @@ class R3D_AutopilotComponent : ScriptComponent
 
 	protected float m_fReportedAt;
 	static const float REPORT_AGAIN = 3;	// s after which the simulating owner repeats a report nothing came of
+	static const float TAXI_REACH = 100;	// m from the last point a taxi may end
 	static const float REPORT_KEPT = 8;		// s a report that does not fit is kept (the owner repeats it)
 
 	protected float Seconds()
@@ -1049,7 +1050,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected bool IsAtEndOf(R3D_EAutopilotMode mode, vector pos)
 	{
 		if (mode == R3D_EAutopilotMode.TAXI)
-			return m_aTaxiPath.IsEmpty() || vector.DistanceXZ(pos, m_aTaxiPath[m_aTaxiPath.Count() - 1]) < 80;
+			return m_aTaxiPath.IsEmpty() || vector.DistanceXZ(pos, m_aTaxiPath[m_aTaxiPath.Count() - 1]) < TAXI_REACH;
 		if (mode != R3D_EAutopilotMode.LAND)
 			return true;
 		// (well beside and past the runway too: a landing can run off it)
@@ -1083,8 +1084,20 @@ class R3D_AutopilotComponent : ScriptComponent
 			if (height < m_fTakeoffClearHeight * 0.5 && pos[1] < m_fAltitude - 50)
 				return;
 		}
-		else if (!stopped || !IsAtEndOf(mode, pos))
+		else if (!stopped)
 			return;
+		else if (!IsAtEndOf(mode, pos))
+		{
+			// its movement may still be on the way; then it did stop, but somewhere else: nothing queued follows
+			if (Seconds() - m_fReportedAt < REPORT_AGAIN - 1)
+				return;
+			Print(string.Format("R3D_AutopilotComponent: %1 ended away from its place", typename.EnumToString(R3D_EAutopilotMode, mode)), LogLevel.WARNING);
+			m_eReported = R3D_EAutopilotMode.OFF;
+			m_NextTakeoffRunway = null;
+			m_NextTaxiAirfield = null;
+			Disengage();
+			return;
+		}
 		m_eReported = R3D_EAutopilotMode.OFF;
 		if (mode == R3D_EAutopilotMode.TAKEOFF)
 			TakeoffDone(m_bReportedRejected);
@@ -2517,7 +2530,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			dYaw -= 360;
 		else if (dYaw < -180)
 			dYaw += 360;
-		m_fTurnRate = m_fTurnRate * 0.9 + 0.1 * dYaw / timeSlice;
+		m_fTurnRate += (dYaw / timeSlice - m_fTurnRate) * (1 - Math.Pow(0.9, timeSlice * 60));	// a tenth at 60 updates a second
 		m_fLastPitch = pitch;
 		m_fLastRoll = roll;
 		m_fLastYaw = yaw;
@@ -4153,6 +4166,8 @@ class R3D_AutopilotComponent : ScriptComponent
 					if (now - m_fAimAskedAt > 3)
 					{
 						m_fAimAskedAt = now;
+						if (!m_bAimPulling)
+							Rpc(RpcAsk_AimPullOut, m_iAimSeqSeen);	// the first one did not get through
 						Rpc(RpcAsk_AimDone, m_iAimSeqSeen, heading, altitude);
 					}
 				}

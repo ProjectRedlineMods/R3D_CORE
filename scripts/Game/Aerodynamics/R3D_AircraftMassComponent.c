@@ -179,6 +179,18 @@ class R3D_AircraftMassComponent : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! Where the supplies weigh, m forward of the origin, as the flight model has it (unset: at the centre of mass)
+	float GetSupplyStation()
+	{
+		if (m_vSupplyStation != vector.Zero)
+			return m_vSupplyStation[2];
+		Physics ph = GetOwner().GetPhysics();
+		if (!ph)
+			return 0;
+		return ph.GetCenterOfMass()[2];
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! m_bLoadBalance: the moment of the loads that weigh at their own places, about the physics centre of mass
 	protected void WeighLoadPositions(Physics ph)
 	{

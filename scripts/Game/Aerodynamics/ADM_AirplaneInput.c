@@ -537,6 +537,13 @@ class ADM_AirplaneInput : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	protected ref R3D_StoresFire m_StoresFire;
 
+	//! Server: releases still queued (a ripple) stay aboard
+	void CancelStores()
+	{
+		if (m_StoresFire)
+			m_StoresFire.CancelQueued();
+	}
+
 	protected void RequestFireStores()
 	{
 		if (!m_RplComponent || !m_RplComponent.IsProxy())

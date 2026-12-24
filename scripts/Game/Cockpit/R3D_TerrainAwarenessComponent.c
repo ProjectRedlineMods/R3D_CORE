@@ -11,7 +11,7 @@ enum R3D_ETAWSState
 }
 
 [ComponentEditorProps(category: "R3D/Aircraft", description: "Terrain awareness and warning (TAWS) with an automatic fly-up, from ray traces down and ahead")]
-class R3D_TerrainAwarenessComponentClass : ScriptComponentClass
+class R3D_TerrainAwarenessComponentClass : R3D_AircraftFrameComponentClass
 {
 }
 
@@ -35,7 +35,7 @@ class R3D_TerrainAwarenessComponentClass : ScriptComponentClass
 //! Every machine with a player computes the warnings from its own view of the aircraft (local signals TAWSState,
 //! TAWSTime, RadarAltitude; nothing is replicated); the fly-up acts where the aircraft is simulated (the pilot's machine).
 //! The fly-up is switched off while the vehicle signal TAWSAutoOff is 1 (e.g. R3D_SignalToggleAction in the cockpit).
-class R3D_TerrainAwarenessComponent : ScriptComponent
+class R3D_TerrainAwarenessComponent : R3D_AircraftFrameComponent
 {
 	[Attribute("1", UIWidgets.CheckBox, "Automatic fly-up: take the controls when the escape manoeuvre is about to stop clearing the ground")]
 	protected bool m_bAutoFlyUp;

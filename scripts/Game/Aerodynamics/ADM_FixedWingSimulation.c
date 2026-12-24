@@ -489,16 +489,16 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 
 	//! Highest and lowest load factor of the physics steps since the last call (several steps can run in one frame),
 	//! then starts again. False when no step ran since.
-	bool TakeLoadFactorRange(out float minLoad, out float maxLoad)
+	void TakeLoadSteps(notnull array<float> into)
 	{
-		if (m_fLoadMax < m_fLoadMin)
-			return false;
-		minLoad = m_fLoadMin;
-		maxLoad = m_fLoadMax;
-		m_fLoadMax = -1000;
-		m_fLoadMin = 1000;
-		return true;
+		m_bKeepLoadSteps = true;
+		into.Copy(m_aLoadSteps);
+		m_aLoadSteps.Clear();
 	}
+	protected bool m_bKeepLoadSteps;	// somebody reads them
+	protected ref array<float> m_aLoadSteps = {};
+	static const int LOAD_STEP = 4;		// numbers per step
+	static const int LOAD_STEPS_KEPT = 240;	// numbers: a very long frame's worth
 
 	//! Wing index * 100 + section index nearest its stall, -1 for none
 	int GetStallSection()
@@ -1161,8 +1161,6 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		else if (weight > 0)
 		{
 			m_fLoadFactor = vector.Dot(aeroSum, owner.GetTransformAxis(1)) / weight;
-			m_fLoadMax = Math.Max(m_fLoadMax, m_fLoadFactor);
-			m_fLoadMin = Math.Min(m_fLoadMin, m_fLoadFactor);
 			SideLoads(weight, timeSlice);
 		}
 
@@ -1223,18 +1221,23 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			if (m1 > 0)
 				n = m_fLoadFactor + (m_fBendStep[s] - mean) / m1;
 			m_fSideLoad[s] = n;
-			m_fSideMax[s] = Math.Max(m_fSideMax[s], n);
 			if (n >= m_fUltPos || n <= m_fUltNeg)
 				m_fUltRun[s] = m_fUltRun[s] + dt;
 			else
 				m_fUltRun[s] = 0;
 			m_fUltRunMax[s] = Math.Max(m_fUltRunMax[s], m_fUltRun[s]);
 			m_bUltStep[s] = true;
-			m_fSideMin[s] = Math.Min(m_fSideMin[s], n);
 			m_fBendStep[s] = 0;
 		}
 		m_fBendAreaX = 0;
 		m_fBendArea = 0;
+		if (m_bKeepLoadSteps && m_aLoadSteps.Count() < LOAD_STEPS_KEPT)
+		{
+			m_aLoadSteps.Insert(m_fLoadFactor);
+			m_aLoadSteps.Insert(m_fSideLoad[0]);
+			m_aLoadSteps.Insert(m_fSideLoad[1]);
+			m_aLoadSteps.Insert(dt);
+		}
 	}
 
 	//! Load factor the wing on one side (0: -x, 1: +x) carries, g: highest and lowest of the steps since the last call,

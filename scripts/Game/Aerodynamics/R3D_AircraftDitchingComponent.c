@@ -150,6 +150,9 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 
 		vector mins, maxs;
 		owner.GetBounds(mins, maxs);
+		// the cabin where one is set up (else the whole model between the cabin walls, water under the tail and all)
+		ADM_AirplaneControllerComponent controller = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
+		bool cabin = controller && controller.HasCabin();
 		vector centre = owner.CoordToParent((mins + maxs) * 0.5);
 		float radius = vector.Distance(mins, maxs) * 0.5;
 		m_aFound.Clear();
@@ -159,6 +162,8 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 		{
 			vector local = owner.CoordToLocal(found.GetOrigin());
 			bool inside = Math.AbsFloat(local[0]) < m_fCabinHalfWidth && local[1] > mins[1] && local[1] < maxs[1] && local[2] > mins[2] && local[2] < maxs[2];
+			if (cabin)
+				inside = controller.IsInCabin(found);
 			vector at = found.GetOrigin();
 			if (inside && at[1] < world.GetOceanHeight(at[0], at[2]))
 				Drown(found);

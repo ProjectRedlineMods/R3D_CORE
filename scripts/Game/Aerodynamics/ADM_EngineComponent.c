@@ -275,7 +275,7 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		if (!m_bFirstFrameDone)
 		{
 			m_bFirstFrameDone = true;
-			if (m_bIsEngineOn && m_RplComponent && m_RplComponent.IsProxy())
+			if (m_bIsEngineOn && m_bUpToSpeed && m_RplComponent && m_RplComponent.IsProxy())
 				TakeRunningSpeed();
 		}
 

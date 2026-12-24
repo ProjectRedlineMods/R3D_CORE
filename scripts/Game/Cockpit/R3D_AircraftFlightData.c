@@ -267,6 +267,18 @@ class R3D_AircraftFlightData
 		return -2;
 	}
 
+	protected ADM_FixedWingSimulation m_Sim;
+
+	//! Through the air, not over the ground: what the airspeed shows
+	protected vector AirVelocity(vector velocity)
+	{
+		if (!m_Sim)
+			m_Sim = ADM_FixedWingSimulation.Cast(m_Owner.FindComponent(ADM_FixedWingSimulation));
+		if (!m_Sim)
+			return velocity;
+		return velocity + m_Sim.GetWindVector();
+	}
+
 	//------------------------------------------------------------------------------------------------
 	//! Numeric value of a field (see R3D_MFDLine); ok false for unknown or text only fields
 	float FieldValue(string f, out bool ok)
@@ -278,7 +290,7 @@ class R3D_AircraftFlightData
 			vel = ph.GetVelocity();
 
 		if (f == "IAS")
-			return vel.Length() * 1.943844;
+			return AirVelocity(vel).Length() * 1.943844;
 		if (f == "GS")
 			return Vector(vel[0], 0, vel[2]).Length() * 1.943844;
 		if (f == "G")
@@ -300,7 +312,7 @@ class R3D_AircraftFlightData
 		if (f == "VS")
 			return vel[1] * 196.8504;
 		if (f == "KMH")
-			return vel.Length() * 3.6;
+			return AirVelocity(vel).Length() * 3.6;
 		if (f == "ALTM")
 			return m_Owner.GetOrigin()[1];
 		if (f == "RALTM")

@@ -171,7 +171,7 @@ class R3D_AirResupplySystem : GameSystem
 	//! The runway a flight to this airfield lands on and how many supplies it can land with there: the one that takes
 	//! the most, up to want (0: no limit); of those that take as many, the one whose far end is nearest the supply dump,
 	//! so the landing rolls towards the dump instead of away from it
-	static R3D_AirfieldRunway PickLandingRunway(R3D_AirfieldData af, R3D_AircraftLandingProfile profile, out int maxSupplies, int want = 0)
+	static R3D_AirfieldRunway PickLandingRunway(R3D_AirfieldData af, R3D_AircraftLandingProfile profile, out int maxSupplies, int want = 0, int crew = 2)
 	{
 		maxSupplies = 0;
 		R3D_AirfieldRunway best;
@@ -189,7 +189,7 @@ class R3D_AirResupplySystem : GameSystem
 		{
 			if (!r.m_bLanding)
 				continue;
-			int n = profile.MaxSupplies(r.m_fLength, r.m_fTouchdownAlong);
+			int n = profile.MaxSupplies(r.m_fLength, r.m_fTouchdownAlong, crew);
 			int score = n;
 			if (want > 0)
 				score = Math.Min(n, want);
@@ -247,7 +247,7 @@ class R3D_AirResupplySystem : GameSystem
 			if (!profile)
 				continue;
 			int cap;
-			R3D_AirfieldRunway rwy = PickLandingRunway(af, profile, cap);
+			R3D_AirfieldRunway rwy = PickLandingRunway(af, profile, cap, 0, a.CrewCount());
 			if (rwy && cap > 0)
 				best = a;
 		}
@@ -285,7 +285,7 @@ class R3D_AirResupplySystem : GameSystem
 		if (!profile)
 			return "The supply aircraft has no landing data";
 		int cap;
-		R3D_AirfieldRunway rwy = PickLandingRunway(af, profile, cap, m_Settings.m_iMaxSupplies);
+		R3D_AirfieldRunway rwy = PickLandingRunway(af, profile, cap, m_Settings.m_iMaxSupplies, aircraft.CrewCount());
 		if (!rwy || cap <= 0)
 			return string.Format("The runway is too short for the %1", aircraft.m_sDisplayName);
 		int room = Math.Floor(base.GetSuppliesMax() - base.GetSupplies());
@@ -506,7 +506,7 @@ class R3D_AirResupplyFlight
 		m_Af = af;
 		R3D_AircraftLandingProfile profile = R3D_AircraftLandingProfile.Get(def.m_sPrefab);
 		int cap;
-		m_LandRwy = R3D_AirResupplySystem.PickLandingRunway(af, profile, cap, supplies);
+		m_LandRwy = R3D_AirResupplySystem.PickLandingRunway(af, profile, cap, supplies, def.CrewCount());
 		R3D_AirfieldSpot dump = af.FindSpotOfType(R3D_EAirfieldSpot.SUPPLY_DUMP);
 		if (!m_LandRwy || !dump)
 			return "The airfield has no landing runway or supply dump";

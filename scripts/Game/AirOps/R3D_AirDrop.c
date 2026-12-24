@@ -336,6 +336,7 @@ class R3D_AirDropSystem : GameSystem
 enum R3D_EAirDropPhase
 {
 	INBOUND,	//!< on the way to the run-in point at cruise height
+	RETURNING,	//!< passed too far beside the panel: flying round for a second run
 	RUN_IN,		//!< lined up, descending to drop height, ramp opening
 	DROP,		//!< over the panel: releasing
 	OUTBOUND,	//!< ramp closing, climbing away, removed off the map
@@ -622,6 +623,13 @@ class R3D_AirDropFlight
 				}
 				return true;
 			}
+			case R3D_EAirDropPhase.RETURNING:
+			{
+				// well before the panel again (the ramp stays open)
+				if (along < -Math.Max(speed, 50) * 20 && vector.Dot(m_Aircraft.GetTransformAxis(2), m_vDir) > 0.5)
+					SetPhase(R3D_EAirDropPhase.RUN_IN, now);
+				return now - m_fPhaseAt < 600;
+			}
 			case R3D_EAirDropPhase.RUN_IN:
 			{
 				// release so the load comes down on the panel: it keeps going about 2 s of the aircraft's speed while
@@ -629,6 +637,16 @@ class R3D_AirDropFlight
 				float lead = speed * 2;
 				if (along > -lead)
 				{
+					// far beside the panel: round again, once
+					vector off = Flat(m_Aircraft.GetOrigin()) - Flat(m_vTarget);
+					if ((off - m_vDir * along).Length() > MAX_BESIDE && !m_bSecondRun)
+					{
+						m_bSecondRun = true;
+						Print(string.Format("R3D_AirDrop: %1 m beside the panel: another run", Math.Round((off - m_vDir * along).Length())), LogLevel.NORMAL);
+						FlyRoute(st, m_Aircraft.GetWorld());
+						SetPhase(R3D_EAirDropPhase.RETURNING, now);
+						return true;
+					}
 					m_Drop.SetJumpLight(R3D_EJumpLight.GREEN);
 					SetPhase(R3D_EAirDropPhase.DROP, now);
 					Release(now);
@@ -686,6 +704,9 @@ class R3D_AirDropFlight
 			Print(string.Format("R3D_AirDrop: %1 paratroopers on the stick", m_iDropped), LogLevel.NORMAL);
 		}
 	}
+
+	static const float MAX_BESIDE = 400;	// m
+	protected bool m_bSecondRun;
 
 	//! Anyone of the squad still aboard after the stick (an exit was busy) goes now
 	protected void JumpLeftovers()
@@ -890,7 +911,7 @@ class R3D_AirDropFlight
 		if (!m_Ramp)
 			return;
 		if (open)
-			m_Ramp.SetStateByName(m_Def.m_sRampOpenState);
+			m_Ramp.SetStateByName(m_Def.OpenState(true));
 		else
 			m_Ramp.SetStateByName(m_Def.m_sRampClosedState);
 	}

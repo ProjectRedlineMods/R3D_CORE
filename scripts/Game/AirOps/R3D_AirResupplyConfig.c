@@ -37,6 +37,17 @@ class R3D_AirResupplyAircraft
 	[Attribute("Down", UIWidgets.EditBox, "Ramp state (R3D_RampState Name) for offloading")]
 	string m_sRampOpenState;
 
+	[Attribute("", UIWidgets.EditBox, "Ramp state (R3D_RampState Name) for dropping in flight; empty: the same as for offloading")]
+	string m_sRampDropState;
+
+	//! The ramp state that opens it, in the air or on the ground
+	string OpenState(bool inFlight)
+	{
+		if (inFlight && !m_sRampDropState.IsEmpty())
+			return m_sRampDropState;
+		return m_sRampOpenState;
+	}
+
 	[Attribute("Closed", UIWidgets.EditBox, "Ramp state (R3D_RampState Name) for taxiing and flight")]
 	string m_sRampClosedState;
 
@@ -45,6 +56,16 @@ class R3D_AirResupplyAircraft
 
 	[Attribute("20", UIWidgets.EditBox, "Radius of its turn on the ground, metres (set your aircraft's own; 0: it does not turn round): arriving at the supply dump from the far side, it turns 90 degrees off the taxilane so the ramp faces the dump, and back onto it after the offload")]
 	float m_fGroundTurnRadius;
+
+	//! How many fly it
+	int CrewCount()
+	{
+		if (m_sCrewPrefab.IsEmpty())
+			return 0;
+		if (m_aCrewSeats && !m_aCrewSeats.IsEmpty())
+			return m_aCrewSeats.Count();
+		return m_iCrew;
+	}
 
 	bool UsableBy(string factionKey)
 	{

@@ -50,7 +50,8 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 			m_Check.m_fMaxSpeed = m_fMaxOwnerSpeed;
 			m_Check.m_fSettledSpeed = m_fMaxSettledSpeed;
 			m_Airplane = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
-			m_Check.Restart(owner.GetOrigin(), vector.Zero, CheckTime());
+			m_fMadeAt = CheckTime();
+			m_Check.Restart(owner.GetOrigin(), vector.Zero, m_fMadeAt);
 		}
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
 		
@@ -430,9 +431,12 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 		if (!m_Check || !m_Owner || m_RplComponent.IsOwner() || m_Owner.GetParent())
 			return;
 		// handed over before its first frame here (a canopy): it starts from where it was made
-		if (!m_bGood && m_Owner.GetPhysics())
+		bool unseen = !m_bGood;
+		if (unseen && m_Owner.GetPhysics())
 			RestartCheck(m_Owner, m_Owner.GetPhysics());
 		LookUpSender();
+		if (unseen)
+			m_Check.SetOwnedSince(m_fMadeAt);
 		float now = CheckTime();
 		if (!m_Airplane || m_Airplane.IsAnyEngineOn())
 			m_fPoweredAt = now;
@@ -465,6 +469,7 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	// Server: the updates of a client owner are checked before they are used or passed on (R3D_OwnerMoveCheck). Refused
 	// ones go nowhere; an owner that keeps sending them is put back where the last accepted update had it.
 	protected ref R3D_OwnerMoveCheck m_Check;	// server only
+	protected float m_fMadeAt;					// ms, CheckTime
 	protected RplIdentity m_Sender;
 	protected float m_fRefusedSince = -1;		// ms, -1: the last update was accepted
 	protected float m_fNextPutBack;

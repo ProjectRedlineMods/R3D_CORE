@@ -106,6 +106,12 @@ class R3D_OwnerMoveCheck
 		m_fOddSince = -1;
 	}
 
+	//! The owner may have had it for longer than the server's last look at it says
+	void SetOwnedSince(float at)
+	{
+		m_fOwnerSince = Math.Min(m_fOwnerSince, at);
+	}
+
 	//! The server has told the owner to move it there (game master): one jump to it is allowed within JUMP_TIME
 	void AllowJump(vector pos, float now, float radius = JUMP_RADIUS)
 	{

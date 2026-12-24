@@ -127,10 +127,16 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! The space people can stand in is set up
+	bool HasCabin()
+	{
+		return vector.DistanceSq(m_vCabinMin, m_vCabinMax) >= 0.01;
+	}
+
 	//! Standing inside the aircraft (R3D_CrewAccess)
 	bool IsInCabin(IEntity user)
 	{
-		if (!user || vector.DistanceSq(m_vCabinMin, m_vCabinMax) < 0.01)
+		if (!user || !HasCabin())
 			return false;
 		vector at = GetOwner().CoordToLocal(user.GetOrigin());
 		for (int i = 0; i < 3; i++)
