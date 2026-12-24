@@ -3,17 +3,19 @@
 [BaseContainerProps()]
 class R3D_RadarWarningFace
 {
-	static const float SIZE = 512;	// of the layout's canvas
+	protected static const float UNITS = 512;	// of the layout's canvas
 
 	[Attribute("1", UIWidgets.EditBox, "Width of the face divided by its height", params: "0.01 100")]
 	float m_fAspect;
 
 	protected ref array<ref CanvasWidgetCommand> m_aCommands;
+	protected float m_fSize;	// of the canvas in pixels, in which it draws: follows the player's screen and interface scale
 
 	//! signs: the most urgent first. time: seconds, for blinking
 	void Draw(notnull array<ref CanvasWidgetCommand> commands, notnull array<ref R3D_RadarWarningSign> signs, float time)
 	{
 		m_aCommands = commands;
+		m_fSize = GetGame().GetWorkspace().DPIScale(UNITS);
 	}
 
 	//! On and off, times a second
@@ -22,7 +24,7 @@ class R3D_RadarWarningFace
 		return Math.Repeat(time * rate, 1) < 0.5;
 	}
 
-	//! x, y, r: canvas units; r is measured down the face, so that a circle is round on it
+	//! x, y, r: pixels of the canvas; r is measured down the face, so that a circle is round on it
 	protected array<float> Ring(float x, float y, float r, int corners, float firstCorner = 0)
 	{
 		array<float> v = {};
@@ -79,10 +81,10 @@ class R3D_RadarScopeFace : R3D_RadarWarningFace
 		foreach (R3D_RadarWarningSign sign : signs)
 		{
 			float a = sign.m_fSide * Math.DEG2RAD;
-			float r = Math.Lerp(m_fOuter - m_fSymbol, m_fInner, sign.m_fStrength) * SIZE;
-			float x = SIZE * 0.5 + Math.Sin(a) * r / m_fAspect;
-			float y = SIZE * 0.5 - Math.Cos(a) * r;
-			float s = m_fSymbol * SIZE;
+			float r = Math.Lerp(m_fOuter - m_fSymbol, m_fInner, sign.m_fStrength) * m_fSize;
+			float x = m_fSize * 0.5 + Math.Sin(a) * r / m_fAspect;
+			float y = m_fSize * 0.5 - Math.Cos(a) * r;
+			float s = m_fSymbol * m_fSize;
 			switch (sign.m_eLevel)
 			{
 				case R3D_ERadarWarning.SEARCH:
@@ -214,8 +216,8 @@ class R3D_RadarLampFace : R3D_RadarWarningFace
 			// across in units of height, so that a turned lamp keeps its shape on the face
 			float x = Math.Sin(a) * reach * lamp.m_vSize[0] * m_fAspect;
 			float y = -Math.Cos(a) * reach * lamp.m_vSize[1];
-			v.Insert((lamp.m_vPlace[0] + (x * c - y * s) / m_fAspect) * SIZE);
-			v.Insert((lamp.m_vPlace[1] + x * s + y * c) * SIZE);
+			v.Insert((lamp.m_vPlace[0] + (x * c - y * s) / m_fAspect) * m_fSize);
+			v.Insert((lamp.m_vPlace[1] + x * s + y * c) * m_fSize);
 		}
 		return v;
 	}
