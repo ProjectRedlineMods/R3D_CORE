@@ -160,7 +160,7 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 		return order;
 	}
 
-	void Receive(int state, string text)
+	void Receive(int state, string text, string aircraftName = "")
 	{
 		if (!m_bBuilt)
 			return;
@@ -201,7 +201,7 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 		else
 			FindButton("cancel").SetLabel("#R3D-CAS_Close");
 		if (recall)
-			confirm.SetLabel("#R3D-CAS_Recall");
+			confirm.SetLabel(WidgetManager.Translate("#R3D-CAS_Recall", aircraftName));
 		else if (NeedsClearance())
 			confirm.SetLabel("#R3D-CAS_ApproveDanger");
 		else

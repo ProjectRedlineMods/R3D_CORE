@@ -2,7 +2,7 @@
 
 An air mission is an AI-flown aircraft route placed in a world in the World Editor (or saved as a prefab template).
 It spawns the aircraft and crew at the first waypoint, flies the waypoints on `R3D_AutopilotComponent`, and does
-each waypoint's actions in order when it gets there. This is P7 of `docs/AI_FLYING_PLAN.md`; CAS (P6) builds on it.
+each waypoint's actions in order when it gets there.
 
 Code: `scripts/Game/AirOps/R3D_AirMission.c` (runtime, plus the World Editor drawing under `#ifdef WORKBENCH`),
 `scripts/WorkbenchGame/AirOps/R3D_AirMissionTool.c` (the tool). Templates: `Prefabs/AirOps/Missions/`
@@ -67,8 +67,9 @@ A mission removes its aircraft after the last waypoint (`m_bDespawnAtEnd`), on D
 ### Calling in CAS as a player
 
 Equip a backpack radio and select **Close air support** on the radio wheel or the map wheel.
-The caller must be a US Lieutenant or higher. A team radio alone does not qualify. The R3D A-10
-add-on must be loaded.
+The caller must be a Lieutenant or higher in a faction that has a support aircraft. A team radio
+alone does not qualify. Core has no support aircraft of its own: each aircraft mod adds one, see
+[Adding a support aircraft](#adding-a-support-aircraft).
 
 1. Enter a **six-digit grid**, easting first. Both `013 022` and `013022` select the same 100 m
    square. The map wheel fills the field from the cursor. The server uses the center of the square.
@@ -92,7 +93,7 @@ add-on must be loaded.
    identification before approving. The pilot keeps a 50 m hold around that friendly mark even after
    approval. It covers the target and where the rounds are predicted to land, so a burst that drifts
    towards the mark stops. Smoke never designates a target.
-6. Reopen the menu to see flight status and cooldown. The caller can select **Recall A-10**. If the
+6. Reopen the menu to see flight status and cooldown. The caller can select **Recall**, shown with the aircraft's name. If the
    caller disconnects, dies, changes sides or no longer qualifies, any player who could request the
    flight can recall it. A flight whose caller stays disconnected for two minutes returns by itself.
    The friendly CAS map marker clears on recall or departure. Closing the menu leaves a flight running.
@@ -103,6 +104,31 @@ the return leg. A failed launch, including one where no pilot could be seated, r
 cooldown. Recall does not refund. The server ignores requests sent faster than about one per second. Scenarios without a supply economy
 skip the debit. Override the defaults in the server profile's `R3D_CAS.json` with
 `{"supplies": 500, "cooldownSeconds": 300}`.
+
+### Adding a support aircraft
+
+An aircraft mod joins the radio menu with its own files. Nothing in Core changes.
+
+1. Make a mission prefab that inherits `R3D_AirMission_CAS.et`. Set the aircraft, its speeds, heights and
+   route points, and the settings of its Attack action.
+2. Make a `.conf` of type `R3D_AirSupportAircraft`: aircraft prefab, display name, faction keys (empty = every
+   faction), priority, crew prefab and the mission prefab. All of these except factions and priority are required.
+   An incomplete entry is skipped with a warning in the log.
+3. Add the config to the catalog in script:
+
+```cs
+modded class R3D_AirSupportCatalog
+{
+	override void CollectConfigs(notnull array<ResourceName> configs)
+	{
+		super.CollectConfigs(configs);
+		configs.Insert("{GUID}Configs/MyMod/MyAircraft_AirSupport.conf");
+	}
+}
+```
+
+If several aircraft serve one faction, the highest priority is used. On a tie, the first one loaded is used.
+The menu is hidden for a faction that has no aircraft.
 
 ### Placed radios and scripted player requests
 
@@ -122,7 +148,10 @@ An event that passes a radio or trigger as its object should use the user action
 - `R3D_AirMission_DropRun.et`: entity on the drop zone, heading = run direction. Entry 9 km out, run-in with
   flaps, ramp and red light, drop cargo and paradrop at the zone, close up, leave, despawn. Loads an airdrop pallet.
 - `R3D_AirMission_CAS.et`: entity on the target, heading = attack direction. Entry, orbit at the IP, pass over
-  the target with the Attack action, egress, despawn. Set the aircraft (A-10 / Su-25).
+  the target with the Attack action, egress, despawn.
+
+These are general starting points without an aircraft. Set the aircraft, and speeds and heights that suit
+it, or use the aircraft mod's own template if it has one.
 
 Both start MANUAL. Network: everything runs on the server; the aircraft replicates as usual, the mission
 entity itself sends nothing.

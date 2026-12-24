@@ -12,16 +12,18 @@ class R3D_CasAccess
 		return null;
 	}
 
-	static string WhyNot(IEntity user)
+	static string WhyNot(IEntity user, out Faction faction, out R3D_AirSupportAircraft aircraft)
 	{
 		if (!user)
 			return "No active character";
 		CharacterControllerComponent controller = CharacterControllerComponent.Cast(user.FindComponent(CharacterControllerComponent));
 		if (!controller || controller.IsDead())
 			return "You must be alive to request CAS";
-		Faction faction = SCR_FactionManager.SGetFaction(user);
-		if (!faction || faction.GetFactionKey() != "US")
-			return "CAS is available to US forces only";
+		faction = SCR_FactionManager.SGetFaction(user);
+		if (faction)
+			aircraft = R3D_AirSupportCatalog.FindFor(faction.GetFactionKey());
+		if (!faction || !aircraft)
+			return "Air support unavailable for your faction";
 		if (!R3D_VF17PanelComponent.RankAllows(user, SCR_ECharacterRank.LIEUTENANT))
 			return "CAS requires Lieutenant or higher";
 		if (!R3D_VF17PanelComponent.HasLongRangeRadio(user))
@@ -45,16 +47,15 @@ class R3D_CasAccess
 	}
 
 	//! Select one friendly base that can fund the full request. Never split a debit between bases.
-	static string FindFunding(IEntity user, int cost, out SCR_CampaignMilitaryBaseComponent base)
+	static string FindFunding(IEntity user, Faction faction, int cost, out SCR_CampaignMilitaryBaseComponent base)
 	{
 		base = null;
 		if (!UsesSupplies(cost))
 			return "";
 		if (!user)
 			return "No active character";
-		Faction faction = SCR_FactionManager.SGetFaction(user);
-		if (!faction || faction.GetFactionKey() != "US")
-			return "CAS is available to US forces only";
+		if (!faction || SCR_FactionManager.SGetFaction(user) != faction)
+			return "Air support unavailable for your faction";
 		SCR_CampaignMilitaryBaseManager manager = SCR_GameModeCampaign.GetInstance().GetBaseManager();
 		array<SCR_CampaignMilitaryBaseComponent> bases = {};
 		if (!manager || manager.GetBases(bases, faction) == 0)
@@ -83,13 +84,13 @@ class R3D_CasAccess
 
 	//! Recheck the selected base immediately before launch. AddSupplies(-cost) checks the entire
 	//! request before consuming, then refreshes the base's spawn and supply state.
-	static bool Charge(SCR_CampaignMilitaryBaseComponent base, int cost)
+	static bool Charge(SCR_CampaignMilitaryBaseComponent base, Faction faction, int cost)
 	{
 		if (!Replication.IsServer())
 			return false;
 		if (!UsesSupplies(cost))
 			return true;
-		if (!base || !base.GetFaction() || base.GetFaction().GetFactionKey() != "US")
+		if (!base || !faction || base.GetFaction() != faction)
 			return false;
 		SCR_ResourceComponent resources = base.GetResourceComponent();
 		if (!resources)

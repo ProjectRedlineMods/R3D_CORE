@@ -67,22 +67,26 @@ modded class SCR_PlayerController
 	ref R3D_CasOrder m_R3DCasDraft; // Local, short-lived form state while the caller throws friendly smoke.
 	protected ref SCR_MapMarkerBase m_R3DCasZone;
 	protected vector m_vR3DCasZone;
+	protected string m_sR3DCasZoneFaction;
 	protected int m_iR3DCasZoneTries;
 	// Server: requests this player may still send. The form sends one at a time, at most every few seconds.
 	protected ref R3D_CasRequestLimit m_R3DCasLimit;
 
 	// Send the point only to friendly controllers. A local marker never enters the global marker list.
-	void R3D_CasZone(bool show, vector point = vector.Zero)
+	void R3D_CasZone(bool show, string factionKey, vector point = vector.Zero)
 	{
 		if (GetPlayerId() == SCR_PlayerController.GetLocalPlayerId())
-			RpcDo_R3DCasZone(show, point);
+			RpcDo_R3DCasZone(show, factionKey, point);
 		else
-			Rpc(RpcDo_R3DCasZone, show, point);
+			Rpc(RpcDo_R3DCasZone, show, factionKey, point);
 	}
 
 	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
-	protected void RpcDo_R3DCasZone(bool show, vector point)
+	protected void RpcDo_R3DCasZone(bool show, string factionKey, vector point)
 	{
+		// On a faction switch the new marker may arrive before the old flight clears its marker.
+		if (!show && factionKey != m_sR3DCasZoneFaction)
+			return;
 		GetGame().GetCallqueue().Remove(R3D_ShowCasZone);
 		SCR_MapMarkerManagerComponent mgr = SCR_MapMarkerManagerComponent.GetInstance();
 		if (m_R3DCasZone && mgr)
@@ -93,8 +97,10 @@ modded class SCR_PlayerController
 			mgr.RemoveStaticMarker(m_R3DCasZone);
 		}
 		m_R3DCasZone = null;
+		m_sR3DCasZoneFaction = "";
 		if (!show)
 			return;
+		m_sR3DCasZoneFaction = factionKey;
 		m_vR3DCasZone = point;
 		m_iR3DCasZoneTries = 30;
 		R3D_ShowCasZone();
@@ -106,7 +112,7 @@ modded class SCR_PlayerController
 	{
 		SCR_MapMarkerManagerComponent mgr = SCR_MapMarkerManagerComponent.GetInstance();
 		Faction faction = R3D_CasAccess.PlayerFaction(GetPlayerId());
-		if (!faction || faction.GetFactionKey() != "US" || !mgr || !mgr.GetMarkerConfig())
+		if (!faction || faction.GetFactionKey() != m_sR3DCasZoneFaction || !mgr || !mgr.GetMarkerConfig())
 		{
 			m_iR3DCasZoneTries--;
 			if (m_iR3DCasZoneTries > 0)
@@ -164,22 +170,23 @@ modded class SCR_PlayerController
 		R3D_CasService service = R3D_CasService.Get();
 		int reply = R3D_ECasReply.BLOCKED;
 		string text = "CAS service unavailable";
+		string aircraftName;
 		if (service)
-			text = service.Handle(GetPlayerId(), op, order, m_R3DCasPending, reply);
+			text = service.Handle(GetPlayerId(), op, order, m_R3DCasPending, reply, aircraftName);
 		if (op != R3D_ECasRequest.STATUS)
 			Print(string.Format("R3D_CAS %1: %2", GetPlayerId(), text), LogLevel.NORMAL);
 		if (GetPlayerId() == SCR_PlayerController.GetLocalPlayerId())
-			RpcDo_R3DCas(reply, text);
+			RpcDo_R3DCas(reply, text, aircraftName);
 		else
-			Rpc(RpcDo_R3DCas, reply, text);
+			Rpc(RpcDo_R3DCas, reply, text, aircraftName);
 	}
 
 	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
-	protected void RpcDo_R3DCas(int reply, string text)
+	protected void RpcDo_R3DCas(int reply, string text, string aircraftName)
 	{
 		R3D_CasDialog dialog = R3D_CasDialog.GetOpen();
 		if (dialog)
-			dialog.Receive(reply, text);
+			dialog.Receive(reply, text, aircraftName);
 		else if (reply == R3D_ECasReply.ERROR || reply == R3D_ECasReply.DANGER)
 			R3D_RpcDo_AirResupplyMessage(text);
 	}
@@ -198,12 +205,24 @@ class R3D_CasRadioEntry : SCR_VONEntry
 		return "#R3D-CAS_Title";
 	}
 
+	// The menu can open before any server reply. All clients load the same aircraft configs.
+	protected static R3D_AirSupportAircraft AircraftFor(IEntity user)
+	{
+		if (!user)
+			return null;
+		Faction faction = SCR_FactionManager.SGetFaction(user);
+		if (!faction)
+			return null;
+		return R3D_AirSupportCatalog.FindFor(faction.GetFactionKey());
+	}
+
 	override void Update()
 	{
 		SCR_VONEntryComponent segment = SCR_VONEntryComponent.Cast(m_EntryComponent);
-		if (!segment)
+		R3D_AirSupportAircraft aircraft = AircraftFor(SCR_PlayerController.GetLocalControlledEntity());
+		if (!segment || !aircraft)
 			return;
-		segment.SetTransceiverText("A-10");
+		segment.SetTransceiverText(aircraft.m_sDisplayName);
 		segment.SetFrequencyText("CAS");
 		segment.SetChannelText(GetDisplayText());
 		segment.SetActiveIcon(false);
@@ -212,11 +231,10 @@ class R3D_CasRadioEntry : SCR_VONEntry
 		segment.SetTransceiverOpacity(1);
 	}
 
-
 	static bool Visible()
 	{
 		IEntity user = SCR_PlayerController.GetLocalControlledEntity();
-		return user && R3D_VF17PanelComponent.HasLongRangeRadio(user) && R3D_CasService.HasJet();
+		return user && R3D_VF17PanelComponent.HasLongRangeRadio(user) && AircraftFor(user);
 	}
 }
 

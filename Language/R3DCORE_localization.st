@@ -178,7 +178,7 @@ StringTable {
   }
   CustomStringTableItem "{22491C3AF09C4416}" {
    Id "R3D-CAS_Recall"
-   Target_en_us "Recall A-10"
+   Target_en_us "Recall %1"
    Comment "AI air support request form"
    Modified 346299304
   }
@@ -280,7 +280,7 @@ StringTable {
   }
   CustomStringTableItem "{331C7323EA049380}" {
    Id "R3D-CAS_WeaponsAll"
-   Target_en_us "Gun + AGM-65 vs vehicles"
+   Target_en_us "Gun + missiles vs vehicles"
    Comment "AI air support request form"
    Modified 346299304
   }

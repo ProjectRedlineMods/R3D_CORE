@@ -21,6 +21,7 @@ enum R3D_ECasReply
 
 class R3D_CasOrder
 {
+	string m_sFactionKey;	// Set on the server so a pending check cannot carry over to another faction.
 	vector m_vPoint;
 	int m_iTarget;	// area, troops, vehicles / convoy, building
 	int m_iHeading;
@@ -67,6 +68,8 @@ class R3D_CasOrder
 
 class R3D_CasSortie
 {
+	ref R3D_AirSupportAircraft m_Aircraft;
+	string m_sFactionKey;
 	R3D_AirMissionEntity m_Mission;
 	int m_iCaller;
 	float m_fReadyAt;
@@ -87,7 +90,7 @@ class R3D_CasSortie
 			if (previous && faction && R3D_CasAccess.PlayerFaction(previous.GetPlayerId()) == faction)
 				continue;
 			if (previous)
-				previous.R3D_CasZone(false);
+				previous.R3D_CasZone(false, m_sFactionKey);
 			m_Recipients.Remove(i);
 		}
 		if (!faction || !m_Mission)
@@ -99,7 +102,7 @@ class R3D_CasSortie
 			SCR_PlayerController pc = SCR_PlayerController.Cast(GetGame().GetPlayerManager().GetPlayerController(id));
 			if (!pc || m_Recipients.Contains(pc) || R3D_CasAccess.PlayerFaction(id) != faction)
 				continue;
-			pc.R3D_CasZone(true, m_Mission.GetOrigin());
+			pc.R3D_CasZone(true, m_sFactionKey, m_Mission.GetOrigin());
 			m_Recipients.Insert(pc);
 		}
 	}
@@ -109,13 +112,14 @@ class R3D_CasSortie
 		R3D_AirMissionRun run = m_Mission.GetRun();
 		if (run.IsEgressing())
 			return "Returning from " + m_sGrid;
+		string name = m_Aircraft.m_sDisplayName;
 		if (m_Attack && m_Attack.IsFlyingOver())
-			return "A-10 identifying targets over " + m_sGrid + "   •   No fire";
+			return name + " identifying targets over " + m_sGrid + "   •   No fire";
 		if (m_bOnStation)
-			return "A-10 on station at " + m_sGrid;
+			return name + " on station at " + m_sGrid;
 		if (m_Attack && m_Attack.HasFlownOver())
-			return "A-10 returning for a pass at " + m_sGrid;
-		string text = "A-10 inbound to " + m_sGrid;
+			return name + " returning for a pass at " + m_sGrid;
+		string text = name + " inbound to " + m_sGrid;
 		if (!run.GetAircraft())
 			return text;
 		vector from = run.GetAircraft().GetOrigin();
@@ -145,9 +149,6 @@ modded class SCR_BaseGameMode
 
 class R3D_CasService
 {
-	static const ResourceName TEMPLATE = "{D150B0CA734240E9}Prefabs/AirOps/Missions/R3D_AirMission_CAS.et";
-	static const ResourceName JET = "{41BD543B7702F894}Prefabs/Vehicles/FixedWing/A10/A10_Maverick.et";
-	static const ResourceName PILOT = "{836E7E39AAC5888B}Prefabs/Characters/Factions/BLUFOR/US_Army/Character_US_Base.et";
 	static const string SETTINGS = "$profile:R3D_CAS.json";
 	static const float SEARCH = 150; // Maximum travel of a vehicle identified in the square.
 	static const float MARK_HOLD = 50;
@@ -175,13 +176,6 @@ class R3D_CasService
 		if (!mode || !Replication.IsServer())
 			return null;
 		return mode.R3D_GetCas();
-	}
-
-	static bool HasJet()
-	{
-		array<string> addons = {};
-		GameProject.GetLoadedAddons(addons);
-		return addons.Contains("5E0210B8D9ACE179");
 	}
 
 	static float Now()
@@ -299,18 +293,22 @@ class R3D_CasService
 		PlayerManager players = GetGame().GetPlayerManager();
 		if (!players.IsPlayerConnected(flight.m_iCaller) || R3D_CasAccess.PlayerFaction(flight.m_iCaller) != faction)
 			return true;
-		return !R3D_CasAccess.WhyNot(players.GetPlayerControlledEntity(flight.m_iCaller)).IsEmpty();
+		Faction callerFaction;
+		R3D_AirSupportAircraft aircraft;
+		string why = R3D_CasAccess.WhyNot(players.GetPlayerControlledEntity(flight.m_iCaller), callerFaction, aircraft);
+		return !why.IsEmpty() || callerFaction != faction;
 	}
 
 	//! Status and all changes are revalidated here, including a repeat explicit clearance.
-	string Handle(int id, int op, R3D_CasOrder order, inout R3D_CasOrder pending, out int reply)
+	string Handle(int id, int op, R3D_CasOrder order, inout R3D_CasOrder pending, out int reply, out string aircraftName)
 	{
 		reply = R3D_ECasReply.BLOCKED;
 		IEntity user = GetGame().GetPlayerManager().GetPlayerControlledEntity(id);
-		string why = R3D_CasAccess.WhyNot(user);
+		Faction faction;
+		R3D_AirSupportAircraft aircraft;
+		string why = R3D_CasAccess.WhyNot(user, faction, aircraft);
 		if (!why.IsEmpty())
 			return why;
-		Faction faction = SCR_FactionManager.SGetFaction(user);
 		string key = faction.GetFactionKey();
 		R3D_CasSortie flight = m_Flights.Get(key);
 		R3D_AirMissionEntity active = ActiveMission(key);
@@ -325,6 +323,8 @@ class R3D_CasService
 
 		if (active)
 		{
+			// Each status poll includes the launch name, even for players who joined mid-flight.
+			aircraftName = flight.m_Aircraft.m_sDisplayName;
 			pending = null;
 			R3D_AirMissionRun run = active.GetRun();
 			bool mayRecall = MayRecall(flight, faction, id);
@@ -347,28 +347,28 @@ class R3D_CasService
 			return "No active flight to recall";
 		if (!cooldown.IsEmpty())
 			return cooldown;
-		if (!HasJet())
-			return "CAS requires the R3D A-10 addon";
 
 		SCR_CampaignMilitaryBaseComponent funding;
-		why = R3D_CasAccess.FindFunding(user, m_iCost, funding);
+		why = R3D_CasAccess.FindFunding(user, faction, m_iCost, funding);
 		if (!why.IsEmpty())
 			return why;
 
+		aircraftName = aircraft.m_sDisplayName;
 		if (op == R3D_ECasRequest.STATUS)
 		{
 			pending = null;
 			reply = R3D_ECasReply.READY;
 			if (funding && !R3D_CasAccess.Unlimited(funding.GetResourceComponent()))
-				return string.Format("A-10 available   •   %1 supplies   •   %2 cooldown", m_iCost, R3D_AirResupplySystem.FormatTime(m_iCooldown));
-			return "A-10 available   •   No supply charge   •   " + R3D_AirResupplySystem.FormatTime(m_iCooldown) + " cooldown";
+				return string.Format("%1 available   •   %2 supplies   •   %3 cooldown", aircraftName, m_iCost, R3D_AirResupplySystem.FormatTime(m_iCooldown));
+			return aircraftName + " available   •   No supply charge   •   " + R3D_AirResupplySystem.FormatTime(m_iCooldown) + " cooldown";
 		}
 		reply = R3D_ECasReply.ERROR;
 		if ((op != R3D_ECasRequest.ORDER && op != R3D_ECasRequest.CLEAR) || !order.Validate(GetGame().GetWorld()))
 			return "Check the target grid and request options";
 
+		order.m_sFactionKey = key;
 		ref R3D_CasOrder review = pending;
-		bool cleared = op == R3D_ECasRequest.CLEAR && review && Now() <= review.m_fExpires && order.Matches(review);
+		bool cleared = op == R3D_ECasRequest.CLEAR && review && review.m_sFactionKey == key && Now() <= review.m_fExpires && order.Matches(review);
 		pending = null;
 		float guard = 150;
 		if (order.CanUseMissiles())
@@ -407,11 +407,11 @@ class R3D_CasService
 				return string.Format("%1 smoke identified as friendly. No fire within %2 m of the mark. Confirm danger close.", color, MARK_HOLD);
 			}
 		}
-		if (!R3D_CasAccess.Charge(funding, m_iCost))
+		if (!R3D_CasAccess.Charge(funding, faction, m_iCost))
 			return "Supplies changed. Check the base and try again.";
 		R3D_AirMissionEntity mission;
 		R3D_AirAction_Attack attack;
-		why = Launch(user, order, guard, cleared, mission, attack);
+		why = Launch(user, aircraft, order, guard, cleared, mission, attack);
 		if (!why.IsEmpty())
 		{
 			if (mission)
@@ -427,6 +427,8 @@ class R3D_CasService
 		}
 		flight = new R3D_CasSortie();
 		m_Flights.Set(key, flight);
+		flight.m_Aircraft = aircraft;
+		flight.m_sFactionKey = key;
 		flight.m_Mission = mission;
 		flight.m_Attack = attack;
 		flight.m_iCaller = id;
@@ -447,22 +449,33 @@ class R3D_CasService
 		return message;
 	}
 
-	protected string Launch(IEntity user, R3D_CasOrder order, float guard, bool cleared, out R3D_AirMissionEntity mission, out R3D_AirAction_Attack attack)
+	protected string Launch(IEntity user, R3D_AirSupportAircraft aircraft, R3D_CasOrder order, float guard, bool cleared, out R3D_AirMissionEntity mission, out R3D_AirAction_Attack attack)
 	{
 		float heading = order.m_iHeading;
 		EntitySpawnParams sp = new EntitySpawnParams();
 		sp.TransformMode = ETransformMode.WORLD;
 		Math3D.AnglesToMatrix(Vector(heading, 0, 0), sp.Transform);
 		sp.Transform[3] = order.m_vPoint;
-		Resource template = Resource.Load(TEMPLATE);
+		Resource template = Resource.Load(aircraft.m_sMissionPrefab);
 		if (!template || !template.IsValid())
 			return "CAS template unavailable";
-		mission = R3D_AirMissionEntity.Cast(GetGame().SpawnEntityPrefab(template, GetGame().GetWorld(), sp));
-		if (!mission || mission.CountWaypoints() < 4)
+		IEntity spawned = GetGame().SpawnEntityPrefab(template, GetGame().GetWorld(), sp);
+		mission = R3D_AirMissionEntity.Cast(spawned);
+		if (!mission)
+		{
+			if (spawned)
+				SCR_EntityHelper.DeleteEntityAndChildren(spawned);
+			return "CAS template unavailable";
+		}
+		if (mission.CountWaypoints() < 4 || !mission.GetWaypoint(0) || !mission.GetWaypoint(1) ||
+			!mission.GetWaypoint(2) || !mission.GetWaypoint(3) || !mission.GetWaypoint(1).m_aActions)
+		{
+			Print("R3D_CasService requires a four-point route with actions at the second waypoint in " + aircraft.m_sMissionPrefab, LogLevel.WARNING);
 			return "CAS route unavailable";
-		mission.m_sAircraft = JET;
-		mission.m_sCrewPrefab = PILOT;
-		mission.m_sFaction = "US";
+		}
+		mission.m_sAircraft = aircraft.m_sPrefab;
+		mission.m_sCrewPrefab = aircraft.m_sCrewPrefab;
+		mission.m_sFaction = order.m_sFactionKey;
 		mission.m_fMaxSeconds = 7200;
 		// Waypoints are relative to the attack heading. The player chooses egress in world bearings.
 		float relative = (order.m_iEgress - order.m_iHeading) * Math.DEG2RAD;
@@ -478,7 +491,10 @@ class R3D_CasService
 				attack = R3D_AirAction_Attack.Cast(action);
 		}
 		if (!attack)
+		{
+			Print("R3D_CasService requires R3D_AirAction_Attack at the second waypoint in " + aircraft.m_sMissionPrefab, LogLevel.WARNING);
 			return "CAS attack unavailable";
+		}
 		attack.m_fHeading = heading;
 		attack.m_fSearchRadius = SEARCH;
 		attack.m_fFriendlyGuard = guard;

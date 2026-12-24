@@ -1,7 +1,7 @@
 // Arma Reforger (Enfusion) - R3D air missions: a route of waypoints with actions, placed in a world (World Editor)
 // or saved as a prefab template, flown by an AI crew on R3D_AutopilotComponent. The Workbench side (drawing,
 // validation, preview, the R3D Air Mission tool) is in this file under #ifdef WORKBENCH and in
-// scripts/WorkbenchGame/AirOps/R3D_AirMissionTool.c. Design: docs/AI_FLYING_PLAN.md section 7, docs/AIR_MISSIONS.md.
+// scripts/WorkbenchGame/AirOps/R3D_AirMissionTool.c. Design: docs/AIR_MISSIONS.md.
 
 //! What a waypoint's altitude is measured from
 enum R3D_EAirAltRef

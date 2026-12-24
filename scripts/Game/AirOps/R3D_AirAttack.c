@@ -1,4 +1,4 @@
-// Arma Reforger (Enfusion) - R3D air missions: the Attack action (P6, docs/AI_FLYING_PLAN.md 3.6).
+// Arma Reforger (Enfusion) - R3D air missions: the Attack action.
 // Passes on a ground point or a target found near it, flown with the autopilot's AIM mode; the selected
 // weapon group's trigger is held through ADM_AirplaneInput.SetAutopilotFire. Server only.
 

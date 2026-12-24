@@ -1,6 +1,6 @@
 # Supply drop and paradrop requests (R3D_CORE, Arma Reforger)
 
-Follows `AI_FLYING_PLAN.md` sections 4.2 (supply air drop) and 4.4 (airborne operations), with the user's rules of
+Covers the supply air drop and the paratroop drop, with the user's rules of
 2026-12-15. Generic Core code: no aircraft is named here; aircraft mods offer drop aircraft through their
 `R3D_AirResupplyAircraft` catalog entries.
 

@@ -14,6 +14,7 @@ R3D_AirMissionEntity {
    m_sName "Run-in"
    m_vPosition 0 0 -3500
    m_fAltitude 200
+   m_fSpeedKmh 270
    m_aActions {
     R3D_AirAction_SetFlaps "{989661280397F455}" {
      m_fLever 0.5
@@ -30,6 +31,7 @@ R3D_AirMissionEntity {
    m_sName "Drop zone"
    m_vPosition 0 0 -150
    m_fAltitude 200
+   m_fSpeedKmh 270
    m_aActions {
     R3D_AirAction_DropCargo "{CACFC3BF0CC42E74}" {
     }
