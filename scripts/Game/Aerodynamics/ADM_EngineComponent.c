@@ -272,7 +272,7 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		m_fThrottle = Math.Clamp(m_fThrottle, lowest, m_fMaxThrottle);
 		
 		// switched off, stopped and its blades feathered: nothing moves until it is started
-		if (m_bIsEngineOn || m_fRPM > 0 || m_fPower != 0 || !m_bFirstFrameDone)
+		if (m_bIsEngineOn || m_fRPM > 0 || m_fPower != 0 || !m_bFirstFrameDone || (m_iPitchSignal != -1 && m_fPitch != m_fFeatherPitch))
 			m_fStoppedFor = 0;
 		else if (m_fStoppedFor > STOPPED_AFTER && !m_bUpToSpeed)
 			return;

@@ -19,7 +19,7 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	protected float m_fShownTime;			// ms, this machine's world time it was last drawn
 	protected vector m_vShownPos;			// where it was last drawn
 
-	static const float EXTRAPOLATE_MAX = 0.5;	// s an update is carried forward on its velocity, waiting for the next
+	static const float EXTRAPOLATE_MAX = 1;	// s an update is carried forward on its velocity, waiting for the next (two lost ones at the slow rate)
 	static const float OFFSET_FADE = 0.12;		// s for a correction to fade to about a third
 	static const float ROTATION_FADE = 0.08;	// s for the drawn rotation to close about two thirds of the gap
 	static const float SNAP_DISTANCE = 30;		// m off: jumped there instead (teleported, or no update for long)

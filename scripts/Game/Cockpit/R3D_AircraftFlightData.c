@@ -67,6 +67,8 @@ class R3D_AircraftFlightData
 	void ResetHistory()
 	{
 		m_bHasLastVelocity = false;
+		m_fG = 1;
+		m_fAcc = 0;
 	}
 
 	//------------------------------------------------------------------------------------------------

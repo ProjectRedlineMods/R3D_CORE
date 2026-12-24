@@ -1271,6 +1271,7 @@ class R3D_AutopilotComponent : ScriptComponent
 	}
 
 	protected static const float HAIRPIN_REACH = 10;	// metres short of a hairpin corner where the next leg takes over
+	protected float m_fNextExitLook;	// ms, world time: a search of the taxiways every frame is not needed for that
 	protected static const float RETRY_EXIT_MS = 3;	// landing roll, m/s: above this a missed exit is tried again further on
 	protected static const float PARK_STRAIGHT = 4;	// last metres onto a parking spot, straight
 	protected static const float ROLL_ON_FURTHER = 300;	// metres further it taxies to save a turn on the spot
@@ -1599,6 +1600,7 @@ class R3D_AutopilotComponent : ScriptComponent
 			m_bExitMissed = true;
 		if (m_bExitMissed && m_eMode == R3D_EAutopilotMode.LAND && GetOwner().GetPhysics().GetVelocity().Length() > RETRY_EXIT_MS)
 		{
+			m_fNextExitLook = GetOwner().GetWorld().GetWorldTime() + 250;
 			m_NextTaxiAirfield = af;
 			return true;
 		}
@@ -1900,7 +1902,7 @@ class R3D_AutopilotComponent : ScriptComponent
 		if (m_eMode == R3D_EAutopilotMode.LAND && m_NextTaxiAirfield)
 		{
 			float wheelAGL = pos[1] - Math.Max(owner.GetWorld().GetSurfaceY(pos[0], pos[2]), 0) - m_fWheelHeight;
-			if (wheelAGL < 1.5 && kmh < m_fTaxiSpeed + 15)
+			if (wheelAGL < 1.5 && kmh < m_fTaxiSpeed + 15 && owner.GetWorld().GetWorldTime() >= m_fNextExitLook)
 				StartQueuedTaxi();
 		}
 		else if (m_eMode == R3D_EAutopilotMode.TAXI && m_NextTakeoffRunway && !m_aTaxiPath.IsEmpty())

@@ -250,6 +250,12 @@ class ADM_AirplaneInput : ScriptComponent
 		return m_fThrustInput;
 	}
 
+	//! The parking brake lever
+	bool IsParkingBrakeSet()
+	{
+		return m_bParkingBrakeInput;
+	}
+
 	bool HasAnyInput()
 	{
 		return m_fAileronInput != 0 
@@ -1094,6 +1100,8 @@ class ADM_AirplaneInput : ScriptComponent
 		m_fWheelBrakeInput = 0;
 		m_fHandBrakeInput = 0;
 		m_fTrimModifierInput = 0;
+		m_fSpeedBrakeInput = 0;
+		m_bSpeedBrakeToggle = false;
 		if (!m_bFlapsClaimed)
 			m_fFlapInput = 0;	// a held flap switch: the flaps stop where they are
 		m_fIdleGateStart = -1;

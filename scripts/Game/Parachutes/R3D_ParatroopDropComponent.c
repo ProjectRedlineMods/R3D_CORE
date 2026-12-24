@@ -404,10 +404,10 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	}
 	protected ref map<IEntity, IEntity> m_mCanopyOf = new map<IEntity, IEntity>();
 
-	//! Seconds until the last of the stick is due out
+	//! Seconds until the last of the stick is out at the latest: through one exit, the others may close on the way
 	float StickTime()
 	{
-		return m_aQueue.Count() * m_fJumpInterval / Math.Max(1, OpenExitCount());
+		return m_aQueue.Count() * m_fJumpInterval;
 	}
 
 	//! Reservations of jumpers long gone (or deleted) are dropped: an aircraft that lives long does not collect them
@@ -642,9 +642,6 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		IEntity cargo = R3D_AircraftCargoComponent.Find(owner).ReleaseCargo();	// on every machine
 		if (!cargo)
 			return null;
-		R3D_DynamicMassComponent dyn = R3D_DynamicMassComponent.Cast(owner.FindComponent(R3D_DynamicMassComponent));
-		if (dyn)
-			dyn.ResetInitialMassProperties();
 
 		vector mat[4];
 		owner.GetTransform(mat);
@@ -674,6 +671,9 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		}
 		else
 		{
+			R3D_DynamicMassComponent dyn = R3D_DynamicMassComponent.Cast(owner.FindComponent(R3D_DynamicMassComponent));
+			if (dyn)
+				dyn.ResetInitialMassProperties();
 			ZEL_ParachuteComponent chute = ZEL_ParachuteComponent.Cast(canopy.FindComponent(ZEL_ParachuteComponent));
 			if (chute)
 			{

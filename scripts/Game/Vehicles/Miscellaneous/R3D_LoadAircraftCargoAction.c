@@ -273,6 +273,8 @@ class R3D_LoadAircraftCargoAction : ScriptedUserAction
 		
 		if (!IsRampGrounded())
 			return false;
+		if (GetCurrentCargo())
+			return true;	// unloading: what is loaded, not what stands behind the ramp
 		IEntity target = GetBestTarget();
 		if (!target)
 			return false;

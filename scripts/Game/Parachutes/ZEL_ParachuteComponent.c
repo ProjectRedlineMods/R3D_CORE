@@ -800,7 +800,8 @@ class ZEL_ParachuteComponent : ScriptGameComponent
 	protected float RoofBelow(vector pos, float ground, out vector normal)
 	{
 		normal = vector.Up;
-		if (pos[1] - ground > NO_ROOF_ABOVE)
+		// (a jumper still looks below: they have no collision, and a tall bridge is no less solid for it)
+		if (!m_bJumper && pos[1] - ground > NO_ROOF_ABOVE)
 			return ground;
 		TraceParam trace = new TraceParam();
 		trace.Start = pos + Vector(0, 1, 0);

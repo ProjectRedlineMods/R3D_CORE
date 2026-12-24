@@ -533,6 +533,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	//------------------------------------------------------------------------------------------------
 	void ResetTrim()
 	{
+		Wake();
 		for (int i = 0; i < m_Wings.Count(); i++)
 		{
 			for (int j = 0; j < m_Wings[i].m_Sections.Count(); j++)
@@ -569,6 +570,12 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			FollowSharedSurfaces(timeSlice);
 		
 		// only the machine that simulates it: a woken proxy body only fights the replicated movement
+		bool gained = isOwner && m_iRestOwner == 0;	// it came (back) to this machine: what it knew of its rest is old
+		m_iRestOwner = 0;
+		if (isOwner)
+			m_iRestOwner = 1;
+		if (gained)
+			Wake();
 		if (isOwner)
 			RestOrWake(owner, owner.GetPhysics(), timeSlice);
 	}
@@ -578,6 +585,32 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	static const float REST_TURN = 0.01;	// rad/s
 	protected float m_fStill;				// s it has stood still
 	protected float m_fRestMass = -1;		// kg it went to sleep with
+	protected vector m_vRestBalance;		// and where its load weighed
+	protected bool m_bRestBrake;			// and its parking brake
+	protected int m_iRestOwner = -1;		// 1 this machine simulates it, 0 another, -1 not looked at yet
+
+	//! Something changed that a sleeping aircraft would not notice by itself (its trim, its load). Only does something on
+	//! the machine that simulates it.
+	void Wake()
+	{
+		if (!GetOwner() || (m_RplComponent && !m_RplComponent.IsOwner()))
+			return;
+		m_fStill = 0;
+		m_fRestMass = -1;
+		Physics physics = GetOwner().GetPhysics();
+		if (physics && !physics.IsActive() && !GetOwner().GetParent())
+			physics.SetActive(ActiveState.ACTIVE);
+	}
+
+	//! Its load, or the parking brake, is not as it was when it went to sleep
+	protected bool RestChanged(Physics physics)
+	{
+		if (m_fRestMass < 0)
+			return false;
+		if (Math.AbsFloat(physics.GetMass() - m_fRestMass) > 5 || m_AirplaneController.GetAirplaneInput().IsParkingBrakeSet() != m_bRestBrake)
+			return true;
+		return m_Mass && vector.DistanceSq(m_Mass.GetBalanceOffset(), m_vRestBalance) > 0.0004;
+	}
 
 	//! An aircraft that stands on its wheels with nothing running sleeps: its physics is the dearest part of it, and the
 	//! springs of its wheels never let the engine put it to sleep by itself. The controls, an engine, the gear or a
@@ -587,7 +620,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		bool working = m_AirplaneController.GetAirplaneInput().HasAnyInput() || GearTravelling() || m_AirplaneController.IsAnyEngineOn();
 		if (!physics.IsActive())
 		{
-			if (working || (m_fRestMass >= 0 && Math.AbsFloat(physics.GetMass() - m_fRestMass) > 5))
+			if (working || RestChanged(physics))
 			{
 				m_fStill = 0;
 				m_fRestMass = -1;
@@ -606,6 +639,11 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			return;
 		m_fStill = 0;
 		m_fRestMass = physics.GetMass();
+		m_bRestBrake = m_AirplaneController.GetAirplaneInput().IsParkingBrakeSet();
+		if (!m_Mass)
+			m_Mass = R3D_AircraftMassComponent.Cast(owner.FindComponent(R3D_AircraftMassComponent));
+		if (m_Mass)
+			m_vRestBalance = m_Mass.GetBalanceOffset();
 		physics.SetActive(ActiveState.INACTIVE);
 	}
 

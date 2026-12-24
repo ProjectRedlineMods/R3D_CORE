@@ -1654,19 +1654,23 @@ class R3D_AirMissionRun
 			to[1] = 0;
 			float ahead = vector.Dot(to, m_vLegDir);
 			// flying back for another run at it: straight on once far enough before it again
+			bool gaveUp = false;	// it never got far enough back for another run: on without the drop
 			if (m_bGoingBack)
 			{
-				if (ahead > GO_BACK * 0.8 || Now() > m_fGoBackUntil)
+				gaveUp = Now() > m_fGoBackUntil;
+				if (gaveUp || ahead > GO_BACK * 0.8)
 					m_bGoingBack = false;
-				return;
+				if (!gaveUp)
+					return;
+				m_iGoneBack = GO_BACK_TRIES;
 			}
-			bool passed = ahead <= 0;
+			bool passed = ahead <= 0 || gaveUp;
 			if (!passed && to.Length() > 40 && (m_AP.GetMode() == R3D_EAutopilotMode.ROUTE || m_AP.GetMode() == R3D_EAutopilotMode.ORBIT))
 				return;
 			// a drop belongs over the waypoint: too far beside it, round again, then without the drop
 			float beside = Math.Sqrt(Math.Max(to.LengthSq() - ahead * ahead, 0));
 			m_bSkipDrops = false;
-			if (beside > m_Mission.m_fDropOffset && m_Mission.m_fDropOffset > 0 && m_Mission.HasDrop(m_iIndex))
+			if ((gaveUp || beside > m_Mission.m_fDropOffset) && m_Mission.m_fDropOffset > 0 && m_Mission.HasDrop(m_iIndex))
 			{
 				if (m_iGoneBack < GO_BACK_TRIES)
 				{
