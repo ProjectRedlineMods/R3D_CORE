@@ -229,6 +229,18 @@ class R3D_CasRadioEntry : SCR_VONEntry
 [BaseContainerProps()]
 modded class SCR_VONMenu
 {
+	//! The dead entry the game adds after an odd number of radios (fewer than eight): the only one that makes room, never
+	//! another mod's. null: there is none, or others were added and it cannot be told apart.
+	static SCR_SelectionMenuEntry R3D_FindFiller(notnull array<ref SCR_SelectionMenuEntry> entries, notnull array<ref SCR_VONEntry> radios)
+	{
+		if (radios.Count() % 2 == 0 || radios.Count() >= 8 || entries.Count() != radios.Count() + 1)
+			return null;
+		SCR_SelectionMenuEntry last = entries[entries.Count() - 1];
+		if (last.Type() != SCR_VONEntry || last.IsEnabled() || radios.Contains(SCR_VONEntry.Cast(last)))
+			return null;
+		return last;
+	}
+
 	override protected void OnInputOpenMenu(SCR_RadialMenuController controller, bool hasControl)
 	{
 		bool closing = m_bIsDisabled || m_RadialMenu.IsOpened();
@@ -243,12 +255,11 @@ modded class SCR_VONMenu
 			if (R3D_CasRadioEntry.Cast(existing))
 				return;
 		}
-		SCR_SelectionMenuEntry last = entries[entries.Count() - 1];
-		// the game fills an odd number of radios up with one dead entry: only that one makes room, never another mod's
 		array<ref SCR_VONEntry> radios = {};
 		m_VONController.GetVONEntries(radios);
-		if (last.Type() == SCR_VONEntry && !last.IsEnabled() && entries.Count() == radios.Count() + 1 && !radios.Contains(SCR_VONEntry.Cast(last)))
-			m_RadialMenu.RemoveEntry(last);
+		SCR_SelectionMenuEntry filler = R3D_FindFiller(entries, radios);
+		if (filler)
+			m_RadialMenu.RemoveEntry(filler);
 		R3D_CasRadioEntry support = new R3D_CasRadioEntry();
 		support.SetIcon("{FDD5423E69D007F8}UI/Textures/Icons/icons_wrapperUI-128.imageset", "VON_radio");
 		AddRadialEntry(support);
