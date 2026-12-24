@@ -509,8 +509,24 @@ class R3D_AirAction_Taxi : R3D_AirAction
 	override bool Update(R3D_AirMissionRun run)
 	{
 		R3D_AutopilotComponent ap = run.GetAutopilot();
-		if (!ap || run.Now() > m_fGiveUp)
+		if (!ap || m_fGiveUp <= 0)
+			return true;	// could not begin: reported there
+		if (run.Now() > m_fGiveUp)
+		{
+			run.Fail("Taxi: not at " + m_sAirfield + " " + m_sNode + " in time");
+			if (ap.GetMode() == R3D_EAutopilotMode.TAXI)
+			{
+				ap.Disengage();
+				if (run.GetInput())
+				{
+					// stopped where it is: the autopilot no longer holds the brakes
+					run.GetInput().SetPilotThrust(0);
+					run.GetInput().SetPilotSteer(0);
+					run.GetInput().SetPilotBrakes(1, true);
+				}
+			}
 			return true;
+		}
 		if (run.Now() < m_fBegun + 2)
 			return false;	// the remaining distance is filled in on the autopilot's next frames
 		if (ap.IsTurningBackOnRunway())
@@ -593,10 +609,16 @@ class R3D_AirAction_Takeoff : R3D_AirAction
 	override bool Update(R3D_AirMissionRun run)
 	{
 		R3D_AutopilotComponent ap = run.GetAutopilot();
-		if (!ap || run.Now() > m_fGiveUp)
-			return true;
+		if (!ap || m_fGiveUp <= 0)
+			return true;	// could not begin, or was flying already
 		if (ap.GetMode() == R3D_EAutopilotMode.HOLD)
 			return true;
+		if (run.Now() > m_fGiveUp && run.OnGround())
+		{
+			run.Fail("Takeoff: not off the ground in time on " + m_sAirfield + " " + m_sRunway);
+			run.Finish("no takeoff", true);
+			return true;
+		}
 		if (ap.GetMode() == R3D_EAutopilotMode.OFF && run.Now() > m_fBegun + 3 && run.OnGround())
 		{
 			run.Fail("Takeoff: rejected on " + m_sAirfield + " " + m_sRunway);
@@ -1311,6 +1333,15 @@ class R3D_AirMissionRun
 		return p[1] - m_Aircraft.GetWorld().GetSurfaceY(p[0], p[2]) < 6;
 	}
 
+	//! On the ground and not on its way into the air
+	bool IsParked()
+	{
+		if (!OnGround())
+			return false;
+		Physics ph = m_Aircraft.GetPhysics();
+		return !ph || ph.GetVelocity().Length() < 15;
+	}
+
 	vector GetWaypointPos(int i)
 	{
 		return m_Mission.GetWaypointWorld(i);
@@ -1558,6 +1589,13 @@ class R3D_AirMissionRun
 		vector from = m_Aircraft.GetOrigin();
 		if (m_iIndex > 0 && !(m_RadioAttack && m_iIndex == 2))
 			from = GetWaypointPos(m_iIndex - 1);
+		// a taxi or takeoff that failed, or a route with no takeoff in it: a parked aircraft is not sent along the route
+		if (IsParked())
+		{
+			Fail(string.Format("still on the ground, cannot fly to WP %1", m_iIndex));
+			Finish("no takeoff", true);
+			return;
+		}
 		FlyLeg(from);
 	}
 
@@ -1577,6 +1615,18 @@ class R3D_AirMissionRun
 			pts.Insert(p + m_vLegDir * 5000);	// the autopilot circles the last point of a route well before it
 		m_AP.EngageRoute(pts, m_fSpeedKmh);
 		m_bFlying = true;
+	}
+
+	//! Seated in this mission's aircraft (someone who got out may be sitting in another vehicle), and not a player's
+	protected bool IsAboard(IEntity who)
+	{
+		ChimeraCharacter ch = ChimeraCharacter.Cast(who);
+		if (!ch || !m_Aircraft || !ch.GetCompartmentAccessComponent())
+			return false;
+		if (GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(ch) > 0)
+			return false;
+		BaseCompartmentSlot seat = ch.GetCompartmentAccessComponent().GetCompartment();
+		return seat && seat.GetOwner() && seat.GetOwner().GetRootParent() == m_Aircraft;
 	}
 
 	//! The mission is over: the aircraft and crew are removed when `remove`
@@ -1605,9 +1655,8 @@ class R3D_AirMissionRun
 		m_aCrew.Clear();
 		foreach (IEntity t : m_aTroops)
 		{
-			ChimeraCharacter ch = ChimeraCharacter.Cast(t);
-			if (ch && ch.IsInVehicle())
-				SCR_EntityHelper.DeleteEntityAndChildren(ch);	// still aboard: goes with the aircraft
+			if (IsAboard(t))
+				SCR_EntityHelper.DeleteEntityAndChildren(t);	// still aboard: goes with the aircraft
 		}
 		m_aTroops.Clear();
 		if (m_Aircraft)

@@ -291,7 +291,7 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		foreach (ADM_EngineComponent engine : m_Engines)
 		{
 			if (!engine.GetEngineStatus())
-				engine.Rpc_Owner_SetEngineStatus(true);	// the server's own handler: refuses a failed or dry engine
+				engine.SetEngineStatus(true);	// refuses a failed or dry engine
 			m_bIsEngineOn |= engine.GetEngineStatus();
 		}
 		if (m_bIsEngineOn && !IsEngineOn())
@@ -309,7 +309,7 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		foreach (ADM_EngineComponent engine : m_Engines)
 		{
 			if (engine.GetEngineStatus())
-				engine.Rpc_Owner_SetEngineStatus(false);
+				engine.SetEngineStatus(false);
 		}
 		m_bIsEngineOn = false;
 		if (IsEngineOn())

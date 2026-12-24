@@ -39,23 +39,26 @@ class ZEL_PilotHelmet : GameEntity
 {
 	static IEntity activeHelmet = null;
 
+    static const float MUFFLED_VOLUME = 0.1;
     float m_OriginalVolume; //Set players original game master volume value
+    protected float m_fAppliedVolume; //What the helmet set it to
     InventoryItemComponent m_InventoryItemComponent;
 	protected bool m_bWatching; //Subscribed to the local player controller's controlled-entity change
 
-	//When attaching helmet to player, set the "Game" master volume to 0.1 to mute game audio
+	//When attaching helmet to player, lower the "Game" master volume to 0.1 to mute game audio
     void OnAttach()
     {
-		if(GetGame().GetPlayerController() && GetParent() == GetGame().GetPlayerController().GetControlledEntity()){
-			Muffle();
-			// the player may leave this character while it keeps the helmet on (respawn, possessing another entity):
-			// the volume must follow the controlled character, see OnControlledEntityChanged
-			SCR_PlayerController pc = SCR_PlayerController.Cast(GetGame().GetPlayerController());
-			if(pc && !m_bWatching){
-				pc.m_OnControlledEntityChanged.Insert(OnControlledEntityChanged);
-				m_bWatching = true;
-			}
+		if(!GetGame().GetPlayerController())
+			return;
+		// the player may leave this character while it keeps the helmet on (respawn, possessing another entity), or take
+		// over one that wears it already: the volume must follow the controlled character, see OnControlledEntityChanged
+		SCR_PlayerController pc = SCR_PlayerController.Cast(GetGame().GetPlayerController());
+		if(pc && !m_bWatching){
+			pc.m_OnControlledEntityChanged.Insert(OnControlledEntityChanged);
+			m_bWatching = true;
 		}
+		if(GetParent() && GetParent() == GetGame().GetPlayerController().GetControlledEntity())
+			Muffle();
     }
 
     //When helmet removed, return "Game" master volume to the value set in m_OriginalVolume
@@ -65,7 +68,7 @@ class ZEL_PilotHelmet : GameEntity
 		StopWatching();
     }
 
-	//Set the "Game" master volume to 0.1, remembering the players own value
+	//Lower the "Game" master volume to 0.1, remembering the players own value (one already below that stays)
 	protected void Muffle()
 	{
 		if(activeHelmet==this)
@@ -75,7 +78,8 @@ class ZEL_PilotHelmet : GameEntity
 		ZEL_PilotHelmet other = ZEL_PilotHelmet.Cast(activeHelmet);
 		if(other)
 			m_OriginalVolume = other.m_OriginalVolume;
-		AudioSystem.SetMasterVolume(0,0.1);
+		m_fAppliedVolume = Math.Min(m_OriginalVolume, MUFFLED_VOLUME);
+		AudioSystem.SetMasterVolume(0,m_fAppliedVolume);
 		activeHelmet = this;
 	}
 
@@ -83,7 +87,9 @@ class ZEL_PilotHelmet : GameEntity
 	protected void Restore()
 	{
 		if(activeHelmet==this){
-			AudioSystem.SetMasterVolume(0,m_OriginalVolume);
+			// changed meanwhile (the player's settings, another mod): that value stays
+			if(Math.AbsFloat(AudioSystem.GetMasterVolume(0) - m_fAppliedVolume) < 0.001)
+				AudioSystem.SetMasterVolume(0,m_OriginalVolume);
 			activeHelmet = null;
 		}
 	}

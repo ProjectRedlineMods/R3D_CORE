@@ -27,6 +27,20 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	[Attribute(defvalue: "500", desc: "Fastest movement the server accepts from the client that simulates it, m/s: well above anything it can reach (see R3D_OwnerMoveCheck)", params: "10 2000")]
 	protected float m_fMaxOwnerSpeed;
 
+	[Attribute(defvalue: "0", desc: "The same from 15 s after the server let go of it, m/s: for something that starts at an aircraft's speed and slows down (a parachute). 0: no other limit", params: "0 2000")]
+	protected float m_fMaxSettledSpeed;
+
+	[Attribute(defvalue: "0", desc: "Has no engine (a parachute, a pallet): from 15 s after the server let go of it the server refuses movement that gains height or speed out of nothing. An aircraft is looked at this way by itself while its engines are off")]
+	protected bool m_bNoEngine;
+
+	static const float ENGINE_RUNDOWN = 45000;	// ms an engine switched off may still push
+	static const float MAP_MARGIN = 15000;		// m outside the world's bounds an owner may go
+	static const float MAX_HEIGHT = 25000;		// m
+	static const float MAX_DEPTH = 30;			// m under the ground
+
+	protected ADM_AirplaneControllerComponent m_Airplane;
+	protected float m_fPoweredAt;				// ms, server's time an engine last ran
+
 	override void OnPostInit(IEntity owner)
 	{
 		m_Owner = owner;
@@ -34,6 +48,8 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 		{
 			m_Check = new R3D_OwnerMoveCheck();
 			m_Check.m_fMaxSpeed = m_fMaxOwnerSpeed;
+			m_Check.m_fSettledSpeed = m_fMaxSettledSpeed;
+			m_Airplane = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
 			m_Check.Restart(owner.GetOrigin(), vector.Zero, owner.GetWorld().GetWorldTime());
 		}
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
@@ -424,6 +440,15 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 			m_fRefusedSince = -1;
 		}
 		float now = m_Owner.GetWorld().GetWorldTime();
+		if (!m_Airplane || m_Airplane.IsAnyEngineOn())
+			m_fPoweredAt = now;
+		m_Check.m_bPowered = !m_bNoEngine && now - m_fPoweredAt < ENGINE_RUNDOWN;
+		if (!IsInWorld(pos))
+		{
+			m_Check.m_sWhy = "outside the world or under the ground";
+			OnRefused(now);
+			return;
+		}
 		R3D_EMoveCheck result = m_Check.Check(pos, turn, turnW, velocity, angularVelocity, stamp, now);
 		if (result == R3D_EMoveCheck.SKIP)
 			return;
@@ -455,6 +480,18 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	protected float m_fGoodTurnW;
 	protected vector m_vGoodVel;
 
+	//! Somewhere an aircraft can be: near the map, not far under its ground. (Not a number: left to the check)
+	protected bool IsInWorld(vector pos)
+	{
+		if (!R3D_OwnerMoveCheck.IsUsable(pos))
+			return true;
+		vector low, high;
+		m_Owner.GetWorld().GetBoundBox(low, high);
+		if (pos[0] < low[0] - MAP_MARGIN || pos[2] < low[2] - MAP_MARGIN || pos[0] > high[0] + MAP_MARGIN || pos[2] > high[2] + MAP_MARGIN || pos[1] > MAX_HEIGHT)
+			return false;
+		return pos[1] > m_Owner.GetWorld().GetSurfaceY(pos[0], pos[2]) - MAX_DEPTH;
+	}
+
 	static const float PUT_BACK_AFTER = 500;	// ms of refused updates
 	static const float PUT_BACK_EVERY = 2000;	// ms
 
@@ -480,6 +517,10 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 		m_fNextPutBack = now + PUT_BACK_EVERY;
 		Print(string.Format("R3D_NwkPlaneMovementComponent: movement from the owner of %1 refused (%2)", m_Owner, m_Check.m_sWhy), LogLevel.WARNING);
 		if (!m_bGood)
+			return;
+		// the game master has just moved it: the owner has been told that place already, not to be sent back from it
+		vector moved;
+		if (m_Check.IsJumpPending(now, moved))
 			return;
 		m_Check.AllowPutBack(m_vGoodPos, now);
 		Rpc(Rpc_Owner_PutBack, m_vGoodPos, m_vGoodTurn, m_fGoodTurnW, m_vGoodVel);

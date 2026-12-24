@@ -77,6 +77,9 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 			SetCannotPerformReason(why);
 			return false;
 		}
+		// the APU is needed to start an engine, not to stop one
+		if (IsAnyOn())
+			return true;
 		return m_AirplaneController.GetAPUStatus();
 	}
 	

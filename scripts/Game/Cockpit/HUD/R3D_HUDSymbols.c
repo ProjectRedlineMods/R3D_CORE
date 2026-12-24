@@ -455,7 +455,8 @@ class R3D_HUDWind : R3D_HUDSymbol
 			return;
 		float kt = weather.GetWindSpeed() * 1.943844;
 		bool ok;
-		float rel = (weather.GetWindDirection() - d.m_Data.FieldValue("HDG", ok)) * Math.DEG2RAD;
+		// the weather gives the direction the wind comes from (the flight model takes it so too): the arrow points away from it
+		float rel = (weather.GetWindDirection() + 180 - d.m_Data.FieldValue("HDG", ok)) * Math.DEG2RAD;
 		vector c = d.Off(d.m_vBore, m_vPos[0], m_vPos[1]);
 		float sx = Math.Sin(rel);
 		float sy = Math.Cos(rel);

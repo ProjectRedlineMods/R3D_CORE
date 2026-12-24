@@ -582,6 +582,9 @@ class R3D_AutopilotComponent : ScriptComponent
 	protected static const float TRIM_CLIMB_RATE = 4;	// ... learnt this much faster right after lift-off: the pull comes all at once, and a wing left low drifts it off the runway line
 	protected static const float RATE_FILTER_TIME = 0.03;	// seconds: the pitch and roll rates' filter
 	protected static const float LOW_BANK_START = 30;	// metres below the wanted height where the bank starts to shallow
+	protected static const float LINEUP_TIME = 120;			// s for lining up on the runway
+	protected static const float LINEUP_MAX_HEADING = 10;	// deg off the runway: after that time it still takes off within these ...
+	protected static const float LINEUP_MAX_OFFSET = 8;		// ... m off the centreline; farther off the takeoff is rejected
 	protected static const float LOW_BANK_SPAN = 120;	// ... over this many metres more
 	protected static const float ENERGY_HEIGHT_MAX = 150;	// metres: most height error the power counts as speed
 	protected float m_fThrottle = 0.5;
@@ -3515,12 +3518,21 @@ class R3D_AutopilotComponent : ScriptComponent
 				phaseTime = 0;
 			}
 		}
-		if (m_eTakeoffPhase == R3D_ETakeoffPhase.LINEUP && (aligned || phaseTime > 120) && kmh < 2 && enginesReady)
+		bool lineupOver = phaseTime > LINEUP_TIME;
+		if (m_eTakeoffPhase == R3D_ETakeoffPhase.LINEUP && (aligned || lineupOver) && kmh < 2 && enginesReady)
 		{
-			if (!aligned)
-				Print(string.Format("R3D_AutopilotComponent: line-up not finished in 120 s (heading off %1 deg, %2 m off the centreline): taking off from here", hdgErr, x), LogLevel.WARNING);
-			SetTakeoffPhase(R3D_ETakeoffPhase.RUNUP, now);
-			phaseTime = 0;	// the run-up starts now (the flaps go out in it)
+			bool nearly = hdgErr < LINEUP_MAX_HEADING && Math.AbsFloat(x) < LINEUP_MAX_OFFSET;
+			if (aligned || nearly)
+			{
+				SetTakeoffPhase(R3D_ETakeoffPhase.RUNUP, now);
+				phaseTime = 0;	// the run-up starts now (the flaps go out in it)
+			}
+			else
+			{
+				Print(string.Format("R3D_AutopilotComponent: takeoff rejected, line-up not finished in %1 s (heading off %2 deg, %3 m off the centreline)", LINEUP_TIME, hdgErr, x), LogLevel.WARNING);
+				SetTakeoffPhase(R3D_ETakeoffPhase.REJECTED, now);
+				phaseTime = 0;
+			}
 		}
 		switch (m_eTakeoffPhase)
 		{
@@ -3591,7 +3603,7 @@ class R3D_AutopilotComponent : ScriptComponent
 					brake = 1;
 					parking = true;
 				}
-				else if (aligned || phaseTime > 120)
+				else if (aligned || lineupOver)
 					brake = 1;	// lined up (or given up on it): stop, then the run-up
 				else if (kmh < m_fTaxiTurnSpeed * 0.8)
 					throttleTarget = Math.Min(m_fTaxiThrottleStart + 0.1, m_fTaxiMaxThrottle);

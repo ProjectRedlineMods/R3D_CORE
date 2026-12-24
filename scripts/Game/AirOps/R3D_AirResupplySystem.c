@@ -1002,7 +1002,7 @@ class R3D_AirResupplyFlight
 				// the owner gets out too (in MP its own client owns the character) and is moved clear there
 				SCR_PlayerController spc = SCR_PlayerController.Cast(GetGame().GetPlayerManager().GetPlayerController(id));
 				if (spc && m_Offload)
-					spc.R3D_MoveOwnCharacter(OnGroundAt(m_Offload.GetClearSpot()));
+					spc.R3D_MoveOwnCharacter(ch, m_Aircraft, OnGroundAt(m_Offload.GetClearSpot()));
 				if (!pending)
 					m_aMoveOff.Insert(id);
 				continue;	// out of the seat now; moved clear on the next check
@@ -1021,7 +1021,7 @@ class R3D_AirResupplyFlight
 			// and on the machine that owns the character's movement (in MP the player's own client)
 			SCR_PlayerController pc = SCR_PlayerController.Cast(GetGame().GetPlayerManager().GetPlayerController(id));
 			if (pc)
-				pc.R3D_MoveOwnCharacter(spot);
+				pc.R3D_MoveOwnCharacter(ch, m_Aircraft, spot);
 			m_fLastMoveOff = GetGame().GetWorld().GetWorldTime() / 1000.0;
 			n++;
 			Print(string.Format("R3D_AirResupply: player %1 was on board the supply aircraft: put on the ground at %2 (%3)", id, spot, ok), LogLevel.NORMAL);

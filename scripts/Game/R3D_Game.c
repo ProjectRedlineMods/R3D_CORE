@@ -39,6 +39,6 @@ modded class ArmaReforgerScripted
 		bool success = super.OnGameStart();
 		R3D_Preload.Start();
 
-		return true;
+		return success;
 	}
 }

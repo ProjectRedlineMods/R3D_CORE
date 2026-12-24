@@ -800,14 +800,11 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		Replication.BumpMe();
 	}
 
+	//! Authority only: called by the controller, whose switches check whether it is allowed. Not a remote call.
 	void SetEngineStatus(bool status)
 	{
-		Rpc(Rpc_Owner_SetEngineStatus, status);
-	}
-	
-	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
-	void Rpc_Owner_SetEngineStatus(bool status)
-	{
+		if (m_RplComponent && m_RplComponent.IsProxy())
+			return;
 		if (status && (IsFailed() || !HasFuel()))
 			return;	// a failed engine, or one without fuel, will not start
 		m_bIsEngineOn = status;

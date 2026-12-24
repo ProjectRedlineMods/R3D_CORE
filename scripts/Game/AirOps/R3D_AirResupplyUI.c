@@ -221,27 +221,54 @@ modded class SCR_PlayerController
 
 	//! Server: move this controller's player's character to a world position on the machine that owns its movement.
 	//! A server-side teleport alone is undone by the owner's next movement update in multiplayer.
-	void R3D_MoveOwnCharacter(vector pos)
+	//! Only that character, and only while it is not in another vehicle than `aircraft`: by the time the call arrives, or
+	//! is tried again, the player may control someone else or have left on their own.
+	void R3D_MoveOwnCharacter(notnull IEntity character, IEntity aircraft, vector pos)
 	{
+		RplId who = R3D_ItemId(character);
+		RplId from = R3D_ItemId(aircraft);
 		if (GetPlayerId() == SCR_PlayerController.GetLocalPlayerId())
-			R3D_RpcDo_MoveOwnCharacter(pos);
+			R3D_RpcDo_MoveOwnCharacter(who, from, pos, R3D_MOVE_TRIES);
 		else
-			Rpc(R3D_RpcDo_MoveOwnCharacter, pos);
+			Rpc(R3D_RpcDo_MoveOwnCharacter, who, from, pos, R3D_MOVE_TRIES);
+	}
+
+	protected static const int R3D_MOVE_TRIES = 8;	// getting out takes a moment: looked at again this many times, 0.6 s apart
+
+	protected static RplId R3D_ItemId(IEntity e)
+	{
+		if (!e)
+			return RplId.Invalid();
+		RplComponent rpl = RplComponent.Cast(e.FindComponent(RplComponent));
+		if (!rpl)
+			return RplId.Invalid();
+		return rpl.Id();
+	}
+
+	protected static IEntity R3D_ItemEntity(RplId id)
+	{
+		RplComponent rpl = RplComponent.Cast(Replication.FindItem(id));
+		if (!rpl)
+			return null;
+		return rpl.GetEntity();
 	}
 
 	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
-	protected void R3D_RpcDo_MoveOwnCharacter(vector pos)
+	protected void R3D_RpcDo_MoveOwnCharacter(RplId character, RplId aircraft, vector pos, int tries)
 	{
 		IEntity me = SCR_PlayerController.GetLocalControlledEntity();
 		BaseGameEntity ent = BaseGameEntity.Cast(me);
-		if (!ent)
+		if (!ent || me != R3D_ItemEntity(character))
 			return;
 		SCR_CompartmentAccessComponent acc = SCR_CompartmentAccessComponent.Cast(me.FindComponent(SCR_CompartmentAccessComponent));
 		if (acc && acc.GetVehicle())
 		{
+			IEntity from = R3D_ItemEntity(aircraft);
+			if (tries <= 0 || !from || acc.GetVehicle().GetRootParent() != from)
+				return;
 			// seated: get out here (this machine owns the character), then move once out
 			acc.GetOutVehicle(EGetOutType.TELEPORT, -1, ECloseDoorAfterActions.INVALID, false);
-			GetGame().GetCallqueue().CallLater(R3D_RpcDo_MoveOwnCharacter, 600, false, pos);
+			GetGame().GetCallqueue().CallLater(R3D_RpcDo_MoveOwnCharacter, 600, false, character, aircraft, pos, tries - 1);
 			return;
 		}
 		vector mat[4];

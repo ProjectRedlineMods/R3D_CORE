@@ -434,7 +434,10 @@ class ADM_AirplaneInput : ScriptComponent
 	}
 	
 	void AdjustFOV(float input = 0.0, EActionTrigger reason = 0) 
-	{ 		
+	{
+		// every aircraft in the world listens: only the one this player flies follows the wheel
+		if (!IsControlActive())
+			return;
 		m_fFOVZoom += 0.05*input; 
 		m_fFOVZoom = Math.Clamp(m_fFOVZoom, 0, 1);
 		
@@ -537,7 +540,32 @@ class ADM_AirplaneInput : ScriptComponent
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcAsk_FireStores()
 	{
-		m_StoresFire.Fire();
+		if (MayPilotRelease())
+			m_StoresFire.Fire();
+	}
+
+	static const float STORES_CALL_GAP = 100;	// ms, server: a press sooner after the last one is not a finger's
+	protected float m_fStoresCallAt = -STORES_CALL_GAP;
+
+	//! Server: whether a release a pilot's machine asks for is one that pilot could make: awake at the controls of an
+	//! aircraft in one piece, with electrical power (the battery switch, or an engine running)
+	protected bool MayPilotRelease()
+	{
+		float now = GetOwner().GetWorld().GetWorldTime();
+		if (now - m_fStoresCallAt < STORES_CALL_GAP)
+			return false;
+		m_fStoresCallAt = now;
+
+		Vehicle vehicle = Vehicle.Cast(GetOwner());
+		if (!vehicle)
+			return false;
+		ChimeraCharacter pilot = ChimeraCharacter.Cast(vehicle.GetPilot());
+		if (!pilot || !pilot.GetCharacterController() || pilot.GetCharacterController().GetLifeState() != ECharacterLifeState.ALIVE)
+			return false;
+		SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.Cast(GetOwner().FindComponent(SCR_DamageManagerComponent));
+		if (damage && damage.IsDestroyed())
+			return false;
+		return m_AirplaneController && (m_AirplaneController.GetPowerStatus() || m_AirplaneController.IsAnyEngineOn());
 	}
 
 	//! Server: a store's projectile was launched; launch it on the clients too

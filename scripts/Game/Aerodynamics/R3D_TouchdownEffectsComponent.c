@@ -155,9 +155,37 @@ class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 			Rpc(RpcAsk_Touchdown, at, smoke, screech);
 	}
 
+	static const float REPORT_RATE = 4;		// touchdowns a second the server passes on for one aircraft ...
+	static const float REPORT_BURST = 24;	// ... and this many at once (every wheel of a large aircraft)
+	static const float REPORT_REACH = 60;	// m from the aircraft, and what it covers in a second
+	protected float m_fReportTokens = REPORT_BURST;
+	protected float m_fReportAt;
+
+	//! Server: whether a touchdown reported by the machine that flies it can be one of this aircraft's
+	protected bool IsTouchdownPlausible(vector at, float smoke, float screech)
+	{
+		float now = GetOwner().GetWorld().GetWorldTime() / 1000.0;
+		m_fReportTokens = Math.Min(m_fReportTokens + (now - m_fReportAt) * REPORT_RATE, REPORT_BURST);
+		m_fReportAt = now;
+		if (m_fReportTokens < 1)
+			return false;
+		m_fReportTokens -= 1;
+		if (!R3D_OwnerMoveCheck.IsUsable(at) || !R3D_OwnerMoveCheck.IsUsableNumber(smoke) || !R3D_OwnerMoveCheck.IsUsableNumber(screech))
+			return false;
+		float reach = REPORT_REACH;
+		Physics ph = GetOwner().GetPhysics();
+		if (ph)
+			reach += ph.GetVelocity().Length();
+		return vector.DistanceSq(at, GetOwner().GetOrigin()) < reach * reach;
+	}
+
 	[RplRpc(RplChannel.Unreliable, RplRcver.Server)]
 	protected void RpcAsk_Touchdown(vector at, float smoke, float screech)
 	{
+		if (!IsTouchdownPlausible(at, smoke, screech))
+			return;
+		smoke = Math.Clamp(smoke, 0, 1);
+		screech = Math.Clamp(screech, 0, 1);
 		Rpc(RpcDo_Touchdown, at, smoke, screech);
 		// a hosting player's screen
 		if (!System.IsConsoleApp())

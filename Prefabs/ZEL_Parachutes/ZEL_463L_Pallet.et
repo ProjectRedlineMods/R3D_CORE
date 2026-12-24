@@ -18,6 +18,9 @@ GenericEntity {
   }
   R3D_NwkPlaneMovementComponent "{DD838235D20909D1}" {
    m_bInterpolate 1
+   m_fMaxOwnerSpeed 350
+   m_fMaxSettledSpeed 110
+   m_bNoEngine 1
    m_fStreamRange 0
   }
  }
