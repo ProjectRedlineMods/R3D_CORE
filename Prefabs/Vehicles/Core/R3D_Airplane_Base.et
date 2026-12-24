@@ -277,16 +277,11 @@ Vehicle : "{62F416029692CE40}Prefabs/Vehicles/Core/Wheeled_Base.et" {
   SCR_VehicleDamageManagerComponent "{141326E9FD94FE40}" {
    "Additional hit zones" {
     SCR_FlammableHitZone Hull {
-     MaxHealth 6000
-     DamageReduction 2
      m_pDestructionHandler SCR_DestructionBaseHandler "{5584C42C773FDFBF}" {
      }
      m_sDestructionParticle "{3528DFF4EE2BBD7C}Particles/Vehicle/Vehicle_explosion_medium_01.ptc"
      m_fFireDamageOccupants 0
      m_fWaterDepthThreshold 2
-    }
-    SCR_EngineHitZone Engine {
-     MaxHealth 600
     }
    }
   }

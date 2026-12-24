@@ -8,6 +8,8 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 	protected SCR_PlayerController m_PC;
 	protected Widget m_Form;
 	protected SCR_EditBoxComponent m_Grid;
+	protected string m_sFactionKey;	// the player's side when the weapons were last looked up
+	protected bool m_bHasMissiles;	// the faction's support aircraft carries them
 	protected SCR_ComboBoxComponent m_Target, m_Heading, m_Egress, m_Weapons, m_Passes, m_Flyover, m_Smoke;
 	protected int m_iShownSmoke = -1;
 	protected string m_sStatus;
@@ -102,6 +104,7 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 				GetGame().GetCallqueue().CallLater(Close, 0);	// no way out of it otherwise
 			return;
 		}
+		UpdateWeapons();
 		m_bBuilt = true;
 		R3D_CasOrder draft = m_PC.m_R3DCasDraft;
 		if (draft && R3D_CasService.Now() < draft.m_fExpires)
@@ -156,14 +159,29 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 		if (NeedsClearance())
 			order.m_iSmoke = m_Smoke.GetCurrentIndex();
 		order.m_iPasses = m_Passes.GetCurrentIndex();
-		order.m_bGunsOnly = m_Weapons.GetCurrentIndex() == 1 || (order.m_iTarget != 0 && order.m_iTarget != 2);
+		order.m_bGunsOnly = !m_bHasMissiles || m_Weapons.GetCurrentIndex() == 1 || (order.m_iTarget != 0 && order.m_iTarget != 2);
 		return order;
+	}
+
+	//! Again with every reply: the player may have changed sides
+	protected void UpdateWeapons()
+	{
+		R3D_AirSupportAircraft aircraft;
+		Faction faction = SCR_FactionManager.SGetFaction(SCR_PlayerController.GetLocalControlledEntity());
+		m_sFactionKey = "";
+		if (faction)
+		{
+			m_sFactionKey = faction.GetFactionKey();
+			aircraft = R3D_AirSupportCatalog.FindFor(m_sFactionKey);
+		}
+		m_bHasMissiles = aircraft && aircraft.m_bHasMissiles;
 	}
 
 	void Receive(int state, string text, string aircraftName = "")
 	{
 		if (!m_bBuilt)
 			return;
+		UpdateWeapons();
 		m_bWaiting = false;
 		m_fSinceReply = 0;
 		m_iState = state;
@@ -220,6 +238,18 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 				Receive(R3D_ECasReply.BLOCKED, "#R3D-CAS_NoResponse");
 			return;
 		}
+		string side;
+		Faction faction = SCR_FactionManager.SGetFaction(SCR_PlayerController.GetLocalControlledEntity());
+		if (faction)
+			side = faction.GetFactionKey();
+		if (side != m_sFactionKey)	// changed sides with the form open: another aircraft, or none
+		{
+			UpdateWeapons();
+			m_iState = -1;
+			m_Review = null;
+			Poll();
+			return;
+		}
 		if (NeedsClearance() && (m_fSinceReply >= 20 || !m_Review || !m_Review.Matches(ReadOrder())))
 		{
 			m_iState = -1;
@@ -241,7 +271,7 @@ class R3D_CasDialog : SCR_ConfigurableDialogUi
 				FindButton("confirm").SetLabel("#R3D-CAS_ApproveDanger");
 		}
 		int target = m_Target.GetCurrentIndex();
-		bool missiles = target == 0 || target == 2;
+		bool missiles = m_bHasMissiles && (target == 0 || target == 2);
 		if (missiles == m_bGunLocked)
 		{
 			m_bGunLocked = !missiles;
