@@ -1,0 +1,252 @@
+AudioClass {
+ sounds {
+  SoundClass {
+   id 8201
+   name "SOUND_R3D_RADARWARNING_NEW"
+   version 5
+   tl -554 -1700
+   ins {
+    ConnectionsClass connections {
+     id 64
+     links {
+      ConnectionClass connection {
+       id 89106
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   volume_dB -6
+   outState 38923
+   outStatePort 70663
+  }
+  SoundClass {
+   id 9225
+   name "SOUND_R3D_RADARWARNING_TRACK"
+   version 5
+   tl -554 -1600
+   ins {
+    ConnectionsClass connections {
+     id 64
+     links {
+      ConnectionClass connection {
+       id 90130
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   volume_dB -8
+   outState 38923
+   outStatePort 70663
+  }
+  SoundClass {
+   id 10249
+   name "SOUND_R3D_RADARWARNING_LOCK"
+   version 5
+   tl -554 -1500
+   ins {
+    ConnectionsClass connections {
+     id 64
+     links {
+      ConnectionClass connection {
+       id 90130
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   volume_dB -5
+   outState 38923
+   outStatePort 70663
+  }
+  SoundClass {
+   id 11273
+   name "SOUND_R3D_RADARWARNING_INCOMING"
+   version 5
+   tl -554 -1400
+   ins {
+    ConnectionsClass connections {
+     id 64
+     links {
+      ConnectionClass connection {
+       id 90130
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   volume_dB -3
+   outState 38923
+   outStatePort 70663
+  }
+ }
+ mixers {
+  MixerClass {
+   id 38923
+   name "OutputState"
+   version 4
+   tl -364 -1587
+   res "{B764D803219C775E}Sounds/FinalMix.afm"
+   ins {
+    ConnectionsClass connections {
+     id 70663
+     links {
+      ConnectionClass connection {
+       id 8201
+       port 65
+      }
+      ConnectionClass connection {
+       id 9225
+       port 65
+      }
+      ConnectionClass connection {
+       id 10249
+       port 65
+      }
+      ConnectionClass connection {
+       id 11273
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    2052 0
+   }
+   path "{B764D803219C775E}Sounds/FinalMix.afm"
+   inputs {
+    "WPN_Handling" "WPN_Shots" "WPN_Explosions" "WNP_BulletHits" "CHAR" "ENV_AMB_2D" "VEH_Animations" "Impacts" "Dialog" "Music" "ENV_Doors" "VEH_Engine" "VEH_Tires" "VON" "SFX" "SFX_Reverb" "VON_Reverb" "Dialog_Reverb" "Impacts_EXT" "ENV_AMB_3D" "WPN_SonicCracks" "CHAR_Gear" "PA" "SFX_Reverb_Exterior" "UI" "ENV_AMB_3D_Reverb_Exterior" "SFX_Direct" "SFX_Reverb_Small" "SFX_Reverb_Medium" "SFX_Reverb_Large" "WPN_Shots_Player" "Dialog_Reverb_Small" "Dialog_Reverb_Medium" "Dialog_Reverb_Large" "WPN_TravelingProjectile" "Dialog_Delay_Exterior" "SFX_Reverb_InCabin"
+   }
+  }
+ }
+ shaders {
+  ShaderClass {
+   id 89106
+   name "New Shader"
+   version 5
+   tl -796 -1552
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 237587
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 64
+     links {
+      ConnectionClass connection {
+       id 241668
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    7 0
+   }
+  }
+  ShaderClass {
+   id 90130
+   name "Beep Shader"
+   version 5
+   tl -796 -1352
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 237587
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 64
+     links {
+      ConnectionClass connection {
+       id 242692
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    7 0
+   }
+  }
+ }
+ amplitudes {
+  AmplitudeClass {
+   id 237587
+   name "Amplitude RadarWarning"
+   version 5
+   tl -1102 -1641
+   curve Custom
+   AttenuationCurve {
+    CurvePoint "1" {
+     X 25
+     Y 1
+    }
+    CurvePoint "2" {
+     X 100
+     Y 0.75
+    }
+    CurvePoint "3" {
+     X 250
+     Y 0.4
+    }
+    CurvePoint "4" {
+     X 500
+     Y 0.15
+    }
+    CurvePoint "5" {
+     X 900
+    }
+   }
+  }
+ }
+ banks_local {
+  BankLocalClass {
+   id 241668
+   name "New"
+   version 7
+   tl -1071 -1517
+   Volume 0
+   Samples {
+    AudioBankSampleClass Sample {
+     Filename "{7A55E67846DA5B59}Sounds/Structures/BuildingParts/Electrical/TransmitterControlPanel_02/Samples/Structures_TransmitterControlPanel_02_Beep_2.wav"
+    }
+   }
+  }
+  BankLocalClass {
+   id 242692
+   name "Beep"
+   version 7
+   tl -1071 -1317
+   Volume 0
+   Samples {
+    AudioBankSampleClass Sample {
+     Filename "{E34B5FE15B3D6AC9}Sounds/Structures/BuildingParts/Electrical/TransmitterControlPanel_02/Samples/Structures_TransmitterControlPanel_02_Beep_1.wav"
+    }
+   }
+  }
+ }
+ version 1
+}

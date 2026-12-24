@@ -830,5 +830,17 @@ StringTable {
    Comment "Cockpit and vehicle action texts"
    Modified 346299304
   }
+  CustomStringTableItem "{6A7D20F4C1E50011}" {
+   Id "R3D-UI_RadarOff"
+   Target_en_us "Switch radar off"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
+  CustomStringTableItem "{6A7D20F4C1E50012}" {
+   Id "R3D-UI_RadarOn"
+   Target_en_us "Switch radar on"
+   Comment "Cockpit and vehicle action texts"
+   Modified 346299304
+  }
  }
 }

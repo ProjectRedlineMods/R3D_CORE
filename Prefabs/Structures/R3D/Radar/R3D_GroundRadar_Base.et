@@ -1,0 +1,34 @@
+GenericEntity : "{A528F04F41F2A2D0}Prefabs/Structures/Military/Radar/ApproachRadar_RPL5_01/ApproachRadar_RPL5_01_on.et" {
+ ID "F0DBA538AC2A0552"
+ components {
+  FactionAffiliationComponent "{6A7D20F4C1E50001}" {
+  }
+  R3D_RadarComponent "{6A7D20F4C1E50002}" {
+   m_vAntenna 0 8 0
+   m_fRange 12000
+   m_fLockTime 8
+  }
+  ActionsManagerComponent "{6A7D20F4C1E50003}" {
+   ActionContexts {
+    UserActionContext "{6A7D20F4C1E50004}" {
+     ContextName "R3D_Radar"
+     Position PointInfo "{6A7D20F4C1E50005}" {
+      Offset 0 1.3 0
+     }
+     Radius 5
+    }
+   }
+   additionalActions {
+    R3D_RadarPowerAction "{6A7D20F4C1E50006}" {
+     ParentContextList {
+      "R3D_Radar"
+     }
+     UIInfo UIInfo "{6A7D20F4C1E50007}" {
+      Name "#R3D-UI_RadarOn"
+     }
+     Duration 3
+    }
+   }
+  }
+ }
+}

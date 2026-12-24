@@ -13,6 +13,7 @@ Please read contributing.md before opening any issues or creating pull requests!
 ## For aircraft mods
 
 Start with [docs/AIRCRAFT_SETUP.md](docs/AIRCRAFT_SETUP.md): the base prefabs, what to set, and how to join the shared systems.
+Ground radar, and warning aircraft of your own system: [docs/RADAR.md](docs/RADAR.md).
 
 ### Walking inside an aircraft (cargo bays, ramps)
 

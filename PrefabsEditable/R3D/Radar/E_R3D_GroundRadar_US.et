@@ -1,0 +1,27 @@
+GenericEntity : "{6A7D20F4C1E5A002}Prefabs/Structures/R3D/Radar/R3D_GroundRadar_US.et" {
+ ID "F0DBA538AC2A0552"
+ components {
+  SCR_EditableEntityComponent "{6A7D20F4C1E50101}" {
+   m_UIInfo SCR_EditableEntityUIInfo "{6A7D20F4C1E50102}" {
+    Name "Ground radar"
+    Description "Finds aircraft up to 12 km away, tracks the nearest hostile one and locks on. Off when placed: switch it on in its properties, or at the radar."
+    Icon "{3F3D80879DDD074D}UI/Textures/Editor/ContentBrowser/ContentBrowser_Trait_Radio.edds"
+    m_sFaction "US"
+    m_aAuthoredLabels {
+     ENTITYTYPE_OBJECT TRAIT_DESTRUCTABLE
+    }
+    m_aAutoLabels {
+     FACTION_US
+    }
+    m_EntityBudgetCost {
+     SCR_EntityBudgetValue "{6A7D20F4C1E50103}" {
+      m_BudgetType PROPS
+      m_Value 5
+     }
+    }
+   }
+   m_bAutoRegister ALWAYS
+   m_Flags 833
+  }
+ }
+}

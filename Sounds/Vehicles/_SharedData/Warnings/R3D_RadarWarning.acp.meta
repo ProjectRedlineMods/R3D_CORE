@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{6A7D20F4C1E5B001}Sounds/Vehicles/_SharedData/Warnings/R3D_RadarWarning.acp"
+ Configurations {
+  AudioProjectResourceClass PC {
+  }
+  AudioProjectResourceClass XBOX_ONE : PC {
+  }
+  AudioProjectResourceClass XBOX_SERIES : PC {
+  }
+  AudioProjectResourceClass PS4 : PC {
+  }
+  AudioProjectResourceClass PS5 : PC {
+  }
+  AudioProjectResourceClass HEADLESS : PC {
+  }
+ }
+}
