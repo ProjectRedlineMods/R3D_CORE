@@ -32,11 +32,19 @@ class R3D_MFDBrightnessAction : ScriptedUserAction
 		return signals.GetSignalValue(idx);
 	}
 
+	//! The level the server last set, the same on every machine
+	protected float Level()
+	{
+		if (!m_Controller)
+			return GetBrightness(m_Signals);
+		return m_Controller.GetSetSignal(SIGNAL, DEFAULT);
+	}
+
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
 		if (!m_Controller || !m_Controller.TakeAction())
 			return;
-		float level = Math.Clamp(GetBrightness(m_Signals) + m_fStep, m_fMin, 1);
+		float level = Math.Clamp(Level() + m_fStep, m_fMin, 1);
 		// round to whole steps so repeated presses land on the same levels
 		level = Math.Round(level * 20) / 20;
 		m_Controller.Rpc_Server_SetSignalValue(SIGNAL, level);
@@ -47,7 +55,7 @@ class R3D_MFDBrightnessAction : ScriptedUserAction
 		string key = "#R3D-UI_MFDBrightnessUp";
 		if (m_fStep < 0)
 			key = "#R3D-UI_MFDBrightnessDown";
-		outName = WidgetManager.Translate(key, Math.Round(GetBrightness(m_Signals) * 100).ToString() + "%");
+		outName = WidgetManager.Translate(key, Math.Round(Level() * 100).ToString() + "%");
 		return true;
 	}
 
@@ -59,7 +67,7 @@ class R3D_MFDBrightnessAction : ScriptedUserAction
 			SetCannotPerformReason(why);
 			return false;
 		}
-		float level = GetBrightness(m_Signals);
+		float level = Level();
 		if (m_fStep > 0 && level >= 1)
 		{
 			SetCannotPerformReason("#R3D-UI_FullBrightness");

@@ -32,9 +32,18 @@ class R3D_WiperModeAction : ScriptedUserAction
 		return Math.Round(signals.GetSignalValue(idx));
 	}
 
+	//! The mode the server last set, the same on every machine
+	protected int Mode()
+	{
+		int mode = GetMode(m_Signals, m_sSignal);
+		if (m_Controller)
+			mode = Math.Round(m_Controller.GetSetSignal(m_sSignal, mode));
+		return mode;
+	}
+
 	protected int NextMode()
 	{
-		int m = GetMode(m_Signals, m_sSignal) + 1;
+		int m = Mode() + 1;
 		if (m > Math.Max(1, m_iMaxMode))
 			m = 0;
 		return m;
@@ -67,7 +76,7 @@ class R3D_WiperModeAction : ScriptedUserAction
 				outName = "#R3D-UI_WipersOn";
 			return true;
 		}
-		outName = WidgetManager.Translate("#R3D-UI_Wipers", WidgetManager.Translate(ModeName(next)), WidgetManager.Translate(ModeName(GetMode(m_Signals, m_sSignal))));
+		outName = WidgetManager.Translate("#R3D-UI_Wipers", WidgetManager.Translate(ModeName(next)), WidgetManager.Translate(ModeName(Mode())));
 		return true;
 	}
 

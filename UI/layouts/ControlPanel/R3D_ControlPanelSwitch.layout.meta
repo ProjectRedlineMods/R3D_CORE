@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{6A11C0A1AD000003}UI/layouts/ControlPanel/R3D_ControlPanelSwitch.layout"
+ Configurations {
+  LayoutResourceClass PC {
+  }
+  LayoutResourceClass XBOX_ONE : PC {
+  }
+  LayoutResourceClass XBOX_SERIES : PC {
+  }
+  LayoutResourceClass PS4 : PC {
+  }
+  LayoutResourceClass PS5 : PC {
+  }
+  LayoutResourceClass HEADLESS : PC {
+  }
+ }
+}

@@ -127,7 +127,12 @@ class R3D_HUDComponent : ScriptComponent
 		{
 			if (!u.m_bStartStowed || u.m_sStowSignal.IsEmpty())
 				continue;
-			// the same settings as ADM_AirplaneControllerComponent.Rpc_Server_SetSignalValue, which the action uses
+			ADM_AirplaneControllerComponent controller = R3D_CrewAccess.ControllerOf(owner);
+			if (controller)
+			{
+				controller.Rpc_Server_SetSignalValue(u.m_sStowSignal, 1);	// known to R3D_SignalToggleAction on every machine
+				continue;
+			}
 			int idx = signals.AddOrFindMPSignal(u.m_sStowSignal, 0, 30, 0, SignalCompressionFunc.None);
 			signals.SetSignalValue(idx, 1);
 		}
@@ -427,6 +432,8 @@ class R3D_HUDComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	protected void Show(bool show)
 	{
+		if (R3D_ControlPanelDialog.GetOpen())
+			show = false;	// its symbols would lie on top of the panel's picture
 		if (!m_wRoot)
 		{
 			m_bShown = false;

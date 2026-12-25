@@ -24,15 +24,18 @@ class R3D_SignalToggleAction : ScriptedUserAction
 		m_Signals = SignalsManagerComponent.Cast(pOwnerEntity.FindComponent(SignalsManagerComponent));
 	}
 
-	//! True when the signal is on (above one half); false when it does not exist yet
-	static bool IsOn(SignalsManagerComponent signals, string signal)
+	//! True when the signal is on (above one half), the same on every machine; false when it does not exist yet
+	static bool IsOn(ADM_AirplaneControllerComponent controller, SignalsManagerComponent signals, string signal)
 	{
 		if (!signals || signal.IsEmpty())
 			return false;
+		float value;
 		int idx = signals.FindSignal(signal);
-		if (idx == -1)
-			return false;
-		return signals.GetSignalValue(idx) > 0.5;
+		if (idx != -1)
+			value = signals.GetSignalValue(idx);
+		if (controller)
+			value = controller.GetSetSignal(signal, value);
+		return value > 0.5;
 	}
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
@@ -40,7 +43,7 @@ class R3D_SignalToggleAction : ScriptedUserAction
 		if (!m_Controller || !m_Controller.TakeAction())
 			return;
 		float value = 1;
-		if (IsOn(m_Signals, m_sSignal))
+		if (IsOn(m_Controller, m_Signals, m_sSignal))
 			value = 0;
 		m_Controller.Rpc_Server_SetSignalValue(m_sSignal, value);
 	}
@@ -56,7 +59,7 @@ class R3D_SignalToggleAction : ScriptedUserAction
 
 	override bool GetActionNameScript(out string outName)
 	{
-		if (IsOn(m_Signals, m_sSignal))
+		if (IsOn(m_Controller, m_Signals, m_sSignal))
 			outName = m_sOffName;
 		else
 			outName = m_sOnName;

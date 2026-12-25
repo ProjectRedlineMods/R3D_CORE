@@ -352,6 +352,18 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! The value last set through Rpc_Server_SetSignalValue, the same on every machine; otherwise when it was never set.
+	//! Decide the next position of a switch from this, not from the signal: while a player flies the aircraft, the game puts
+	//! the server's own copy of a signal back to 0, so a server that reads it repeats the first step for ever.
+	float GetSetSignal(string name, float otherwise)
+	{
+		int i = m_aSetSignalNames.Find(name);
+		if (i < 0 || i >= m_aSetSignalValues.Count())
+			return otherwise;
+		return m_aSetSignalValues[i];
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! Proxies (and players joining later): apply the replicated signal values to this machine's signals
 	protected void OnSetSignalsReplicated()
 	{
