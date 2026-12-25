@@ -146,7 +146,7 @@ class R3D_PanelControlView : ScriptedWidgetEventHandler
 	}
 }
 
-//! The close-up of a cockpit panel (R3D_OpenPanelAction): the picture, a working control lights up when pointed at, and a line that says
+//! The close-up of a cockpit panel (R3D_OpenPanelAction): the panel alone over the cockpit view, no window around it; a working control lights up when pointed at, and a line that says
 //! what the picked control does or why it can't be used. Only the player who opened it sees it.
 class R3D_ControlPanelDialog : SCR_ConfigurableDialogUi
 {
@@ -207,10 +207,11 @@ class R3D_ControlPanelDialog : SCR_ConfigurableDialogUi
 		// the menu sizes a dialog to its content: this one fills the screen and centres the panel itself
 		AlignableSlot.SetHorizontalAlign(root, LayoutHorizontalAlign.Stretch);
 		AlignableSlot.SetVerticalAlign(root, LayoutVerticalAlign.Stretch);
-		TextWidget title = TextWidget.Cast(root.FindAnyWidget("PanelTitle"));
-		if (title)
-			title.SetText(m_Action.GetTitle());
 		m_wHint = TextWidget.Cast(root.FindAnyWidget("Hint"));
+		Outline(m_wHint);
+		Outline(root.FindAnyWidget("ButtonsLeft"));
+		Outline(root.FindAnyWidget("ButtonsCenter"));
+		Outline(root.FindAnyWidget("ButtonsRight"));
 		ImageWidget picture = ImageWidget.Cast(root.FindAnyWidget("Picture"));
 		RenderTargetWidget live = RenderTargetWidget.Cast(root.FindAnyWidget("Live"));
 		ResourceName lit = m_Action.GetLitPicture();
@@ -227,6 +228,7 @@ class R3D_ControlPanelDialog : SCR_ConfigurableDialogUi
 		else
 			picture.SetImage(0);
 
+		Trim(root.FindAnyWidget("Clip"), picture, live);
 		Widget controls = root.FindAnyWidget("Controls");
 		foreach (R3D_PanelControl control : m_Action.GetControls())
 		{
@@ -242,6 +244,43 @@ class R3D_ControlPanelDialog : SCR_ConfigurableDialogUi
 		Refresh();
 	}
 
+	//! The text stands on the cockpit view, without a background: keep it readable on bright ground
+	protected void Outline(Widget w)
+	{
+		if (!w)
+			return;
+		TextWidget text = TextWidget.Cast(w);
+		if (text)
+		{
+			text.SetOutline(3, 0xF0000000);
+			text.SetShadow(18, 0xFF000000);
+		}
+		for (Widget child = w.GetChildren(); child; child = child.GetSibling())
+			Outline(child);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Cuts away what shows past the edges of the panel; the fields of the controls stay where they are
+	protected void Trim(Widget clip, Widget picture, Widget live)
+	{
+		vector sides = m_Action.m_vTrimSides;
+		vector ends = m_Action.m_vTrimEnds;
+		if (!clip || !picture || !live || (sides == vector.Zero && ends == vector.Zero))
+			return;
+		float left = sides[0] * WIDTH;
+		float top = ends[0] * HEIGHT;
+		if (m_wHint)
+			FrameSlot.SetPos(m_wHint, FrameSlot.GetPosX(m_wHint) + left, FrameSlot.GetPosY(m_wHint));
+		FrameSlot.SetPos(clip, FrameSlot.GetPosX(clip) + left, FrameSlot.GetPosY(clip) + top);
+		FrameSlot.SetSize(clip, WIDTH * (1 - sides[0] - sides[1]), HEIGHT * (1 - ends[0] - ends[1]));
+		clip.SetFlags(WidgetFlags.CLIPCHILDREN);
+		FrameSlot.SetPos(picture, -left, -top);
+		FrameSlot.SetPos(live, -left, -top);
+		picture.SetFlags(WidgetFlags.INHERIT_CLIPPING);
+		live.SetFlags(WidgetFlags.INHERIT_CLIPPING);
+	}
+
+	//------------------------------------------------------------------------------------------------
 	override void OnMenuClose()
 	{
 		if (s_Open == this)

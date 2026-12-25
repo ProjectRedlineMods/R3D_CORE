@@ -1,6 +1,6 @@
 # Control panel close-ups
 
-One prompt per cockpit panel in Arma Reforger instead of one per switch. Using it opens a straight-on picture of the panel. Point at a working switch or dial and it lights up, with its name and position in white below it. The line at the bottom says what a click does, or why it can't be used now. A part that can't be used now lights up weaker. Escape or **Close** leaves the panel. It also closes when the player leaves the seat or the aircraft is destroyed.
+One prompt per cockpit panel in Arma Reforger instead of one per switch. Using it opens a straight-on picture of the panel. Point at a working switch or dial and it lights up, with its name and position in white below it. The line at the bottom says what a click does, or why it can't be used now. A part that can't be used now lights up weaker. The panel stands alone over the cockpit view, without a window around it. Escape or **Close** leaves the panel. It also closes when the player leaves the seat or the aircraft is destroyed.
 
 The close-up uses the actions the aircraft already has. Who may use a switch and what the server checks stay in those actions.
 
@@ -14,9 +14,10 @@ Everything goes in the aircraft prefab's `ActionsManagerComponent`.
 
 | Setting | Meaning |
 |---|---|
-| `m_sTitle` | Name in the prompt and at the top of the close-up |
+| `m_sTitle` | Name in the prompt |
 | `m_sPicture` | Picture (`.edds`), twice as wide as high; 2048 x 1024 works well |
 | `m_sLitPicture` | The same picture with only the working parts, brightened, and everything else transparent |
+| `m_vTrimSides`, `m_vTrimEnds` | Parts of the width (left, right) and height (top, bottom) to cut off, so that only the panel shows. The fields of the controls do not move |
 | `m_aControls` | One `R3D_PanelControl` per switch or dial |
 | `m_bCamera` and the other Camera settings | Show the real panel live instead of the pictures, see below |
 

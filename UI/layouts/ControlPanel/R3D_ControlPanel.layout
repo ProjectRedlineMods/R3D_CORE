@@ -1,22 +1,6 @@
 FrameWidgetClass {
  Name "rootFrame"
  {
-  ImageWidgetClass "{6A11C0A1AD000116}" {
-   Name "Shade"
-   Slot FrameWidgetSlot "{6A11C0A1AD000115}" {
-    Anchor 0 0 1 1
-    PositionX 0
-    OffsetLeft 0
-    PositionY 0
-    OffsetTop 0
-    SizeX 0
-    OffsetRight 0
-    SizeY 0
-    OffsetBottom 0
-   }
-   "Ignore Cursor" 1
-   Color 0 0 0 0.45
-  }
   FrameWidgetClass "{6A11C0A1AD000118}" {
    Name "Unit"
    Slot FrameWidgetSlot "{6A11C0A1AD000117}" {
@@ -31,62 +15,9 @@ FrameWidgetClass {
     OffsetBottom -458
    }
    {
-     ImageWidgetClass "{6A11C0A1AD000102}" {
-      Name "Case"
-     Slot FrameWidgetSlot "{6A11C0A1AD000101}" {
-      PositionX 0
-      OffsetLeft 0
-      PositionY 0
-      OffsetTop 0
-      SizeX 1600
-      OffsetRight -1600
-      SizeY 916
-      OffsetBottom -916
-     }
-      "Ignore Cursor" 1
-      Color 0.008 0.009 0.011 0.98
-     }
-     ImageWidgetClass "{6A11C0A1AD000104}" {
-      Name "Rim"
-     Slot FrameWidgetSlot "{6A11C0A1AD000103}" {
-      PositionX 31
-      OffsetLeft 31
-      PositionY 55
-      OffsetTop 55
-      SizeX 1538
-      OffsetRight -1569
-      SizeY 770
-      OffsetBottom -825
-     }
-      "Ignore Cursor" 1
-      Color 0.05 0.055 0.06 1
-     }
-     TextWidgetClass "{6A11C0A1AD000107}" {
-      Name "PanelTitle"
-     Slot FrameWidgetSlot "{6A11C0A1AD000105}" {
-      PositionX 32
-      OffsetLeft 32
-      PositionY 8
-      OffsetTop 8
-      SizeX 1536
-      OffsetRight -1568
-      SizeY 44
-      OffsetBottom -52
-     }
-      "Ignore Cursor" 1
-      Color 0.86 0.88 0.88 1
-      Text ""
-      "Font Size" 26
-      "Min Font Size" 26
-      "Horizontal Alignment" Left
-      "Vertical Alignment" Center
-      FontProperties FontProperties "{6A11C0A1AD000106}" {
-       Font "{CD2634D279AB011A}UI/Fonts/Roboto/Roboto_Bold.fnt"
-      }
-     }
-     ImageWidgetClass "{6A11C0A1AD000109}" {
-      Name "Picture"
-     Slot FrameWidgetSlot "{6A11C0A1AD000108}" {
+     FrameWidgetClass "{6A11C0A1AD000136}" {
+      Name "Clip"
+     Slot FrameWidgetSlot "{6A11C0A1AD000135}" {
       PositionX 32
       OffsetLeft 32
       PositionY 56
@@ -95,6 +26,20 @@ FrameWidgetClass {
       OffsetRight -1568
       SizeY 768
       OffsetBottom -824
+     }
+      "Ignore Cursor" 1
+      {
+     ImageWidgetClass "{6A11C0A1AD000109}" {
+      Name "Picture"
+     Slot FrameWidgetSlot "{6A11C0A1AD000108}" {
+      PositionX 0
+      OffsetLeft 0
+      PositionY 0
+      OffsetTop 0
+      SizeX 1536
+      OffsetRight -1536
+      SizeY 768
+      OffsetBottom -768
      }
       "Ignore Cursor" 1
       Color 1 1 1 1
@@ -102,17 +47,19 @@ FrameWidgetClass {
      RenderTargetWidgetClass "{6A11C0A1AD000132}" {
       Name "Live"
      Slot FrameWidgetSlot "{6A11C0A1AD000131}" {
-      PositionX 32
-      OffsetLeft 32
-      PositionY 56
-      OffsetTop 56
+      PositionX 0
+      OffsetLeft 0
+      PositionY 0
+      OffsetTop 0
       SizeX 1536
-      OffsetRight -1568
+      OffsetRight -1536
       SizeY 768
-      OffsetBottom -824
+      OffsetBottom -768
      }
       "Is Visible" 0
       "Ignore Cursor" 1
+     }
+      }
      }
      FrameWidgetClass "{6A11C0A1AD00010B}" {
       Name "Controls"

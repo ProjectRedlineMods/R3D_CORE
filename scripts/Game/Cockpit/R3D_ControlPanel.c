@@ -111,7 +111,7 @@ class R3D_PanelControl : R3D_SwitchState
 //! (e.g. Offset 0 -50 0), so that they no longer show as prompts of their own. See docs/CONTROL_PANELS.md.
 class R3D_OpenPanelAction : ScriptedUserAction
 {
-	[Attribute("Control panel", UIWidgets.EditBox, "Name of the panel: the prompt and the title of the close-up")]
+	[Attribute("Control panel", UIWidgets.EditBox, "Name of the panel, shown in the prompt")]
 	protected string m_sTitle;
 
 	[Attribute("", UIWidgets.ResourceNamePicker, "Straight-on picture of the panel, twice as wide as high", "edds")]
@@ -134,6 +134,12 @@ class R3D_OpenPanelAction : ScriptedUserAction
 
 	[Attribute("24", UIWidgets.EditBox, "Vertical field of view, degrees", category: "Camera")]
 	float m_fCameraFOV;
+
+	[Attribute("0 0 0", UIWidgets.EditBox, "Cut off at the left and right edge, 0 to 1 of the width, so that only the panel shows")]
+	vector m_vTrimSides;
+
+	[Attribute("0 0 0", UIWidgets.EditBox, "Cut off at the top and bottom edge, 0 to 1 of the height")]
+	vector m_vTrimEnds;
 
 	[Attribute("", UIWidgets.Object, "The working switches and dials")]
 	protected ref array<ref R3D_PanelControl> m_aControls;
