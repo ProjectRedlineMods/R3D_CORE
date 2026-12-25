@@ -48,7 +48,7 @@ With `m_bCamera` on, the close-up shows the real panel through a second camera, 
 
 Each switch needs a bone of its own to move. Add `R3D_SwitchMotionComponent` to the aircraft: per switch the state it follows (as in `R3D_PanelControl`) and a signal that becomes 1 while it is on. In `AnimVariables` pass that signal to the anim graph, which turns the bone (`C130_surfaces.agf`, nodes `Switch...`).
 
-The second camera costs frame rate, but only while a close-up is open.
+The second camera costs frame rate, but only while a close-up is open. It draws at most 30 pictures a second, which keeps the cost to about 5%.
 
 ## Pictures
 
