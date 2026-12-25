@@ -2,44 +2,56 @@
 class R3D_PanelControlView : ScriptedWidgetEventHandler
 {
 	static const ResourceName LAYOUT = "{6A11C0A1AD000003}UI/layouts/ControlPanel/R3D_ControlPanelSwitch.layout";
-	static const int ON = 0xFF5CE08A;
-	static const int OFF = 0xFFB9C2C6;
-	static const int BLOCKED = 0xFF6C7276;
-	static const float LETTER = 11;	// width of a caption letter
-	static const int CAPTION_HEIGHT = 26;
+	static const float CAPTION_WIDTH = 320;
+	static const float CAPTION_HEIGHT = 32;
+	static const float BLOCKED = 0.45;	// how strongly a part lights up that can't be used now
 
 	protected R3D_ControlPanelDialog m_Dialog;
 	protected ref R3D_PanelControl m_Control;
-	protected Widget m_wRoot, m_wFace, m_wButton;
+	protected Widget m_wRoot, m_wGlow, m_wButton;
 	protected TextWidget m_wCaption;
-	protected ref array<Widget> m_aEdges = {};
 
 	//------------------------------------------------------------------------------------------------
-	void R3D_PanelControlView(R3D_ControlPanelDialog dialog, R3D_PanelControl control, Widget parent, float width, float height)
+	void R3D_PanelControlView(R3D_ControlPanelDialog dialog, R3D_PanelControl control, ResourceName lit, Widget parent, float width, float height)
 	{
 		m_Dialog = dialog;
 		m_Control = control;
 		m_wRoot = GetGame().GetWorkspace().CreateWidgets(LAYOUT, parent);
 		if (!m_wRoot)
 			return;
-		float plateWidth = control.m_sCaption.Length() * LETTER + 14;
-		float w = Math.Max(control.m_fWidth, plateWidth);
-		FrameSlot.SetSize(m_wRoot, w, control.m_fHeight + CAPTION_HEIGHT + 4);
-		FrameSlot.SetPos(m_wRoot, control.m_fX * width - w * 0.5, control.m_fY * height - control.m_fHeight * 0.5);
-		Widget field = m_wRoot.FindAnyWidget("Field");
-		FrameSlot.SetSize(field, control.m_fWidth, control.m_fHeight);
-		FrameSlot.SetPos(field, (w - control.m_fWidth) * 0.5, 0);
-		m_wFace = m_wRoot.FindAnyWidget("Face");
-		foreach (string edge : {"EdgeL", "EdgeR", "EdgeT", "EdgeB"})
-			m_aEdges.Insert(m_wRoot.FindAnyWidget(edge));
-		Widget plate = m_wRoot.FindAnyWidget("Plate");
-		m_wCaption = TextWidget.Cast(m_wRoot.FindAnyWidget("Caption"));
-		m_wCaption.SetText(control.m_sCaption);
-		FrameSlot.SetSize(plate, plateWidth, CAPTION_HEIGHT);
-		FrameSlot.SetPos(plate, (w - plateWidth) * 0.5, control.m_fHeight + 4);
-		plate.SetVisible(!control.m_sCaption.IsEmpty());
+		float x = control.m_fX * width;
+		float y = control.m_fY * height;
+		FrameSlot.SetPos(m_wRoot, 0, 0);
+		FrameSlot.SetSize(m_wRoot, width, height);
+
 		m_wButton = m_wRoot.FindAnyWidget("Button");
+		FrameSlot.SetSize(m_wButton, control.m_fWidth, control.m_fHeight);
+		FrameSlot.SetPos(m_wButton, x - control.m_fWidth * 0.5, y - control.m_fHeight * 0.5);
 		m_wButton.AddHandler(this);
+
+		// a window onto the lit picture, which lies exactly over the panel picture
+		m_wGlow = m_wRoot.FindAnyWidget("Glow");
+		float left = x - control.m_fWidth * 0.5 - control.m_fLitMargin;
+		float top = y - control.m_fHeight * 0.5 - control.m_fLitMargin;
+		FrameSlot.SetPos(m_wGlow, left, top);
+		FrameSlot.SetSize(m_wGlow, control.m_fWidth + control.m_fLitMargin * 2, control.m_fHeight + control.m_fLitMargin * 2);
+		m_wGlow.SetFlags(WidgetFlags.CLIPCHILDREN);
+		ImageWidget picture = ImageWidget.Cast(m_wRoot.FindAnyWidget("Lit"));
+		FrameSlot.SetPos(picture, -left, -top);
+		FrameSlot.SetSize(picture, width, height);
+		picture.SetFlags(WidgetFlags.INHERIT_CLIPPING);
+		if (!lit.IsEmpty() && picture.LoadImageTexture(0, lit))
+			picture.SetImage(0);
+		else
+			picture.SetVisible(false);
+
+		m_wCaption = TextWidget.Cast(m_wRoot.FindAnyWidget("Caption"));
+		m_wCaption.SetOutline(2, 0xE0000000);
+		m_wCaption.SetShadow(18, 0xFF000000);
+		FrameSlot.SetSize(m_wCaption, CAPTION_WIDTH, CAPTION_HEIGHT);
+		FrameSlot.SetPos(m_wCaption, x - CAPTION_WIDTH * 0.5, Math.Min(y + control.m_fHeight * 0.5 + 2, height - CAPTION_HEIGHT));
+		m_wGlow.SetVisible(false);
+		m_wCaption.SetVisible(false);
 	}
 
 	Widget GetButton()
@@ -53,22 +65,35 @@ class R3D_PanelControlView : ScriptedWidgetEventHandler
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! Lit with its name below while the mouse or gamepad is on it, otherwise nothing over the picture
 	void Update(IEntity aircraft, bool usable, bool picked)
 	{
 		if (!m_wRoot)
 			return;
-		int colour = OFF;
-		if (m_Control.GetState(aircraft) == 1)
-			colour = ON;
-		else if (!usable)
-			colour = BLOCKED;
-		foreach (Widget edge : m_aEdges)
-			edge.SetColor(Color.FromInt(colour));
-		m_wCaption.SetColor(Color.FromInt(colour));
-		float opacity = 0.06;
-		if (picked)
-			opacity = 0.32;
-		m_wFace.SetOpacity(opacity);
+		m_wGlow.SetVisible(picked);
+		m_wCaption.SetVisible(picked);
+		if (!picked)
+			return;
+		float opacity = 1;
+		if (!usable)
+			opacity = BLOCKED;
+		m_wGlow.SetOpacity(opacity);
+		m_wCaption.SetText(m_Control.m_sCaption + StateText(m_Control.GetState(aircraft)));
+	}
+
+	protected string StateText(int state)
+	{
+		if (state < 0)
+			return "";
+		if (m_Control.m_eState == R3D_EPanelState.GEAR)
+		{
+			if (state == 1)
+				return ": DOWN";
+			return ": UP";
+		}
+		if (state == 1)
+			return ": ON";
+		return ": OFF";
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -109,7 +134,7 @@ class R3D_PanelControlView : ScriptedWidgetEventHandler
 	}
 }
 
-//! The close-up of a cockpit panel (R3D_OpenPanelAction): the picture, a field on every working control, and a line that says
+//! The close-up of a cockpit panel (R3D_OpenPanelAction): the picture, a working control lights up when pointed at, and a line that says
 //! what the picked control does or why it can't be used. Only the player who opened it sees it.
 class R3D_ControlPanelDialog : SCR_ConfigurableDialogUi
 {
@@ -181,7 +206,7 @@ class R3D_ControlPanelDialog : SCR_ConfigurableDialogUi
 				Print(string.Format("R3D_ControlPanelDialog: %1 needs a context %2 with one action", control.m_sCaption, control.m_sContext), LogLevel.WARNING);
 				continue;
 			}
-			m_aViews.Insert(new R3D_PanelControlView(this, control, controls, WIDTH, HEIGHT));
+			m_aViews.Insert(new R3D_PanelControlView(this, control, m_Action.GetLitPicture(), controls, WIDTH, HEIGHT));
 		}
 		if (!m_aViews.IsEmpty() && GetGame().GetInputManager().GetLastUsedInputDevice() == EInputDeviceType.GAMEPAD)
 			GetGame().GetWorkspace().SetFocusedWidget(m_aViews[0].GetButton());

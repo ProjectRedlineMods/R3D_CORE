@@ -15,7 +15,7 @@ enum R3D_EPanelState
 [BaseContainerProps(), SCR_BaseContainerCustomTitleField("m_sCaption")]
 class R3D_PanelControl
 {
-	[Attribute("", UIWidgets.EditBox, "Short name under the control")]
+	[Attribute("", UIWidgets.EditBox, "Short name, shown under the part while it is pointed at")]
 	string m_sCaption;
 
 	[Attribute("0.5", UIWidgets.EditBox, "Middle of the control in the picture, 0 (left) to 1 (right)")]
@@ -29,6 +29,9 @@ class R3D_PanelControl
 
 	[Attribute("60", UIWidgets.EditBox, "Height of the clickable field (the picture is 768 high)")]
 	float m_fHeight;
+
+	[Attribute("10", UIWidgets.EditBox, "How far around the clickable field the lit picture shows, for a part larger than its field")]
+	float m_fLitMargin;
 
 	[Attribute("", UIWidgets.EditBox, "Context of the aircraft's ActionsManagerComponent that holds the action, and only that one: the game does not keep the actions of a context in the order of the prefab")]
 	string m_sContext;
@@ -109,6 +112,9 @@ class R3D_OpenPanelAction : ScriptedUserAction
 	[Attribute("", UIWidgets.ResourceNamePicker, "Straight-on picture of the panel, twice as wide as high", "edds")]
 	protected ResourceName m_sPicture;
 
+	[Attribute("", UIWidgets.ResourceNamePicker, "The same picture with only the working parts, brightened, and the rest transparent: what lights up under the mouse", "edds")]
+	protected ResourceName m_sLitPicture;
+
 	[Attribute("", UIWidgets.Object, "The working switches and dials")]
 	protected ref array<ref R3D_PanelControl> m_aControls;
 
@@ -120,6 +126,11 @@ class R3D_OpenPanelAction : ScriptedUserAction
 	ResourceName GetPicture()
 	{
 		return m_sPicture;
+	}
+
+	ResourceName GetLitPicture()
+	{
+		return m_sLitPicture;
 	}
 
 	array<ref R3D_PanelControl> GetControls()

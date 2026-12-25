@@ -1,170 +1,65 @@
 FrameWidgetClass {
  Name "Switch"
  Slot FrameWidgetSlot "{6A11C0A1AD0000F0}" {
-  SizeX 104
-  SizeY 90
+  SizeX 1536
+  SizeY 768
  }
+ "Ignore Cursor" 1
  {
   FrameWidgetClass "{6A11C0A1AD000126}" {
-   Name "Field"
+   Name "Glow"
    Slot FrameWidgetSlot "{6A11C0A1AD000121}" {
-    PositionX 0
-    OffsetLeft 0
-    PositionY 0
-    OffsetTop 0
     SizeX 60
     OffsetRight -60
     SizeY 60
     OffsetBottom -60
    }
+   "Is Visible" 0
+   "Ignore Cursor" 1
    {
-    ButtonWidgetClass "{6A11C0A1AD000123}" {
-     Name "Button"
-     Slot FrameWidgetSlot "{6A11C0A1AD000122}" {
-      Anchor 0 0 1 1
-      PositionX 0
-      OffsetLeft 0
-      PositionY 0
-      OffsetTop 0
-      SizeX 0
-      OffsetRight 0
-      SizeY 0
-      OffsetBottom 0
-     }
-     Color 1 1 1 0.02
-     style BackgroundDefault
-    }
     ImageWidgetClass "{6A11C0A1AD000125}" {
-     Name "Face"
-     Slot FrameWidgetSlot "{6A11C0A1AD000124}" {
-      Anchor 0 0 1 1
-      PositionX 0
-      OffsetLeft 0
-      PositionY 0
-      OffsetTop 0
-      SizeX 0
-      OffsetRight 0
-      SizeY 0
-      OffsetBottom 0
-     }
+     Name "Lit"
+   Slot FrameWidgetSlot "{6A11C0A1AD000124}" {
+    SizeX 60
+    OffsetRight -60
+    SizeY 60
+    OffsetBottom -60
+   }
      "Ignore Cursor" 1
      Color 1 1 1 1
     }
-     ImageWidgetClass "{6A11C0A1AD00011A}" {
-      Name "EdgeL"
-      Slot FrameWidgetSlot "{6A11C0A1AD000119}" {
-       Anchor 0 0 0 1
-       PositionX 0
-       OffsetLeft 0
-       PositionY 0
-       OffsetTop 0
-       SizeX 3
-       OffsetRight -3
-       SizeY 0
-       OffsetBottom 0
-      }
-      "Ignore Cursor" 1
-     }
-     ImageWidgetClass "{6A11C0A1AD00011C}" {
-      Name "EdgeR"
-      Slot FrameWidgetSlot "{6A11C0A1AD00011B}" {
-       Anchor 1 0 1 1
-       PositionX -3
-       OffsetLeft -3
-       PositionY 0
-       OffsetTop 0
-       SizeX 3
-       OffsetRight 0
-       SizeY 0
-       OffsetBottom 0
-      }
-      "Ignore Cursor" 1
-     }
-     ImageWidgetClass "{6A11C0A1AD00011E}" {
-      Name "EdgeT"
-      Slot FrameWidgetSlot "{6A11C0A1AD00011D}" {
-       Anchor 0 0 1 0
-       PositionX 0
-       OffsetLeft 0
-       PositionY 0
-       OffsetTop 0
-       SizeX 0
-       OffsetRight 0
-       SizeY 3
-       OffsetBottom -3
-      }
-      "Ignore Cursor" 1
-     }
-     ImageWidgetClass "{6A11C0A1AD000120}" {
-      Name "EdgeB"
-      Slot FrameWidgetSlot "{6A11C0A1AD00011F}" {
-       Anchor 0 1 1 1
-       PositionX 0
-       OffsetLeft 0
-       PositionY -3
-       OffsetTop -3
-       SizeX 0
-       OffsetRight 0
-       SizeY 3
-       OffsetBottom 0
-      }
-      "Ignore Cursor" 1
-     }
    }
   }
-  FrameWidgetClass "{6A11C0A1AD00012D}" {
-   Name "Plate"
-   Slot FrameWidgetSlot "{6A11C0A1AD000127}" {
-    PositionX 0
-    OffsetLeft 0
-    PositionY 64
-    OffsetTop 64
-    SizeX 104
-    OffsetRight -104
-    SizeY 26
-    OffsetBottom -90
+  ButtonWidgetClass "{6A11C0A1AD000123}" {
+   Name "Button"
+   Slot FrameWidgetSlot "{6A11C0A1AD000122}" {
+    SizeX 60
+    OffsetRight -60
+    SizeY 60
+    OffsetBottom -60
    }
-   {
-    ImageWidgetClass "{6A11C0A1AD000129}" {
-     Name "PlateBack"
-     Slot FrameWidgetSlot "{6A11C0A1AD000128}" {
-      Anchor 0 0 1 1
-      PositionX 0
-      OffsetLeft 0
-      PositionY 0
-      OffsetTop 0
-      SizeX 0
-      OffsetRight 0
-      SizeY 0
-      OffsetBottom 0
-     }
-     "Ignore Cursor" 1
-     Color 0.02 0.022 0.025 0.86
-    }
-    TextWidgetClass "{6A11C0A1AD00012C}" {
-     Name "Caption"
-     Slot FrameWidgetSlot "{6A11C0A1AD00012A}" {
-      Anchor 0 0 1 1
-      PositionX 0
-      OffsetLeft 0
-      PositionY 0
-      OffsetTop 0
-      SizeX 0
-      OffsetRight 0
-      SizeY 0
-      OffsetBottom 0
-     }
-     "Ignore Cursor" 1
-     Color 0.9 0.92 0.92 1
-     Text ""
-     "Font Size" 17
-     "Min Font Size" 17
-     "Horizontal Alignment" Center
-     "Vertical Alignment" Center
-     FontProperties FontProperties "{6A11C0A1AD00012B}" {
-      Font "{CD2634D279AB011A}UI/Fonts/Roboto/Roboto_Bold.fnt"
-     }
-    }
+   Color 1 1 1 0.004
+   style BackgroundDefault
+  }
+  TextWidgetClass "{6A11C0A1AD00012C}" {
+   Name "Caption"
+   Slot FrameWidgetSlot "{6A11C0A1AD00012A}" {
+    SizeX 60
+    OffsetRight -60
+    SizeY 60
+    OffsetBottom -60
+   }
+   "Is Visible" 0
+   "Z Order" 5
+   "Ignore Cursor" 1
+   Color 1 1 1 1
+   Text ""
+   "Font Size" 22
+   "Min Font Size" 22
+   "Horizontal Alignment" Center
+   "Vertical Alignment" Center
+   FontProperties FontProperties "{6A11C0A1AD00012B}" {
+    Font "{CD2634D279AB011A}UI/Fonts/Roboto/Roboto_Bold.fnt"
    }
   }
  }

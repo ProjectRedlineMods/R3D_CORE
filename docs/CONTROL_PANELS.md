@@ -1,6 +1,6 @@
 # Control panel close-ups
 
-One prompt per cockpit panel in Arma Reforger instead of one per switch. Using it opens a straight-on picture of the panel. Every working switch and dial has a field on that picture: point at it to read what it does, or why it can't be used now, and click it to use it. A green outline means on. Escape or **Close** leaves the panel. It also closes when the player leaves the seat or the aircraft is destroyed.
+One prompt per cockpit panel in Arma Reforger instead of one per switch. Using it opens a straight-on picture of the panel. Point at a working switch or dial and it lights up, with its name and position in white below it. The line at the bottom says what a click does, or why it can't be used now. A part that can't be used now lights up weaker. Escape or **Close** leaves the panel. It also closes when the player leaves the seat or the aircraft is destroyed.
 
 The close-up uses the actions the aircraft already has. Who may use a switch and what the server checks stay in those actions.
 
@@ -16,15 +16,17 @@ Everything goes in the aircraft prefab's `ActionsManagerComponent`.
 |---|---|
 | `m_sTitle` | Name in the prompt and at the top of the close-up |
 | `m_sPicture` | Picture (`.edds`), twice as wide as high; 2048 x 1024 works well |
+| `m_sLitPicture` | The same picture with only the working parts, brightened, and everything else transparent |
 | `m_aControls` | One `R3D_PanelControl` per switch or dial |
 
 | `R3D_PanelControl` | Meaning |
 |---|---|
-| `m_sCaption` | Short name under the field |
+| `m_sCaption` | Short name shown under the part while it is pointed at |
 | `m_fX`, `m_fY` | Middle of the control in the picture, 0 to 1 from the top left |
 | `m_fWidth`, `m_fHeight` | Size of the field; the picture is 1536 x 768 on the screen |
+| `m_fLitMargin` | How far around the field the lit picture shows (10). Larger when one dial has two fields, so that the whole dial lights up |
 | `m_sContext` | The switch's own context |
-| `m_eState` | What turns the outline green: power, APU, engine, gear, a signal or a light |
+| `m_eState` | What the ON or OFF (gear: UP or DOWN) after the name follows: power, APU, engine, gear, a signal or a light |
 | `m_iEngine`, `m_sSignal`, `m_eLight` | Engine number, signal name or light type for `m_eState` |
 | `m_bInvert` | On while the signal is off, such as a display that a signal stows |
 
@@ -35,3 +37,5 @@ If the context is missing or holds more than one action, the field is left out a
 ## Pictures
 
 Take them in the game: camera square to the panel, night, aircraft power off (so no display shows old values), and two point lights beside the camera. Crop to 2:1.
+
+The lit picture has the same size as the panel picture. Cut out the working parts in their own shape, brighten them and leave the rest transparent; a soft light edge helps with dark switches. Keep two working parts at least two margins apart, or a neighbour shows a lit edge.
