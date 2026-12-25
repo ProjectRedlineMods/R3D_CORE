@@ -44,9 +44,24 @@ With `m_bCamera` on, the close-up shows the real panel through a second camera, 
 | `m_vCameraOffset` | Camera place from the panel's context, in the aircraft's axes (right, up, forward), m |
 | `m_vCameraDirection`, `m_vCameraUp` | Square to the panel, and what is up in the close-up |
 | `m_fCameraFOV` | Vertical field of view, degrees; the window is 2:1 |
-| `m_fCameraLight` | Strength of two soft lights that only the close-up shows, 0 for none |
 
 Each switch needs a bone of its own to move. Add `R3D_SwitchMotionComponent` to the aircraft: per switch the state it follows (as in `R3D_PanelControl`) and a signal that becomes 1 while it is on. In `AnimVariables` pass that signal to the anim graph, which turns the bone (`C130_surfaces.agf`, nodes `Switch...`).
+
+A dial that follows a level, such as a dimmer, uses `m_sLevelSignal` instead of a state: its signal then runs from 0 to 1 with the level, and `m_fLevelDefault` counts until someone turns it (0.5).
+
+The bone must be in both the aircraft model and the panel model, and in the bone list of the anim graph (`.agr`). A bone missing from that list stays still without an error.
+
+The close-up has no light of its own. By day the exposure follows the daylight. At night only what glows can be seen, so give the panel a lighting level.
+
+## Panel lighting
+
+The glowing lettering of a panel can be dimmed by the crew:
+
+1. Put the panel model in a `RegisteringComponentSlotInfo` of the `SlotManagerComponent`. Do not also list it as an emissive surface of the light manager, or that light type switches the lettering.
+2. Add a group to `R3D_PanelLampsComponent` with the slot, the colour, a rule for when it has power, and `m_sLevelSignal`, for example `PanelLighting`. `m_fRange` counts from the aircraft's origin, so it must reach the cockpit.
+3. Add two `R3D_MFDBrightnessAction`, up and down, with the same name in `m_sSignal`. The server keeps the level and every player sees the same one.
+
+The emissive map must be an RGB texture. A single-channel map stays dark.
 
 The second camera costs frame rate, but only while a close-up is open. It draws at most 30 pictures a second, which keeps the cost to about 5%.
 

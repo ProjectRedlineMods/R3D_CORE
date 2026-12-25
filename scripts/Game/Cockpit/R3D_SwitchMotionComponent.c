@@ -5,7 +5,23 @@ class R3D_SwitchMotion : R3D_SwitchState
 	[Attribute("", UIWidgets.EditBox, "Vehicle signal that gets 1 while the switch is on and 0 while it is off. The anim graph reads it (AnimVariables) and turns the bone")]
 	string m_sMotionSignal;
 
+	[Attribute("", UIWidgets.EditBox, "Dial: signal set by the crew (e.g. MFDBrightness) whose value is passed on instead of on or off")]
+	string m_sLevelSignal;
+
+	[Attribute("0.5", UIWidgets.EditBox, "Dial: value until the crew has used it")]
+	float m_fLevelDefault;
+
 	int m_iMotionSignal = -1;
+
+	float GetPosition(IEntity aircraft)
+	{
+		if (m_sLevelSignal.IsEmpty())
+			return Math.Max(GetState(aircraft), 0);
+		ADM_AirplaneControllerComponent controller = R3D_CrewAccess.ControllerOf(aircraft);
+		if (!controller)
+			return m_fLevelDefault;
+		return controller.GetSetSignal(m_sLevelSignal, m_fLevelDefault);
+	}
 }
 
 [ComponentEditorProps(category: "R3D/Aircraft", description: "Moves cockpit switches with what they control")]
@@ -39,7 +55,7 @@ class R3D_SwitchMotionComponent : ScriptComponent
 		{
 			if (s.m_iMotionSignal == -1)
 				s.m_iMotionSignal = m_Signals.AddOrFindSignal(s.m_sMotionSignal);
-			m_Signals.SetSignalValue(s.m_iMotionSignal, Math.Max(s.GetState(GetOwner()), 0));
+			m_Signals.SetSignalValue(s.m_iMotionSignal, s.GetPosition(GetOwner()));
 		}
 	}
 

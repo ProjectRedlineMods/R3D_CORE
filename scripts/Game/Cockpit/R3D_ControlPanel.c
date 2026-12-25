@@ -135,9 +135,6 @@ class R3D_OpenPanelAction : ScriptedUserAction
 	[Attribute("24", UIWidgets.EditBox, "Vertical field of view, degrees", category: "Camera")]
 	float m_fCameraFOV;
 
-	[Attribute("4.8", UIWidgets.EditBox, "Strength (LV) of the two soft lights beside the camera that only the close-up shows, 0 for none", category: "Camera")]
-	float m_fCameraLight;
-
 	[Attribute("", UIWidgets.Object, "The working switches and dials")]
 	protected ref array<ref R3D_PanelControl> m_aControls;
 

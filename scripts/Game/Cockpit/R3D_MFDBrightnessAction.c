@@ -1,6 +1,8 @@
 //! Cockpit control that steps the MFD brightness up or down (one action per direction on the panel lighting control).
 //! The level is the replicated signal "MFDBrightness" (0..1), set on the server through the airplane controller;
 //! R3D_MFDComponent dims every screen's text, and with it the screens' glow, by that level.
+//! With another signal in m_sSignal it steps another brightness, e.g. "PanelLighting" for the glowing lettering of the panels
+//! (R3D_PanelLampGroup.m_sLevelSignal). The UIInfo name is then the prompt, with the level behind it.
 class R3D_MFDBrightnessAction : ScriptedUserAction
 {
 	static const string SIGNAL = "MFDBrightness";
@@ -8,6 +10,9 @@ class R3D_MFDBrightnessAction : ScriptedUserAction
 
 	[Attribute("0.1", UIWidgets.Slider, "Brightness change per use; negative dims", "-1 1 0.05")]
 	protected float m_fStep;
+
+	[Attribute(SIGNAL, UIWidgets.EditBox, "Signal that holds the brightness, 0..1")]
+	protected string m_sSignal;
 
 	[Attribute("0.1", UIWidgets.Slider, "Lowest brightness", "0 1 0.05")]
 	protected float m_fMin;
@@ -22,11 +27,11 @@ class R3D_MFDBrightnessAction : ScriptedUserAction
 	}
 
 	//! Current brightness, DEFAULT until the control has been used
-	static float GetBrightness(SignalsManagerComponent signals)
+	static float GetBrightness(SignalsManagerComponent signals, string signal = SIGNAL)
 	{
 		if (!signals)
 			return DEFAULT;
-		int idx = signals.FindSignal(SIGNAL);
+		int idx = signals.FindSignal(signal);
 		if (idx == -1)
 			return DEFAULT;
 		return signals.GetSignalValue(idx);
@@ -36,8 +41,8 @@ class R3D_MFDBrightnessAction : ScriptedUserAction
 	protected float Level()
 	{
 		if (!m_Controller)
-			return GetBrightness(m_Signals);
-		return m_Controller.GetSetSignal(SIGNAL, DEFAULT);
+			return GetBrightness(m_Signals, m_sSignal);
+		return m_Controller.GetSetSignal(m_sSignal, DEFAULT);
 	}
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
@@ -47,11 +52,16 @@ class R3D_MFDBrightnessAction : ScriptedUserAction
 		float level = Math.Clamp(Level() + m_fStep, m_fMin, 1);
 		// round to whole steps so repeated presses land on the same levels
 		level = Math.Round(level * 20) / 20;
-		m_Controller.Rpc_Server_SetSignalValue(SIGNAL, level);
+		m_Controller.Rpc_Server_SetSignalValue(m_sSignal, level);
 	}
 
 	override bool GetActionNameScript(out string outName)
 	{
+		if (m_sSignal != SIGNAL)
+		{
+			outName = string.Format("%1 (%2%%)", GetUIInfo().GetName(), Math.Round(Level() * 100));
+			return true;
+		}
 		string key = "#R3D-UI_MFDBrightnessUp";
 		if (m_fStep < 0)
 			key = "#R3D-UI_MFDBrightnessDown";

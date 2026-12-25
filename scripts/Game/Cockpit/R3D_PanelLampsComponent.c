@@ -26,8 +26,12 @@ class R3D_PanelLampGroup
 	[Attribute("0", UIWidgets.EditBox, "ENGINE_STOPPED rule: this engine only (m_EngIndex); 0: any")]
 	int m_iEngine;
 
+	[Attribute("", UIWidgets.EditBox, "Signal (0..1) that dims the lamps, e.g. PanelLighting, stepped by a R3D_MFDBrightnessAction. Empty: always at full brightness")]
+	string m_sLevelSignal;
+
 	ParametricMaterialInstanceComponent m_Material;
 	IEntity m_Lamp;
+	float m_fLevel = 1;	// level last set
 	int m_iShown = -1;	// multiplier last set
 }
 
@@ -200,6 +204,7 @@ class R3D_PanelLampsComponent : R3D_AircraftFrameComponent
 				group.m_Lamp = lamp;
 				group.m_Material = null;
 				group.m_iShown = -1;
+				group.m_fLevel = 1;
 				if (lamp)
 				{
 					group.m_Material = ParametricMaterialInstanceComponent.Cast(lamp.FindComponent(ParametricMaterialInstanceComponent));
@@ -209,6 +214,18 @@ class R3D_PanelLampsComponent : R3D_AircraftFrameComponent
 			}
 			if (!group.m_Material)
 				continue;
+
+			// dimmed through the colour: the multiplier only takes whole numbers
+			if (!group.m_sLevelSignal.IsEmpty() && group.m_Color)
+			{
+				float level = R3D_MFDBrightnessAction.GetBrightness(m_Signals, group.m_sLevelSignal);
+				if (level != group.m_fLevel)
+				{
+					group.m_fLevel = level;
+					float dim = Math.Pow(level, 2.2);	// perceptual, as on the screens
+					group.m_Material.SetEmissiveColor(Color(group.m_Color.R() * dim, group.m_Color.G() * dim, group.m_Color.B() * dim, group.m_Color.A()).PackToInt());
+				}
+			}
 
 			int want = 0;
 			if (Rule(group, power))
