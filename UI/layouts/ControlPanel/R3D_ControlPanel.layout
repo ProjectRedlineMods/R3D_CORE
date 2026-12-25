@@ -99,6 +99,21 @@ FrameWidgetClass {
       "Ignore Cursor" 1
       Color 1 1 1 1
      }
+     RenderTargetWidgetClass "{6A11C0A1AD000132}" {
+      Name "Live"
+     Slot FrameWidgetSlot "{6A11C0A1AD000131}" {
+      PositionX 32
+      OffsetLeft 32
+      PositionY 56
+      OffsetTop 56
+      SizeX 1536
+      OffsetRight -1568
+      SizeY 768
+      OffsetBottom -824
+     }
+      "Is Visible" 0
+      "Ignore Cursor" 1
+     }
      FrameWidgetClass "{6A11C0A1AD00010B}" {
       Name "Controls"
      Slot FrameWidgetSlot "{6A11C0A1AD00010A}" {

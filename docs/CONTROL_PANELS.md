@@ -18,6 +18,7 @@ Everything goes in the aircraft prefab's `ActionsManagerComponent`.
 | `m_sPicture` | Picture (`.edds`), twice as wide as high; 2048 x 1024 works well |
 | `m_sLitPicture` | The same picture with only the working parts, brightened, and everything else transparent |
 | `m_aControls` | One `R3D_PanelControl` per switch or dial |
+| `m_bCamera` and the other Camera settings | Show the real panel live instead of the pictures, see below |
 
 | `R3D_PanelControl` | Meaning |
 |---|---|
@@ -33,6 +34,21 @@ Everything goes in the aircraft prefab's `ActionsManagerComponent`.
 A dial that goes both ways gets two fields next to each other, one for each action.
 
 If the context is missing or holds more than one action, the field is left out and the log says which one. The R3D_C130 mod is the example: overhead panel, front panel and display lighting.
+
+## Live camera
+
+With `m_bCamera` on, the close-up shows the real panel through a second camera, so switches that move are seen moving. Nothing lights up on pointing; the name in white still appears. The pictures are then not used.
+
+| Setting | Meaning |
+|---|---|
+| `m_vCameraOffset` | Camera place from the panel's context, in the aircraft's axes (right, up, forward), m |
+| `m_vCameraDirection`, `m_vCameraUp` | Square to the panel, and what is up in the close-up |
+| `m_fCameraFOV` | Vertical field of view, degrees; the window is 2:1 |
+| `m_fCameraLight` | Strength of two soft lights that only the close-up shows, 0 for none |
+
+Each switch needs a bone of its own to move. Add `R3D_SwitchMotionComponent` to the aircraft: per switch the state it follows (as in `R3D_PanelControl`) and a signal that becomes 1 while it is on. In `AnimVariables` pass that signal to the anim graph, which turns the bone (`C130_surfaces.agf`, nodes `Switch...`).
+
+The second camera costs frame rate, but only while a close-up is open.
 
 ## Pictures
 

@@ -65,6 +65,9 @@ class R3D_AircraftPresentationSystem : GameSystem
 			}
 			return;
 		}
+		R3D_ControlPanelDialog panel = R3D_ControlPanelDialog.GetOpen();
+		if (panel)
+			panel.PlaceCamera();
 		float timeSlice = args.GetTimeSliceSeconds();
 		foreach (R3D_HUDComponent h : m_aHUDs)
 		{

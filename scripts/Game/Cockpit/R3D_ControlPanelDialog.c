@@ -4,11 +4,12 @@ class R3D_PanelControlView : ScriptedWidgetEventHandler
 	static const ResourceName LAYOUT = "{6A11C0A1AD000003}UI/layouts/ControlPanel/R3D_ControlPanelSwitch.layout";
 	static const float CAPTION_WIDTH = 320;
 	static const float CAPTION_HEIGHT = 32;
+	static const float LETTER = 13;	// width of a caption letter
 	static const float BLOCKED = 0.45;	// how strongly a part lights up that can't be used now
 
 	protected R3D_ControlPanelDialog m_Dialog;
 	protected ref R3D_PanelControl m_Control;
-	protected Widget m_wRoot, m_wGlow, m_wButton;
+	protected Widget m_wRoot, m_wGlow, m_wPlate, m_wButton;
 	protected TextWidget m_wCaption;
 
 	//------------------------------------------------------------------------------------------------
@@ -50,6 +51,9 @@ class R3D_PanelControlView : ScriptedWidgetEventHandler
 		m_wCaption.SetShadow(18, 0xFF000000);
 		FrameSlot.SetSize(m_wCaption, CAPTION_WIDTH, CAPTION_HEIGHT);
 		FrameSlot.SetPos(m_wCaption, x - CAPTION_WIDTH * 0.5, Math.Min(y + control.m_fHeight * 0.5 + 2, height - CAPTION_HEIGHT));
+		// behind the name, over the panel's own print; the lit picture already paints that print over
+		if (lit.IsEmpty())
+			m_wPlate = m_wRoot.FindAnyWidget("Plate");
 		m_wGlow.SetVisible(false);
 		m_wCaption.SetVisible(false);
 	}
@@ -72,13 +76,21 @@ class R3D_PanelControlView : ScriptedWidgetEventHandler
 			return;
 		m_wGlow.SetVisible(picked);
 		m_wCaption.SetVisible(picked);
+		if (m_wPlate)
+			m_wPlate.SetVisible(picked);
 		if (!picked)
 			return;
 		float opacity = 1;
 		if (!usable)
 			opacity = BLOCKED;
 		m_wGlow.SetOpacity(opacity);
-		m_wCaption.SetText(m_Control.m_sCaption + StateText(m_Control.GetState(aircraft)));
+		string name = m_Control.m_sCaption + StateText(m_Control.GetState(aircraft));
+		m_wCaption.SetText(name);
+		if (!m_wPlate)
+			return;
+		float width = name.Length() * LETTER + 16;
+		FrameSlot.SetSize(m_wPlate, width, CAPTION_HEIGHT - 4);
+		FrameSlot.SetPos(m_wPlate, FrameSlot.GetPosX(m_wCaption) + (CAPTION_WIDTH - width) * 0.5, FrameSlot.GetPosY(m_wCaption) + 2);
 	}
 
 	protected string StateText(int state)
@@ -152,6 +164,7 @@ class R3D_ControlPanelDialog : SCR_ConfigurableDialogUi
 	protected ref array<ref R3D_PanelControlView> m_aViews = {};
 	protected R3D_PanelControlView m_Picked;
 	protected TextWidget m_wHint;
+	protected ref R3D_PanelCamera m_Camera;	// null: the panel is shown as a picture
 	protected float m_fSinceUpdate;
 
 	//------------------------------------------------------------------------------------------------
@@ -167,6 +180,12 @@ class R3D_ControlPanelDialog : SCR_ConfigurableDialogUi
 	static R3D_ControlPanelDialog GetOpen()
 	{
 		return s_Open;
+	}
+
+	void PlaceCamera()
+	{
+		if (m_Camera)
+			m_Camera.Place();
 	}
 
 	array<ref R3D_PanelControlView> GetViews()
@@ -193,7 +212,17 @@ class R3D_ControlPanelDialog : SCR_ConfigurableDialogUi
 			title.SetText(m_Action.GetTitle());
 		m_wHint = TextWidget.Cast(root.FindAnyWidget("Hint"));
 		ImageWidget picture = ImageWidget.Cast(root.FindAnyWidget("Picture"));
-		if (!picture || !picture.LoadImageTexture(0, m_Action.GetPicture()))
+		RenderTargetWidget live = RenderTargetWidget.Cast(root.FindAnyWidget("Live"));
+		ResourceName lit = m_Action.GetLitPicture();
+		if (live)
+			live.SetVisible(m_Action.m_bCamera);
+		if (m_Action.m_bCamera && live && m_Context)
+		{
+			m_Camera = new R3D_PanelCamera(m_Action, m_Context, live);
+			picture.SetVisible(false);
+			lit = "";	// the switches move: the cut-outs would no longer fit
+		}
+		else if (!picture || !picture.LoadImageTexture(0, m_Action.GetPicture()))
 			Print("R3D_ControlPanelDialog: no picture for " + m_Action.GetTitle(), LogLevel.WARNING);
 		else
 			picture.SetImage(0);
@@ -206,7 +235,7 @@ class R3D_ControlPanelDialog : SCR_ConfigurableDialogUi
 				Print(string.Format("R3D_ControlPanelDialog: %1 needs a context %2 with one action", control.m_sCaption, control.m_sContext), LogLevel.WARNING);
 				continue;
 			}
-			m_aViews.Insert(new R3D_PanelControlView(this, control, m_Action.GetLitPicture(), controls, WIDTH, HEIGHT));
+			m_aViews.Insert(new R3D_PanelControlView(this, control, lit, controls, WIDTH, HEIGHT));
 		}
 		if (!m_aViews.IsEmpty() && GetGame().GetInputManager().GetLastUsedInputDevice() == EInputDeviceType.GAMEPAD)
 			GetGame().GetWorkspace().SetFocusedWidget(m_aViews[0].GetButton());
@@ -217,6 +246,7 @@ class R3D_ControlPanelDialog : SCR_ConfigurableDialogUi
 	{
 		if (s_Open == this)
 			s_Open = null;
+		m_Camera = null;
 		super.OnMenuClose();
 	}
 

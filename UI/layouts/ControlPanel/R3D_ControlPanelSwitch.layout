@@ -41,6 +41,19 @@ FrameWidgetClass {
    Color 1 1 1 0.004
    style BackgroundDefault
   }
+  ImageWidgetClass "{6A11C0A1AD000134}" {
+   Name "Plate"
+   Slot FrameWidgetSlot "{6A11C0A1AD000133}" {
+    SizeX 60
+    OffsetRight -60
+    SizeY 28
+    OffsetBottom -28
+   }
+   "Is Visible" 0
+   "Z Order" 4
+   "Ignore Cursor" 1
+   Color 0.01 0.011 0.012 0.8
+  }
   TextWidgetClass "{6A11C0A1AD00012C}" {
    Name "Caption"
    Slot FrameWidgetSlot "{6A11C0A1AD00012A}" {
