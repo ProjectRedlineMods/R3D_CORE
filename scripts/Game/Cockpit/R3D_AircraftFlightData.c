@@ -4,6 +4,8 @@
 //!   {TIME} hh:mm:ss  {IAS} {GS} kt  {ALT} {RALT} ft  {VS} ft/min  {HDG} 000-359  {PITCH} {ROLL} deg  {G} load factor
 //!   {RPMn} % of max RPM  {NPn} prop RPM  {BLADEn} blade angle deg  {LOADn} prop load %  {ENGn} RUN/OFF  (n = engine 1..)
 //!   {GEAR} DOWN/UP  {FLAPS} flap deflection deg  {PWR} {APU} ON/OFF  {SIG_Name} any vehicle signal
+//!   {FUELn} fuel in tank n (1.., in the order of the fuel manager), {FUEL} in all tanks, lb;  {FUELKGn} {FUELKG} the same in kg
+//!   {TRIMPITCH} {TRIMROLL} {TRIMYAW} trim in % of its limit, positive nose up, roll right, nose right
 //!   {KMH} km/h  {ALTM} {RALTM} m  {VSMS} m/s  {ACC} acceleration along the nose, m/s2
 //!   {AIMRNG} m  {AIMRNG_KM} km  {AIMRNG_HM} hundreds of metres: range to the gun pipper's impact point (R3D_HUDGunPipper;
 //!   no value while it has none)
@@ -288,6 +290,43 @@ class R3D_AircraftFlightData
 		return Num(v, decimals, def);
 	}
 
+	protected ADM_AirplaneInput m_Input;
+
+	protected float Trim(ADM_InputType type)
+	{
+		if (!m_Input)
+			m_Input = ADM_AirplaneInput.Cast(m_Owner.FindComponent(ADM_AirplaneInput));
+		if (!m_Input)
+			return 0;
+		return m_Input.GetTrim(type) * 100;
+	}
+
+	protected const float KG_PER_LITRE = 0.8;	// jet fuel, as R3D_AircraftMassComponent
+	protected SCR_FuelManagerComponent m_FuelManager;
+	protected ref array<BaseFuelNode> m_aFuelNodes;
+
+	//! Litres in the tank whose number stands after the first "from" letters of the field, in all tanks without a number
+	protected float FuelLitres(string f, int from, out bool ok)
+	{
+		if (!m_aFuelNodes)
+		{
+			m_aFuelNodes = {};
+			m_FuelManager = SCR_FuelManagerComponent.Cast(m_Owner.FindComponent(SCR_FuelManagerComponent));
+			if (m_FuelManager)
+				m_FuelManager.GetFuelNodesList(m_aFuelNodes);
+		}
+		ok = m_FuelManager != null;
+		if (!ok)
+			return 0;
+		if (f.Length() == from)
+			return m_FuelManager.GetTotalFuel();
+		int tank = f.Substring(from, f.Length() - from).ToInt() - 1;
+		ok = m_aFuelNodes.IsIndexValid(tank) && m_aFuelNodes[tank];
+		if (!ok)
+			return 0;
+		return m_aFuelNodes[tank].GetFuel();
+	}
+
 	//! Engine index (0-based) of a per engine field such as RPM2, -1 if that engine is missing, -2 if not an engine field
 	int EngineIndex(string f, out int kind)
 	{
@@ -383,6 +422,16 @@ class R3D_AircraftFlightData
 			return m_Owner.GetYawPitchRoll()[2];
 		if (f == "FLAPS")
 			return SignalValue("FlapDeflection");
+		if (f == "TRIMPITCH")
+			return Trim(ADM_InputType.Elevator);
+		if (f == "TRIMROLL")
+			return Trim(ADM_InputType.Aileron);
+		if (f == "TRIMYAW")
+			return Trim(ADM_InputType.Rudder);
+		if (f.StartsWith("FUELKG"))
+			return FuelLitres(f, 6, ok) * KG_PER_LITRE;
+		if (f.StartsWith("FUEL"))
+			return FuelLitres(f, 4, ok) * KG_PER_LITRE * 2.20462;
 		if (f.StartsWith("SIG_"))
 			return SignalValue(f.Substring(4, f.Length() - 4));
 

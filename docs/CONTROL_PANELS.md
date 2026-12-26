@@ -53,7 +53,24 @@ A dial that follows a level, such as a dimmer, uses `m_sLevelSignal` instead of 
 
 The bone must be in both the aircraft model and the panel model, and in the bone list of the anim graph (`.agr`). A bone missing from that list stays still without an error.
 
+A gauge needle works the same way: `R3D_InstrumentSignalsComponent` turns flight values into signals, and `AnimVariables` hands them to the graph.
+
 The close-up has no light of its own. By day the exposure follows the daylight. At night only what glows can be seen, so give the panel a lighting level.
+
+## Trim
+
+`R3D_TrimStepAction` moves the trim of one axis by a step, so that players without a joystick can trim from the panel. Add one action per direction, each in its own context:
+
+| Setting | Meaning |
+|---|---|
+| `m_eAxis` | Elevator, Aileron or Rudder |
+| `m_fStep` | Step per use as a share of the full trim (0.05). Negative goes the other way: nose down, left wing down or nose left |
+
+Only a pilot can use it. The prompt shows the trim in percent. The trim keys and joystick switches go on working and move the same trim, and every player sees it.
+
+## Readouts
+
+A display on a panel is an `R3D_MFDComponent` with its own small screen model. Besides the flight fields its text can show fuel and trim: `{FUEL}` (total, lb), `{FUEL1}` and up (one tank), `{FUELKG}` and `{FUELKG1}` (kg), and `{TRIMPITCH}`, `{TRIMROLL}`, `{TRIMYAW}` (percent). The tanks count in the order of the fuel manager. The R3D_C130 overhead fuel panel is the example.
 
 ## Panel lighting
 

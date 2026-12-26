@@ -466,6 +466,67 @@ class ADM_AirplaneInput : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! Server: a trim switch in the cockpit was clicked. The trim is kept where the aircraft is simulated, so the step goes
+	//! there; from there it comes back to everyone with the levers. type: Elevator, Aileron or Rudder, step: share of the
+	//! larger limit, positive like the trim switches of a joystick.
+	void StepTrim(ADM_InputType type, float step)
+	{
+		if (!Replication.IsServer())
+			return;
+		if (m_RplComponent && !m_RplComponent.IsOwner())
+			Rpc(RpcDo_StepTrim, type, step);
+		else
+			RpcDo_StepTrim(type, step);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
+	protected void RpcDo_StepTrim(ADM_InputType type, float step)
+	{
+		Physics physics = GetOwner().GetPhysics();
+		if (physics && !physics.IsActive())
+			physics.SetActive(true);	// see UpdateTrimSwitches
+
+		array<ADM_ControlSurface> surfaces = {};
+		GetControlSurfaces(surfaces);
+		foreach (ADM_ControlSurface surface : surfaces)
+		{
+			if (surface.m_Type == type)
+				surface.MoveTrim(step, ADM_ControlSurface.TRIM_SWITCH_TIME);
+		}
+	}
+
+	//! Trimmed angle now as a share of the limit on its side, -1..1 (0: neutral or no such surface). Where the aircraft is
+	//! not simulated it is the shared value, which follows at most 5 times a second.
+	float GetTrim(ADM_InputType type)
+	{
+		bool shared = m_RplComponent && !m_RplComponent.IsOwner();
+		array<ADM_ControlSurface> surfaces = {};
+		GetControlSurfaces(surfaces);
+		foreach (int i, ADM_ControlSurface surface : surfaces)
+		{
+			if (surface.m_Type != type)
+				continue;
+			float zero = surface.m_fZeroAngle;
+			if (shared)
+			{
+				zero = 0;
+				if (m_aSharedSurfaceZero && m_aSharedSurfaceZero.IsIndexValid(i))
+					zero = m_aSharedSurfaceZero[i];
+			}
+			float limit = surface.m_fMaxAngle;
+			if (zero < 0)
+				limit = surface.m_fMinAngle;
+			if (limit == 0)
+				return 0;
+			float trim = Math.AbsFloat(zero / limit);
+			if ((zero < 0) != surface.m_bInvertInput)
+				trim = -trim;
+			return trim;
+		}
+		return 0;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	// Reverse thrust (engines with ADM_EngineComponent.m_fReverseThrust): the throttle goes below 0, to -1 at full reverse,
 	// only while a wheel touches the ground
 	[Attribute(defvalue: "0.4", params: "0 3 0.05", uiwidget: UIWidgets.Slider, desc: "Seconds to hold the throttle back at idle before it goes into reverse")]
