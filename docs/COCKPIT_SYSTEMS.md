@@ -39,6 +39,8 @@ Each release gives every guided projectile that sees the flares one chance (`m_f
 
     R3D_DecoyFlareComponent.GetOnDecoyed().Insert(OnDecoyed);	// (IEntity projectile, IEntity aircraft, vector flare), on the server
 
+Each `R3D_DecoyLauncher` has a place and a speed in model space, and every release lets one flare go from each launcher, so set `m_iLoad` to the number of releases times the number of launchers. The look is `Particles/Vehicle/R3D_Decoy_Flare.ptc` with `R3D_Decoy_Smoke.emat`, the same for every aircraft; an aircraft can name its own in `m_sEffect`. About 75 flares burning at once took the frame rate from 230 to 117 in the test.
+
 Aircraft on autopilot without a player in a pilot seat use AUTO, whatever the knob says. Flares only leave the aircraft in flight with power on. Flares are loaded again after 30 s parked with engines and power off. Fields: `{DECOYS}`, `{DECOYMODE}`, `{DECOY}`.
 
 ## Fuel dump: `R3D_FuelDumpComponent`
