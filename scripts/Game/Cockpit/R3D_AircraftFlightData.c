@@ -7,6 +7,8 @@
 //!   {KMH} km/h  {ALTM} {RALTM} m  {VSMS} m/s  {ACC} acceleration along the nose, m/s2
 //!   {AIMRNG} m  {AIMRNG_KM} km  {AIMRNG_HM} hundreds of metres: range to the gun pipper's impact point (R3D_HUDGunPipper;
 //!   no value while it has none)
+//!   {GRID} map grid of the aircraft, x and z in tens of metres ("0610 2606")
+//!   other fields: asked from the aircraft's R3D_MFDTextComponent systems (e.g. a navigation computer's {INS_1})
 //!   {TAWS} terrain warning text (PULL UP, TERRAIN, SINK RATE, FLY UP or empty; R3D_TerrainAwarenessComponent)
 //!   {RALT} uses the terrain awareness system's down ray when the aircraft has one
 //! A field takes a decimal count after a colon, e.g. {VS:1}.
@@ -24,6 +26,7 @@ class R3D_AircraftFlightData
 	protected float m_fG = 1;
 	protected float m_fAcc;
 	protected float m_fAimRange = -1;
+	protected ref array<R3D_MFDTextComponent> m_aTextSystems;
 
 	//------------------------------------------------------------------------------------------------
 	void R3D_AircraftFlightData(notnull IEntity owner)
@@ -174,6 +177,35 @@ class R3D_AircraftFlightData
 		return v.ToString(-1, decimals);
 	}
 
+	//! Map grid of a position: x and z in tens of metres, "0610 2606"
+	static string Grid(vector p)
+	{
+		return Pad(Math.Floor(p[0] / 10), 4) + " " + Pad(Math.Floor(p[2] / 10), 4);
+	}
+
+	//! A field one of the aircraft's R3D_MFDTextComponent systems supplies
+	protected bool SystemField(string f, out string text)
+	{
+		if (!m_aTextSystems)
+		{
+			m_aTextSystems = {};
+			array<Managed> found = {};
+			m_Owner.FindComponents(R3D_MFDTextComponent, found);
+			foreach (Managed m : found)
+			{
+				R3D_MFDTextComponent c = R3D_MFDTextComponent.Cast(m);
+				if (c)
+					m_aTextSystems.Insert(c);
+			}
+		}
+		foreach (R3D_MFDTextComponent sys : m_aTextSystems)
+		{
+			if (sys && sys.TextField(f, text))
+				return true;
+		}
+		return false;
+	}
+
 	static string Pad(int v, int width)
 	{
 		string s = Math.AbsInt(v).ToString();
@@ -209,6 +241,11 @@ class R3D_AircraftFlightData
 			int hdg = Math.Round(FieldValue(f, okHdg));
 			return Pad(hdg % 360, 3);
 		}
+		if (f == "GRID")
+			return Grid(m_Owner.GetOrigin());
+		string systemText;
+		if (SystemField(f, systemText))
+			return systemText;
 		if (f == "GEAR")
 		{
 			if (m_Controller && !m_Controller.IsGearDeployed())
