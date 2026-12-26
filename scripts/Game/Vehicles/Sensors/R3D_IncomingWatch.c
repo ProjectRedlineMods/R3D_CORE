@@ -9,12 +9,14 @@ class R3D_IncomingRound
 	int m_iSamples;
 	int m_iHoming;		//!< looks in a row that found it steering towards the aircraft
 	bool m_bNear;		//!< still found by the search
+	bool m_bOwn;		//!< was carried by the aircraft that is watching
 }
 
 //! Server: finds guided projectiles on their way to one aircraft, whichever mod they come from. It needs nothing from that
 //! mod: only rounds that fly on the game's own MissileMoveComponent, and how they move. A round counts when it steers (its
 //! path bends or holds up in a way free fall does not) and is heading for the aircraft, two looks in a row. An unguided
-//! rocket falls freely, so it does not count.
+//! rocket falls freely, so it does not count. Nor does a store still on any aircraft, or one of its own after the release:
+//! on the rail it holds up like a round that steers.
 class R3D_IncomingWatch
 {
 	protected static const float SEARCH_TIME = 0.5;		// seconds between searches for new rounds
@@ -104,7 +106,10 @@ class R3D_IncomingWatch
 	{
 		float dt = now - round.m_fTime;
 		vector pos = round.m_Round.GetOrigin();
-		if (dt > LONG_PAUSE)
+		bool carried = round.m_Round.GetParent() != null;
+		if (carried && round.m_Round.GetRootParent() == m_Aircraft.GetRootParent())
+			round.m_bOwn = true;
+		if (carried || round.m_bOwn || dt > LONG_PAUSE)
 		{
 			round.m_vPosition = pos;
 			round.m_fTime = now;
