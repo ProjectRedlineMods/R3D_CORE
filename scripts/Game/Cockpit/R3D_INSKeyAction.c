@@ -10,7 +10,11 @@ enum R3D_EINSKey
 	DIGIT,		// keypad digit m_iDigit into the scratchpad
 	CLR,		// take back the last digit
 	USE,		// the eight digits become the next waypoint, which is selected
-	SELECT		// side key next to MSN line m_iRow: selects that destination
+	SELECT,		// side key next to MSN line m_iRow: that destination becomes the steerpoint
+	STR_NEXT,	// STR knob: next steerpoint
+	STR_PREV,	// STR knob: previous steerpoint
+	FACK,		// clears the message on the status line
+	DOT			// dot: splits a short grid, "61.280"
 }
 
 //! A key or knob of the navigation computer (R3D_INSComponent) in the cockpit (Arma Reforger mod R3D Core).
@@ -94,18 +98,41 @@ class R3D_INSKeyAction : ScriptedUserAction
 				break;
 			case R3D_EINSKey.USE:
 			{
-				int wpt = m_INS.ServerEnter();
-				if (wpt >= 0)
-					m_Controller.Rpc_Server_SetSignalValue(R3D_INSComponent.SIG_DEST, wpt);
+				m_INS.ServerUse(m_Controller);
 				break;
 			}
 			case R3D_EINSKey.SELECT:
 			{
 				int sel = m_INS.MsnDest(m_iRow);
 				if (sel >= 0)
+				{
 					m_Controller.Rpc_Server_SetSignalValue(R3D_INSComponent.SIG_DEST, sel);
+					m_Controller.Rpc_Server_SetSignalValue(R3D_INSComponent.SIG_STEER, sel);
+				}
 				break;
 			}
+			case R3D_EINSKey.STR_NEXT:
+			case R3D_EINSKey.STR_PREV:
+			{
+				int count = m_INS.GetDestCount();
+				if (count == 0)
+					return;
+				int by = 1;
+				if (m_eKey == R3D_EINSKey.STR_PREV)
+					by = count - 1;
+				int str = m_INS.GetSteer();
+				if (str < 0)
+					str = 0;
+				str = (str + by) % count;
+				m_Controller.Rpc_Server_SetSignalValue(R3D_INSComponent.SIG_STEER, str);
+				break;
+			}
+			case R3D_EINSKey.FACK:
+				m_INS.ServerFack();
+				break;
+			case R3D_EINSKey.DOT:
+				m_INS.ServerDot();
+				break;
 			case R3D_EINSKey.DEST_NEXT:
 			case R3D_EINSKey.DEST_PREV:
 			{
@@ -176,8 +203,8 @@ class R3D_INSKeyAction : ScriptedUserAction
 			case R3D_EINSKey.DIGIT:
 				if (!power)
 					return "INS off";
-				if (m_INS.GetPad().Length() >= R3D_INSComponent.PAD)
-					return "Eight digits typed: USE or CLR";
+				if (!m_INS.PadRoom())
+					return "Grid full: USE or CLR";
 				break;
 			case R3D_EINSKey.CLR:
 				if (m_INS.GetPad().IsEmpty())
@@ -186,8 +213,23 @@ class R3D_INSKeyAction : ScriptedUserAction
 			case R3D_EINSKey.USE:
 				if (!power)
 					return "INS off";
-				if (m_INS.GetPad().Length() < R3D_INSComponent.PAD)
-					return "Type a grid: eight digits";
+				if (m_INS.GetPad().IsEmpty())
+					return "Type a grid, or a destination number";
+				break;
+			case R3D_EINSKey.FACK:
+				if (m_INS.GetMsg().IsEmpty())
+					return "No message";
+				break;
+			case R3D_EINSKey.DOT:
+				if (!power)
+					return "INS off";
+				if (!m_INS.DotFits())
+					return "Dot after one to four digits";
+				break;
+			case R3D_EINSKey.STR_NEXT:
+			case R3D_EINSKey.STR_PREV:
+				if (m_INS.GetDestCount() == 0)
+					return "No destinations";
 				break;
 			case R3D_EINSKey.SELECT:
 				if (m_INS.GetPage() != R3D_EINSPage.MSN)
@@ -214,14 +256,18 @@ class R3D_INSKeyAction : ScriptedUserAction
 			case R3D_EINSKey.MODE_BACK: outName = "INS mode: " + ModeName(m_INS.GetMode()); return true;
 			case R3D_EINSKey.DIGIT: outName = "INS key " + m_iDigit.ToString(); return true;
 			case R3D_EINSKey.CLR: outName = "INS clear last digit"; return true;
-			case R3D_EINSKey.USE: outName = "INS use the typed grid as a waypoint"; return true;
+			case R3D_EINSKey.USE: outName = "INS use: grid to waypoint, number to steerpoint"; return true;
+			case R3D_EINSKey.STR_NEXT: outName = "INS steerpoint: " + m_INS.DestName(m_INS.GetSteer()); return true;
+			case R3D_EINSKey.STR_PREV: outName = "INS steerpoint: " + m_INS.DestName(m_INS.GetSteer()); return true;
+			case R3D_EINSKey.FACK: outName = "INS acknowledge message"; return true;
+			case R3D_EINSKey.DOT: outName = "INS dot (short grid)"; return true;
 			case R3D_EINSKey.SELECT:
 			{
 				string dest = m_INS.DestName(m_INS.MsnDest(m_iRow));
 				if (dest.IsEmpty())
 					outName = "INS select destination";
 				else
-					outName = "INS select " + dest;
+					outName = "INS steer to " + dest;
 				return true;
 			}
 		}

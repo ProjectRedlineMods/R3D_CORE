@@ -11,6 +11,8 @@
 //! MARK (once set), up to three typed waypoints WPT1..WPT3 and the world's airfields (R3D_Airfields). Positions are map
 //! grids: x and z in tens of metres. The keypad types eight digits into the scratchpad (bottom line); USE stores them as
 //! the next waypoint and selects it, CLR takes back the last digit. The scratchpad is kept by the server.
+//! A dot splits a short grid ("61.280" = 0061 0280). One or two digits and USE make that destination number the active
+//! steerpoint, as does the STR knob. Messages (WPT1 STORED, ENTRY ERROR) stand on the status line until FACK.
 //! The text is built on each machine from replicated state; nothing runs on a dedicated server but the alignment.
 [ComponentEditorProps(category: "R3D/Aircraft", description: "Navigation computer: alignment, present position, destinations and steering as MFD text {INS_1}..{INS_8}")]
 class R3D_INSComponentClass : R3D_AircraftFrameComponentClass
@@ -39,6 +41,7 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 	static const string SIG_MODE = "INSMode";
 	static const string SIG_PAGE = "INSPage";
 	static const string SIG_DEST = "INSDest";
+	static const string SIG_STEER = "INSSteer";	// active steerpoint: STR page and the MSN mark
 	static const int MODES = 4;
 	static const int PAGES = 5;
 	static const int LINES = 8;
@@ -70,6 +73,8 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 	protected vector m_vMark;
 	[RplProp()]
 	protected string m_sPad;	// digits typed so far
+	[RplProp()]
+	protected string m_sMsg;	// message on the status line until FACK
 	[RplProp()]
 	protected vector m_vWpt0;
 	[RplProp()]
@@ -146,6 +151,21 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 		return Sig(SIG_DEST, 31) % n;
 	}
 
+	//! Active steerpoint, kept inside the list
+	int GetSteer()
+	{
+		Destinations();
+		int n = m_aDestNames.Count();
+		if (n == 0)
+			return -1;
+		return Sig(SIG_STEER, 31) % n;
+	}
+
+	string GetMsg()
+	{
+		return m_sMsg;
+	}
+
 	int GetDestCount()
 	{
 		Destinations();
@@ -170,6 +190,13 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 		if (!Replication.IsServer() || !IsNav())
 			return;
 		m_vMark = GetOwner().GetOrigin();
+		if (!m_bMark)
+		{
+			int at = 0;
+			if (m_bHome)
+				at = 1;
+			ShiftAfterInsert(at);
+		}
 		m_bMark = true;
 		Replication.BumpMe();
 	}
@@ -180,10 +207,26 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 		return m_sPad;
 	}
 
+	//! The keypad can take another digit: eight without a dot, four after it
+	bool PadRoom()
+	{
+		int dot = m_sPad.IndexOf(".");
+		if (dot < 0)
+			return m_sPad.Length() < PAD;
+		return m_sPad.Length() - dot - 1 < 4;
+	}
+
+	//! A dot may follow one to four digits, once
+	bool DotFits()
+	{
+		int n = m_sPad.Length();
+		return n >= 1 && n <= 4 && m_sPad.IndexOf(".") < 0;
+	}
+
 	//! Server: a keypad digit into the scratchpad
 	void ServerDigit(int digit)
 	{
-		if (!Replication.IsServer() || m_sPad.Length() >= PAD || digit < 0 || digit > 9)
+		if (!Replication.IsServer() || !PadRoom() || digit < 0 || digit > 9)
 			return;
 		m_sPad = m_sPad + digit.ToString();
 		Replication.BumpMe();
@@ -199,13 +242,70 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 		Replication.BumpMe();
 	}
 
-	//! Server: USE, the eight digits become the next waypoint. Its index in the destinations, -1 when the pad is not full
-	int ServerEnter()
+	//! Server: the dot key
+	void ServerDot()
 	{
-		if (!Replication.IsServer() || m_sPad.Length() < PAD)
-			return -1;
-		float x = m_sPad.Substring(0, 4).ToInt() * 10 + 5;
-		float z = m_sPad.Substring(4, 4).ToInt() * 10 + 5;
+		if (!Replication.IsServer() || !DotFits())
+			return;
+		m_sPad = m_sPad + ".";
+		Replication.BumpMe();
+	}
+
+	//! Server: FACK, clears the message
+	void ServerFack()
+	{
+		if (!Replication.IsServer() || m_sMsg.IsEmpty())
+			return;
+		m_sMsg = "";
+		Replication.BumpMe();
+	}
+
+	//! Server: USE. A grid (eight digits, or two parts split by a dot) becomes the next waypoint and the steerpoint;
+	//! one or two digits pick that destination number as the steerpoint. Sets the signals itself.
+	void ServerUse(ADM_AirplaneControllerComponent controller)
+	{
+		if (!Replication.IsServer() || !controller || m_sPad.IsEmpty())
+			return;
+		string pad = m_sPad;
+		m_sPad = "";
+		int dot = pad.IndexOf(".");
+		string east = "";
+		string north = "";
+		if (dot >= 0)
+		{
+			east = pad.Substring(0, dot);
+			north = pad.Substring(dot + 1, pad.Length() - dot - 1);
+		}
+		else if (pad.Length() == PAD)
+		{
+			east = pad.Substring(0, 4);
+			north = pad.Substring(4, 4);
+		}
+		else if (pad.Length() <= 2)
+		{
+			int number = pad.ToInt();
+			Destinations();
+			if (number < 1 || number > m_aDestNames.Count())
+			{
+				m_sMsg = "NO DEST " + pad;
+			}
+			else
+			{
+				controller.Rpc_Server_SetSignalValue(SIG_STEER, number - 1);
+				controller.Rpc_Server_SetSignalValue(SIG_DEST, number - 1);
+				m_sMsg = "STR " + pad + " " + m_aDestNames[number - 1];
+			}
+			Replication.BumpMe();
+			return;
+		}
+		if (east.IsEmpty() || north.IsEmpty() || east.Length() > 4 || north.Length() > 4)
+		{
+			m_sMsg = "ENTRY ERROR";
+			Replication.BumpMe();
+			return;
+		}
+		float x = east.ToInt() * 10 + 5;
+		float z = north.ToInt() * 10 + 5;
 		vector p = Vector(x, GetOwner().GetWorld().GetSurfaceY(x, z), z);
 		int slot = m_iWptNext;
 		if (slot == 0)
@@ -219,10 +319,29 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 			next = 0;
 		m_iWptNext = next;
 		m_iWpts = Math.Min(m_iWpts + 1, WPTS);
-		m_sPad = "";
+		m_sMsg = "WPT" + (slot + 1).ToString() + " STORED";
 		Replication.BumpMe();
 		Destinations();
-		return WptIndex(slot);
+		int index = WptIndex(slot);
+		controller.Rpc_Server_SetSignalValue(SIG_STEER, index);
+		controller.Rpc_Server_SetSignalValue(SIG_DEST, index);
+	}
+
+	//! Server: a destination goes in at index at; the selected destination and steerpoint keep pointing at the same entry
+	protected void ShiftAfterInsert(int at)
+	{
+		ADM_AirplaneControllerComponent controller = R3D_CrewAccess.ControllerOf(GetOwner());
+		if (!controller)
+			return;
+		Destinations();
+		if (m_aDestNames.IsEmpty())
+			return;
+		float dest = controller.GetSetSignal(SIG_DEST, -1);
+		if (dest >= at)
+			controller.Rpc_Server_SetSignalValue(SIG_DEST, dest + 1);
+		float steer = controller.GetSetSignal(SIG_STEER, -1);
+		if (steer >= at)
+			controller.Rpc_Server_SetSignalValue(SIG_STEER, steer + 1);
 	}
 
 	//! Index of waypoint slot in the destinations
@@ -266,7 +385,7 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 	//! First destination shown on the MSN page: the group of three that holds the selected one
 	protected int MsnFirst()
 	{
-		int dest = GetDest();
+		int dest = GetSteer();
 		if (dest < 0)
 			return 0;
 		int group = dest / MSN_ROWS;
@@ -278,6 +397,8 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 	{
 		if (m_sPad.IsEmpty())
 			return "[         ]";
+		if (m_sPad.IndexOf(".") >= 0)
+			return "[" + m_sPad + "]";
 		string t = "";
 		for (int i = 0; i < PAD; i++)
 		{
@@ -324,6 +445,8 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 		if (m_fAlign >= 1 && Replication.IsServer())
 		{
 			m_bAligned = true;
+			if (!m_bHome)
+				ShiftAfterInsert(0);
 			m_bHome = true;
 			m_vHome = owner.GetOrigin();
 			Replication.BumpMe();
@@ -472,6 +595,7 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 		bool nav = IsNav();
 		vector here = GetOwner().GetOrigin();
 		int dest = GetDest();
+		int steer = GetSteer();
 		int page = GetPage();
 		string none = "---- ----";
 		bool okV;
@@ -527,17 +651,17 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 		}
 		else if (page == R3D_EINSPage.STR)
 		{
-			if (dest < 0)
+			if (steer < 0)
 			{
 				Put(0, "STEER  NO DEST");
 			}
 			else
 			{
-				Put(0, "STEER  " + m_aDestNames[dest]);
+				Put(0, "STEER  " + m_aDestNames[steer]);
 				if (nav)
 				{
-					float d = vector.DistanceXZ(here, m_aDestPos[dest]);
-					int brg = Bearing(here, m_aDestPos[dest]);
+					float d = vector.DistanceXZ(here, m_aDestPos[steer]);
+					int brg = Bearing(here, m_aDestPos[steer]);
 					Put(1, "BRG   " + Pad3(brg));
 					Put(2, "DIST  " + Dist(d));
 					if (gsMs > 5)
@@ -571,13 +695,16 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 			for (int k = 0; k < MSN_ROWS && first + k < n; k++)
 			{
 				string mark = "  ";
-				if (first + k == dest)
+				if (first + k == steer)
 					mark = "> ";
 				Put(2 * k, mark + (first + k + 1).ToString() + " " + m_aDestNames[first + k]);
 				Put(2 * k + 1, "     " + Grid(m_aDestPos[first + k]));
 			}
 		}
-		Put(6, Status());
+		if (m_sMsg.IsEmpty())
+			Put(6, Status());
+		else
+			Put(6, m_sMsg);
 		Put(7, PadLine());
 	}
 }
