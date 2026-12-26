@@ -85,6 +85,8 @@ class R3D_ToggleAircraftEngineAction : ScriptedUserAction
 				why = "#R3D-UI_EngineDamaged";
 			else if (!engine.HasFuel())
 				why = "#R3D-UI_NoFuel";
+			else if (R3D_EngineFireComponent.IsCutOff(GetOwner(), engine.GetIndex()))
+				why = "Fire handle pulled";
 			else
 			{
 				why = "";

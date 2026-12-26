@@ -68,6 +68,16 @@ class R3D_IncomingWatch
 		}
 	}
 
+	//! The rounds that steer towards the aircraft now
+	void GetHoming(notnull array<IEntity> rounds)
+	{
+		foreach (R3D_IncomingRound round : m_aRounds)
+		{
+			if (round.m_Round && round.m_iHoming >= 2)
+				rounds.Insert(round.m_Round);
+		}
+	}
+
 	protected bool AddRound(IEntity e)
 	{
 		if (!e.FindComponent(MissileMoveComponent))

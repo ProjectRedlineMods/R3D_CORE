@@ -1,0 +1,50 @@
+EffectDef {
+ Version 2
+ Emitters {
+  EmitterDef mist {
+   ShapeType Sphere
+   ShapeSize 0.15 0.15 1.2
+   MaxNum 340
+   BirthRate 160
+   BirthRateRND 0.1
+   BirthRateVel 0
+   Offset 0 0 0
+   Angles 180 0 0
+   LocalTransform 0
+   LodMin 0
+   LodMax 3
+   Material "{C6F4DCD7DC66D027}Particles/_Materials/Gas/Smoke_Weapons_01.emat"
+   SizeMultiplier 1
+   SizeRND 0.3
+   CenterY 0
+   RotMultiplier 15
+   RandomRotDir 1
+   RandomAngle 1
+   Velocity 2
+   VelocityRND 1
+   VelAffect 0.1
+   AirResistance 1.5
+   AirResistanceRND 0.3
+   WindInfluence 0.6
+   GravityMultiply 0.08
+   GravityMultiplyRND 0.03
+   AnimOnce 1
+   AnimFPS 12
+   RandomFrame 0
+   Lifetime 1.6
+   LifetimeRND 0.4
+   Color {
+    0 1 1 1 1 1 1 1
+   }
+   Alpha {
+    0 0.8 0.3 0.55 0.7 0.25 1 0
+   }
+   RotationSpeed {
+    0 1 1 0
+   }
+   Size {
+    0 0.6 0.3 2 1 4.5
+   }
+  }
+ }
+}

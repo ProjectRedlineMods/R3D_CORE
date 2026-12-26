@@ -241,7 +241,23 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 
 	protected bool IsWatched()
 	{
-		return m_iPilot > 0;
+		return m_iPilot > 0 || m_bWatchAlways;
+	}
+	protected bool m_bWatchAlways;
+
+	//! Server: look for guided projectiles without a player at the controls too (R3D_DecoyFlareComponent, for AI crews)
+	void WatchWithoutPlayer(bool on)
+	{
+		if (on && !IsWatched() && m_Watch)
+			m_Watch.Reset();	// what it saw before it was switched off has passed
+		m_bWatchAlways = on;
+	}
+
+	//! Server: the guided projectiles on their way to the aircraft now
+	void GetIncoming(notnull array<IEntity> rounds)
+	{
+		if (m_Watch && IsWatched() && IsWorking())
+			m_Watch.GetHoming(rounds);
 	}
 
 	//! What is not reported by itself

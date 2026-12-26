@@ -800,6 +800,17 @@ class R3D_AutopilotLanding : R3D_AutopilotTaxi
 			return vel.Length() * 3.6 * EasFactor();
 		return (vel + m_Sim.GetWindVector()).Length() * 3.6 * EasFactor();
 	}
+
+	//! The speed flown now as the autopilot counts it (m_bAirspeedSpeeds), km/h: give it to EngageHold to keep it
+	float GetFlownSpeed()
+	{
+		Physics ph = GetOwner().GetPhysics();
+		if (!ph)
+			return 0;
+		if (m_bAirspeedSpeeds)
+			return ApproachAirKmh(ph.GetVelocity());
+		return ph.GetVelocity().Length() * 3.6;
+	}
 	protected string m_sUnstable;	// why, the last time it was
 
 	//! Stabilised approach, the last 150 m down a captured glide path: why it is not ("" when it is)

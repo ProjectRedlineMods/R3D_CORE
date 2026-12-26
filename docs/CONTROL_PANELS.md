@@ -49,6 +49,8 @@ With `m_bCamera` on, the close-up shows the real panel through a second camera, 
 
 Each switch needs a bone of its own to move. Add `R3D_SwitchMotionComponent` to the aircraft: per switch the state it follows (as in `R3D_PanelControl`) and a signal that becomes 1 while it is on. In `AnimVariables` pass that signal to the anim graph, which turns the bone (`C130_surfaces.agf`, nodes `Switch...`).
 
+An anim graph takes at most 128 variables: the game crashed on spawn with 153. A smoothed switch costs two, so let on/off switches share one: give them the same motion signal and a bit each (`m_iBit`, 0 to 15), pass it as an Int variable and read it with `isbitset(SwitchBits, 3)`.
+
 A dial that follows a level, such as a dimmer, uses `m_sLevelSignal` instead of a state: its signal then runs from 0 to 1 with the level, and `m_fLevelDefault` counts until someone turns it (0.5).
 
 The bone must be in both the aircraft model and the panel model, and in the bone list of the anim graph (`.agr`). A bone missing from that list stays still without an error.
@@ -71,6 +73,10 @@ Only a pilot can use it. The prompt shows the trim in percent. The trim keys and
 ## Readouts
 
 A display on a panel is an `R3D_MFDComponent` with its own small screen model. Besides the flight fields its text can show fuel and trim: `{FUEL}` (total, lb), `{FUEL1}` and up (one tank), `{FUELKG}` and `{FUELKG1}` (kg), and `{TRIMPITCH}`, `{TRIMROLL}`, `{TRIMYAW}` (percent). The tanks count in the order of the fuel manager. The R3D_C130 overhead fuel panel is the example.
+
+## Pages on a screen
+
+A screen with more than one page can be switched by the crew: add an `R3D_MFDPageAction` with the slot of the screen in `m_sSlot`. `m_iPage` -1 goes to the next page, another number to that page. Every player sees the page that was chosen. The systems behind the panels are in [COCKPIT_SYSTEMS.md](COCKPIT_SYSTEMS.md).
 
 ## Panel lighting
 

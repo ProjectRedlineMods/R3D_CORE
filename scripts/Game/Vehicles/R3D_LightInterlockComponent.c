@@ -3,8 +3,8 @@ class R3D_LightInterlockComponentClass : ScriptComponentClass
 {
 }
 
-//! Authority-side interlock: while any signal is above m_fMaxValue the light type is forced off. If it was on (or
-//! switched on meanwhile), it comes back on once every signal is within the limit again. Light state replicates
+//! Authority-side interlock: while any signal is above m_fMaxValue the light type is forced off. If it was on, it
+//! comes back on once every signal is within the limit again; a click of its switch meanwhile turns that round. Light state replicates
 //! through the light manager, so only the server checks.
 class R3D_LightInterlockComponent : ScriptComponent
 {
@@ -16,6 +16,9 @@ class R3D_LightInterlockComponent : ScriptComponent
 
 	[Attribute("5", desc: "Highest signal value that still allows the lights, e.g. 5 deg of a gear that reads 0 down and 90 up")]
 	protected float m_fMaxValue;
+
+	[Attribute("", desc: "Vehicle signal of a crew switch (R3D_SignalToggleAction) that holds the lights off too while it is on; empty for none")]
+	protected string m_sOffSignal;
 
 	[Attribute("0.25", desc: "Seconds between checks")]
 	protected float m_fCheckInterval;
@@ -29,6 +32,9 @@ class R3D_LightInterlockComponent : ScriptComponent
 	//! True while the interlock lets the lights work
 	bool IsAllowed()
 	{
+		if (!m_sOffSignal.IsEmpty() && R3D_SignalToggleAction.IsOn(R3D_CrewAccess.ControllerOf(GetOwner()), m_Signals, m_sOffSignal))
+			return false;
+
 		if (!m_Signals || !m_aSignals)
 			return true;
 
@@ -59,7 +65,7 @@ class R3D_LightInterlockComponent : ScriptComponent
 		{
 			if (on)
 			{
-				m_bWanted = true;
+				m_bWanted = !m_bWanted;	// first the light that was on, then each click of the crew
 				m_Lights.SetLightsState(m_eLightType, false);
 			}
 			return;
@@ -68,8 +74,7 @@ class R3D_LightInterlockComponent : ScriptComponent
 		if (m_bWanted)
 		{
 			m_bWanted = false;
-			if (!on)
-				m_Lights.SetLightsState(m_eLightType, true);
+			m_Lights.SetLightsState(m_eLightType, !on);	// on already: the crew has clicked since the last look
 		}
 	}
 
