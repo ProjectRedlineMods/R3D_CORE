@@ -57,6 +57,17 @@ class R3D_LadderBoarding
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! An ejection has been accepted and the seat is about to leave
+	static bool IsEjecting(IEntity seatOwner)
+	{
+		IEntity aircraft = SCR_EntityHelper.GetMainParent(seatOwner, true);
+		if (!aircraft)
+			return false;
+		R3D_EjectionSeatComponent seats = R3D_EjectionSeatComponent.Cast(aircraft.FindComponent(R3D_EjectionSeatComponent));
+		return seats && seats.IsLaunching();
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! The quick way out: to the foot of the ladder, or beside the aircraft when that is taken or in the ground (the game
 	//! itself would then look for room on top of the aircraft)
 	static bool LeaveQuickly(notnull ChimeraCharacter character, int door)
@@ -140,12 +151,18 @@ class R3D_LadderGetInAction : SCR_GetInUserAction
 class R3D_LadderGetOutAction : SCR_GetOutAction
 {
 	//------------------------------------------------------------------------------------------------
+	override bool CanBePerformedScript(IEntity user)
+	{
+		return super.CanBePerformedScript(user) && !R3D_LadderBoarding.IsEjecting(GetOwner());
+	}
+
+	//------------------------------------------------------------------------------------------------
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
 		ChimeraCharacter character = ChimeraCharacter.Cast(pUserEntity);
 		if (!pOwnerEntity || !character || !character.GetCompartmentAccessComponent() || !GetCompartmentSlot())
 			return;
-		if (!character.GetCharacterController() || character.GetCharacterController().IsUnconscious())
+		if (!character.GetCharacterController() || character.GetCharacterController().IsUnconscious() || R3D_LadderBoarding.IsEjecting(pOwnerEntity))
 			return;
 		int door = Math.Max(GetRelevantDoorIndex(character), 0);
 		if (R3D_LadderBoarding.CanClimb(pOwnerEntity, door) && character.GetCompartmentAccessComponent().CanGetOutVehicleViaDoor(door))
@@ -158,6 +175,12 @@ class R3D_LadderGetOutAction : SCR_GetOutAction
 //! Jump Out of an aircraft with a ladder: always the quick way, the ladder and the canopy stay as they are
 class R3D_LadderJumpOutAction : SCR_JumpOutAction
 {
+	//------------------------------------------------------------------------------------------------
+	override bool CanBePerformedScript(IEntity user)
+	{
+		return super.CanBePerformedScript(user) && !R3D_LadderBoarding.IsEjecting(GetOwner());
+	}
+
 	//------------------------------------------------------------------------------------------------
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{

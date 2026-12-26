@@ -177,6 +177,16 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 		return m_bCanopyGone;
 	}
 
+	protected static const float LAUNCHING_TIME = 5;	// s
+	protected float m_fCanopyGoneAt = -1000;			// on this machine, s
+
+	//! The canopy has just gone and the seats are on their way: nobody may leave another way now, or the seat would leave
+	//! empty. Ends by itself, so an occupant whose ejection failed can still get out.
+	bool IsLaunching()
+	{
+		return m_bCanopyGone && Now() - m_fCanopyGoneAt < LAUNCHING_TIME;
+	}
+
 	//! Why this character cannot eject now ("" when they can)
 	string WhyNoEject(IEntity character)
 	{
@@ -453,6 +463,8 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 	//! Every machine, as the canopy goes. Someone who joins later does not see the particles.
 	protected void OnCanopyChanged()
 	{
+		if (m_bCanopyGone)
+			m_fCanopyGoneAt = Now();
 		if (!m_bCanopyGone || m_sCanopyEffect.IsEmpty() || System.IsConsoleApp() || (!m_bStateShown && !Replication.IsServer()))
 			return;
 		ParticleEffectEntitySpawnParams spawn = new ParticleEffectEntitySpawnParams();
