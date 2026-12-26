@@ -7,6 +7,8 @@
 //!   {KMH} km/h  {ALTM} {RALTM} m  {VSMS} m/s  {ACC} acceleration along the nose, m/s2
 //!   {AIMRNG} m  {AIMRNG_KM} km  {AIMRNG_HM} hundreds of metres: range to the gun pipper's impact point (R3D_HUDGunPipper;
 //!   no value while it has none)
+//!   {GRID} map grid of the aircraft, x and z in tens of metres ("0610 2606")
+//!   {INS_1} .. {INS_8} the lines of the navigation computer's screen (R3D_INSComponent)
 //!   {TAWS} terrain warning text (PULL UP, TERRAIN, SINK RATE, FLY UP or empty; R3D_TerrainAwarenessComponent)
 //!   {RALT} uses the terrain awareness system's down ray when the aircraft has one
 //! A field takes a decimal count after a colon, e.g. {VS:1}.
@@ -24,6 +26,7 @@ class R3D_AircraftFlightData
 	protected float m_fG = 1;
 	protected float m_fAcc;
 	protected float m_fAimRange = -1;
+	protected R3D_INSComponent m_INS;
 
 	//------------------------------------------------------------------------------------------------
 	void R3D_AircraftFlightData(notnull IEntity owner)
@@ -208,6 +211,16 @@ class R3D_AircraftFlightData
 			bool okHdg;
 			int hdg = Math.Round(FieldValue(f, okHdg));
 			return Pad(hdg % 360, 3);
+		}
+		if (f == "GRID")
+			return R3D_INSComponent.Grid(m_Owner.GetOrigin());
+		if (f.StartsWith("INS_"))
+		{
+			if (!m_INS)
+				m_INS = R3D_INSComponent.Cast(m_Owner.FindComponent(R3D_INSComponent));
+			if (!m_INS)
+				return "";
+			return m_INS.Field(f);
 		}
 		if (f == "GEAR")
 		{
