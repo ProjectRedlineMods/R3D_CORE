@@ -4,7 +4,6 @@
 class R3D_PanelCamera
 {
 	static const int INDEX = 7;	// world camera: 6 is the seeker screen, 8 the scopes
-	static const float NEAR = 0.03;
 	static const float FAR = 30;	// the panel, and what shows past its edge
 	static const int MAX_FPS = 30;	// the window keeps its last picture in between; saves most of the cost, a lower resolution did not
 	static const int HDR_PRIORITY = 16;
@@ -25,7 +24,7 @@ class R3D_PanelCamera
 		m_vEye = m_Aircraft.CoordToLocal(context.GetOrigin()) + action.m_vCameraOffset;
 		BaseWorld world = m_Aircraft.GetWorld();
 		world.SetCameraType(INDEX, CameraType.PERSPECTIVE);
-		world.SetCameraNearPlane(INDEX, NEAR);
+		world.SetCameraNearPlane(INDEX, action.m_fCameraNear);
 		world.SetCameraFarPlane(INDEX, FAR);
 		world.SetCameraVerticalFOV(INDEX, action.m_fCameraFOV);
 		world.SetCameraPostProcessEffect(INDEX, HDR_PRIORITY, PostProcessEffectType.HDR, HDR);

@@ -45,6 +45,7 @@ With `m_bCamera` on, the close-up shows the real panel through a second camera, 
 | `m_vCameraOffset` | Camera place from the panel's context, in the aircraft's axes (right, up, forward), m |
 | `m_vCameraDirection`, `m_vCameraUp` | Square to the panel, and what is up in the close-up |
 | `m_fCameraFOV` | Vertical field of view, degrees; the window is 2:1 |
+| `m_fCameraNear` | Nothing closer to the camera than this is drawn, m (0.03). Set it past parts that can move in front of the panel, such as throttle levers and the hand on them, and short of the panel's own switches. Check the close-up over the full lever travel |
 
 Each switch needs a bone of its own to move. Add `R3D_SwitchMotionComponent` to the aircraft: per switch the state it follows (as in `R3D_PanelControl`) and a signal that becomes 1 while it is on. In `AnimVariables` pass that signal to the anim graph, which turns the bone (`C130_surfaces.agf`, nodes `Switch...`).
 
