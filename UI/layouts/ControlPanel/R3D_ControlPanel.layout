@@ -1,0 +1,143 @@
+FrameWidgetClass {
+ Name "rootFrame"
+ {
+  FrameWidgetClass "{6A11C0A1AD000118}" {
+   Name "Unit"
+   Slot FrameWidgetSlot "{6A11C0A1AD000117}" {
+    Anchor 0.5 0.5 0.5 0.5
+    PositionX -800
+    OffsetLeft -800
+    PositionY -458
+    OffsetTop -458
+    SizeX 1600
+    OffsetRight -800
+    SizeY 916
+    OffsetBottom -458
+   }
+   {
+     FrameWidgetClass "{6A11C0A1AD000136}" {
+      Name "Clip"
+     Slot FrameWidgetSlot "{6A11C0A1AD000135}" {
+      PositionX 32
+      OffsetLeft 32
+      PositionY 56
+      OffsetTop 56
+      SizeX 1536
+      OffsetRight -1568
+      SizeY 768
+      OffsetBottom -824
+     }
+      "Ignore Cursor" 1
+      {
+     ImageWidgetClass "{6A11C0A1AD000109}" {
+      Name "Picture"
+     Slot FrameWidgetSlot "{6A11C0A1AD000108}" {
+      PositionX 0
+      OffsetLeft 0
+      PositionY 0
+      OffsetTop 0
+      SizeX 1536
+      OffsetRight -1536
+      SizeY 768
+      OffsetBottom -768
+     }
+      "Ignore Cursor" 1
+      Color 1 1 1 1
+     }
+     RenderTargetWidgetClass "{6A11C0A1AD000132}" {
+      Name "Live"
+     Slot FrameWidgetSlot "{6A11C0A1AD000131}" {
+      PositionX 0
+      OffsetLeft 0
+      PositionY 0
+      OffsetTop 0
+      SizeX 1536
+      OffsetRight -1536
+      SizeY 768
+      OffsetBottom -768
+     }
+      "Is Visible" 0
+      "Ignore Cursor" 1
+     }
+      }
+     }
+     FrameWidgetClass "{6A11C0A1AD00010B}" {
+      Name "Controls"
+     Slot FrameWidgetSlot "{6A11C0A1AD00010A}" {
+      PositionX 32
+      OffsetLeft 32
+      PositionY 56
+      OffsetTop 56
+      SizeX 1536
+      OffsetRight -1568
+      SizeY 768
+      OffsetBottom -824
+     }
+      "Z Order" 2
+     }
+     TextWidgetClass "{6A11C0A1AD00010E}" {
+      Name "Hint"
+     Slot FrameWidgetSlot "{6A11C0A1AD00010C}" {
+      PositionX 32
+      OffsetLeft 32
+      PositionY 836
+      OffsetTop 836
+      SizeX 1000
+      OffsetRight -1032
+      SizeY 64
+      OffsetBottom -900
+     }
+      "Ignore Cursor" 1
+      Color 0.95 0.96 0.96 1
+      Text ""
+      "Font Size" 24
+      "Min Font Size" 24
+      "Horizontal Alignment" Left
+      "Vertical Alignment" Center
+      FontProperties FontProperties "{6A11C0A1AD00010D}" {
+       Font "{CD2634D279AB011A}UI/Fonts/Roboto/Roboto_Bold.fnt"
+      }
+     }
+     HorizontalLayoutWidgetClass "{6A11C0A1AD000110}" {
+      Name "ButtonsLeft"
+     Slot FrameWidgetSlot "{6A11C0A1AD00010F}" {
+      PositionX 1420
+      OffsetLeft 1420
+      PositionY 856
+      OffsetTop 856
+      SizeX 300
+      OffsetRight -1720
+      SizeY 48
+      OffsetBottom -904
+     }
+     }
+     HorizontalLayoutWidgetClass "{6A11C0A1AD000112}" {
+      Name "ButtonsRight"
+     Slot FrameWidgetSlot "{6A11C0A1AD000111}" {
+      PositionX 1080
+      OffsetLeft 1080
+      PositionY 856
+      OffsetTop 856
+      SizeX 300
+      OffsetRight -1380
+      SizeY 48
+      OffsetBottom -904
+     }
+     }
+     HorizontalLayoutWidgetClass "{6A11C0A1AD000114}" {
+      Name "ButtonsCenter"
+     Slot FrameWidgetSlot "{6A11C0A1AD000113}" {
+      PositionX 1268
+      OffsetLeft 1268
+      PositionY 856
+      OffsetTop 856
+      SizeX 300
+      OffsetRight -1568
+      SizeY 48
+      OffsetBottom -904
+     }
+     }
+   }
+  }
+ }
+}

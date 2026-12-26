@@ -1,4 +1,6 @@
 Unreleased (Arma Reforger 1.9.0.42 compatibility)
+Added: Control panel close-ups (R3D_OpenPanelAction): one prompt per cockpit panel opens a straight-on picture with all its switches, see docs/CONTROL_PANELS.md
+Fixed: multiplayer with a player flying: display brightness, wipers and head-up display stow switches step from the value last set (the server's own copy of the signal goes back to 0)
 Added: R3D_MovingPartSoundComponent, sounds for moving ramps, doors and canopies that start and stop with the part; each aircraft names its own sound events
 Added: Joystick, throttle and pedal support for all airplane controls, a throttle lever axis, trim switches, and airplane controls in the game's Logitech Extreme 3D Pro and Saitek X56 presets, see docs/JOYSTICK.md
 Added: Fire and Eject in the key binding menu

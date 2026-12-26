@@ -1162,6 +1162,14 @@ class ADM_AirplaneInput : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! A window takes the input now (R3D_ControlPanelDialog): let go of what is held, the levers stay
+	void ReleaseHeldInputs()
+	{
+		if (IsControlActive())
+			ClearHeldInputs();
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! Held (spring-back) inputs back to neutral; the levers (throttle, flaps, parking brake) stay where they were
 	protected void ClearHeldInputs()
 	{

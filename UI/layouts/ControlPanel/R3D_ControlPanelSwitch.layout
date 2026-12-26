@@ -1,0 +1,79 @@
+FrameWidgetClass {
+ Name "Switch"
+ Slot FrameWidgetSlot "{6A11C0A1AD0000F0}" {
+  SizeX 1536
+  SizeY 768
+ }
+ "Ignore Cursor" 1
+ {
+  FrameWidgetClass "{6A11C0A1AD000126}" {
+   Name "Glow"
+   Slot FrameWidgetSlot "{6A11C0A1AD000121}" {
+    SizeX 60
+    OffsetRight -60
+    SizeY 60
+    OffsetBottom -60
+   }
+   "Is Visible" 0
+   "Ignore Cursor" 1
+   {
+    ImageWidgetClass "{6A11C0A1AD000125}" {
+     Name "Lit"
+   Slot FrameWidgetSlot "{6A11C0A1AD000124}" {
+    SizeX 60
+    OffsetRight -60
+    SizeY 60
+    OffsetBottom -60
+   }
+     "Ignore Cursor" 1
+     Color 1 1 1 1
+    }
+   }
+  }
+  ButtonWidgetClass "{6A11C0A1AD000123}" {
+   Name "Button"
+   Slot FrameWidgetSlot "{6A11C0A1AD000122}" {
+    SizeX 60
+    OffsetRight -60
+    SizeY 60
+    OffsetBottom -60
+   }
+   Color 0 0 0 0.004
+   style BackgroundDefault
+  }
+  ImageWidgetClass "{6A11C0A1AD000134}" {
+   Name "Plate"
+   Slot FrameWidgetSlot "{6A11C0A1AD000133}" {
+    SizeX 60
+    OffsetRight -60
+    SizeY 28
+    OffsetBottom -28
+   }
+   "Is Visible" 0
+   "Z Order" 4
+   "Ignore Cursor" 1
+   Color 0.01 0.011 0.012 0.8
+  }
+  TextWidgetClass "{6A11C0A1AD00012C}" {
+   Name "Caption"
+   Slot FrameWidgetSlot "{6A11C0A1AD00012A}" {
+    SizeX 60
+    OffsetRight -60
+    SizeY 60
+    OffsetBottom -60
+   }
+   "Is Visible" 0
+   "Z Order" 5
+   "Ignore Cursor" 1
+   Color 1 1 1 1
+   Text ""
+   "Font Size" 22
+   "Min Font Size" 22
+   "Horizontal Alignment" Center
+   "Vertical Alignment" Center
+   FontProperties FontProperties "{6A11C0A1AD00012B}" {
+    Font "{CD2634D279AB011A}UI/Fonts/Roboto/Roboto_Bold.fnt"
+   }
+  }
+ }
+}
