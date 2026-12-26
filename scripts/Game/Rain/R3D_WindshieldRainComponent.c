@@ -185,6 +185,8 @@ class R3D_WindshieldRainComponent : R3D_AircraftFrameComponent
 
 	protected SignalsManagerComponent m_Signals;
 	protected ADM_FixedWingSimulation m_Sim;
+	protected SCR_DamageManagerComponent m_DamageManager;
+	protected bool m_bWrecked;
 	protected bool m_bBuilt;
 	protected bool m_bWipersBuilt;
 	protected float m_fRain;			// 0..1, smoothed
@@ -378,6 +380,8 @@ class R3D_WindshieldRainComponent : R3D_AircraftFrameComponent
 		float deg = w.m_fStroke * w.m_fSweep * w.m_fSign;
 		if (w.m_iBone != -1)
 		{
+			if (!GetOwner().GetAnimation())
+				return;
 			deg += w.m_fBoneParkDeg;
 			// turn the model's own arm about its hinge (bone-space delta, identity = rest)
 			vector bmat[4];
@@ -522,9 +526,33 @@ class R3D_WindshieldRainComponent : R3D_AircraftFrameComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! The wreck model has broken glass and no wiper bones (no animation at all): rain and wipers end with the aircraft
+	protected bool CheckWrecked(IEntity owner)
+	{
+		if (m_bWrecked)
+			return true;
+		if (!m_DamageManager)
+			m_DamageManager = SCR_DamageManagerComponent.GetDamageManager(owner);
+		if (!m_DamageManager || m_DamageManager.GetState() != EDamageState.DESTROYED)
+			return false;
+
+		m_bWrecked = true;
+		ShowAll(false);
+		if (m_aWipers)
+		{
+			foreach (R3D_WindshieldWiper w : m_aWipers)
+			{
+				if (w.m_Entity)
+					w.m_Entity.ClearFlags(EntityFlags.VISIBLE, false);
+			}
+		}
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
-		if (timeSlice <= 0)
+		if (timeSlice <= 0 || CheckWrecked(owner))
 			return;
 
 		// rain level, smoothed, read a few times a second
