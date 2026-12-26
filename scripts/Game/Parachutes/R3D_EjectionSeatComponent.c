@@ -185,6 +185,8 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 			return "#R3D-UI_NotInAnEjectionSeat";
 		if (IsSeatUsed(seat) || m_aQueue.Contains(seat))
 			return "#R3D-UI_AlreadyEjecting";
+		if (IsOnTheWay(character))
+			return "#R3D-UI_NotInAnEjectionSeat";
 		CharacterControllerComponent ctl = CharacterControllerComponent.Cast(character.FindComponent(CharacterControllerComponent));
 		if (!ctl || ctl.GetLifeState() != ECharacterLifeState.ALIVE)
 			return "#R3D-UI_NotConscious";
@@ -195,6 +197,15 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 		if (!m_bOnGround && HeightAboveGround() < 5)
 			return "#R3D-UI_NotOnTheGround";
 		return "";
+	}
+
+	//! Climbing in or out: the seat already or still counts as taken, but nobody sits in it
+	protected bool IsOnTheWay(IEntity character)
+	{
+		ChimeraCharacter c = ChimeraCharacter.Cast(character);
+		if (!c || !c.GetCompartmentAccessComponent())
+			return false;
+		return c.GetCompartmentAccessComponent().IsGettingIn() || c.GetCompartmentAccessComponent().IsGettingOut();
 	}
 
 	protected float HeightAboveGround()
@@ -263,7 +274,7 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 			return false;
 		if (!m_bOnGround && HeightAboveGround() < 5)
 			return false;
-		if (!LivingOccupant(seat))
+		if (!LivingOccupant(seat) || IsOnTheWay(LivingOccupant(seat)))
 			return false;
 		m_aQueue.Insert(seat);
 		if (!m_bCanopyGone)
