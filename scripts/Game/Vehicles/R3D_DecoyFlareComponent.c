@@ -74,14 +74,15 @@ class R3D_DecoyFlareComponent : R3D_MFDTextComponent
 	[Attribute("DecoyMaster", UIWidgets.EditBox, "Vehicle signal of the master switch; empty for none")]
 	protected string m_sMasterSignal;
 
-	[Attribute("{02FEABB4165055F3}Particles/Weapons/Effects/FlareGun/flare_1.ptc", UIWidgets.ResourceNamePicker, "Effect of a flare", "ptc")]
+	[Attribute("{6A11C0A1AE0002F4}Particles/Vehicle/R3D_Decoy_Flare.ptc", UIWidgets.ResourceNamePicker, "Effect of a flare", "ptc")]
 	protected ResourceName m_sEffect;
 
 	[Attribute("", UIWidgets.EditBox, "Sound event of a release; empty for none")]
 	protected string m_sSound;
 
 	static const float LIFE = 5;			// s a flare burns
-	static const float DRAG = 0.8;			// share of its speed lost each second
+	static const float SCATTER = 0.15;		// how much the flares of one launcher differ in speed
+	static const float DRAG = 0.45;			// share of its speed lost each second
 	static const float VIEW = 0.5;			// cosine of the half angle in which a projectile sees a flare
 	static const float SIGHT = 2500;		// m
 	static const float PULL = 300;			// m/s2 at most towards the flare
@@ -312,30 +313,36 @@ class R3D_DecoyFlareComponent : R3D_MFDTextComponent
 		vector velocity;
 		if (owner.GetPhysics())
 			velocity = owner.GetPhysics().GetVelocity();
-		Rpc(RpcDo_Fire, velocity, count);
-		RpcDo_Fire(velocity, count);
+		int seed = Math.RandomInt(1, 100000);
+		Rpc(RpcDo_Fire, velocity, count, seed);
+		RpcDo_Fire(velocity, count, seed);
 		DrawAway(owner, count);
 	}
 
 	//! The flares themselves: each machine flies its own. A player who joins within their few seconds misses them.
 	[RplRpc(RplChannel.Reliable, RplRcver.Broadcast)]
-	protected void RpcDo_Fire(vector velocity, int count)
+	protected void RpcDo_Fire(vector velocity, int count, int seed)
 	{
 		IEntity owner = GetOwner();
 		if (!m_aLaunchers)
 			return;
+		RandomGenerator random = new RandomGenerator();
+		random.SetSeed(seed);	// the same scatter on every machine
 		foreach (int i, R3D_DecoyLauncher launcher : m_aLaunchers)
 		{
 			if (i >= count)
 				break;
 			R3D_DecoyFlare flare = new R3D_DecoyFlare();
 			flare.m_vPlace = owner.CoordToParent(launcher.m_vPlace);
-			flare.m_vVelocity = velocity + owner.VectorToParent(launcher.m_vSpeed);
+			flare.m_vVelocity = velocity + owner.VectorToParent(launcher.m_vSpeed * random.RandFloatXY(1 - SCATTER, 1 + SCATTER));
 			if (!System.IsConsoleApp() && !m_sEffect.IsEmpty())
 			{
 				ParticleEffectEntitySpawnParams params = new ParticleEffectEntitySpawnParams();
 				params.TransformMode = ETransformMode.WORLD;
-				params.Transform[3] = flare.m_vPlace;
+				vector along[4];
+				Math3D.DirectionAndUpMatrix(flare.m_vVelocity.Normalized(), vector.Up, along);	// the smoke lies along the path
+				along[3] = flare.m_vPlace;
+				params.Transform = along;
 				params.UseFrameEvent = true;
 				flare.m_Effect = ParticleEffectEntity.SpawnParticleEffect(m_sEffect, params);
 			}
@@ -364,7 +371,12 @@ class R3D_DecoyFlareComponent : R3D_MFDTextComponent
 			flare.m_vVelocity = flare.m_vVelocity * Math.Max(1 - DRAG * timeSlice, 0) - vector.Up * (9.81 * timeSlice);
 			flare.m_vPlace = flare.m_vPlace + flare.m_vVelocity * timeSlice;
 			if (flare.m_Effect)
-				flare.m_Effect.SetOrigin(flare.m_vPlace);
+			{
+				vector along[4];
+				Math3D.DirectionAndUpMatrix(flare.m_vVelocity.Normalized(), vector.Up, along);
+				along[3] = flare.m_vPlace;
+				flare.m_Effect.SetWorldTransform(along);
+			}
 		}
 	}
 
