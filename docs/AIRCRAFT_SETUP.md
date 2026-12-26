@@ -104,6 +104,7 @@ an exit for personnel in `R3D_ParatroopDropComponent` that is not behind a door 
   (`IAS`, `ALT`, `VS`, `HDG`, `RPM1` ...) or `signal:<name>`, and the signal it sets, with scale and limits. For readings
   of your own, derive from it, override `UpdateNeedles` and call `super`.
 - `R3D_CabinLightsComponent` gives the cockpit or cabin real lights on a brightness knob. Each group has a colour, a list of
+- Gauges that glow as part of the aircraft's own model: `R3D_MaterialDimmerComponent`. One group per knob with a level signal and, per material, darker copies from dark to bright (the A-10A has five steps for `FlightInstruments`). Dark without power. Paint variants set in the prefab's `Materials` are kept. A separate glowing model in a slot is better served by `R3D_PanelLampsComponent`, which has no steps.
   lights and a signal such as `FloodLighting`, which two `R3D_MFDBrightnessAction` (up and down) step. Give the actions the
   group's `m_fDefault`, for example 0 for lights that start off. Use a few small lights with shadows and a reach that ends
   inside the cabin: one strong light without shadows washes the cockpit out and shines through the hull.
