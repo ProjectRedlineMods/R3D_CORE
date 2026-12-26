@@ -107,6 +107,28 @@ class R3D_RadarScopeFace : R3D_RadarWarningFace
 		}
 	}
 
+	//! The circles, the ticks every 30 degrees and the aircraft in the middle, for a face that has no instrument behind it
+	void DrawScale(notnull array<ref CanvasWidgetCommand> commands)
+	{
+		m_aCommands = commands;
+		m_fSize = GetGame().GetWorkspace().DPIScale(UNITS);
+		float mid = m_fSize * 0.5;
+		int color = Color.FromRGBA(70, 150, 95, 255).PackToInt();
+		Line(Ring(mid, mid, m_fOuter * m_fSize, 48), 2, color, true);
+		Line(Ring(mid, mid, m_fOuter * m_fSize * 0.5, 36), 2, color, true);
+		for (int i = 0; i < 12; i++)
+		{
+			float a = i * 30 * Math.DEG2RAD;
+			float x = Math.Sin(a) * m_fSize / m_fAspect;
+			float y = -Math.Cos(a) * m_fSize;
+			array<float> tick = {mid + x * m_fOuter, mid + y * m_fOuter, mid + x * m_fOuter * 1.06, mid + y * m_fOuter * 1.06};
+			Line(tick, 3, color, false);
+		}
+		Stroke(mid, mid, m_fSize * 0.03, {0, -1, 0, 1}, color);
+		Stroke(mid, mid, m_fSize * 0.03, {-1, -0.1, 1, -0.1}, color);
+		Stroke(mid, mid, m_fSize * 0.03, {-0.4, 0.9, 0.4, 0.9}, color);
+	}
+
 	//! Strokes, not text: a letter drawn as text is not centred on its place
 	protected void Stroke(float x, float y, float s, array<float> points, int color)
 	{
@@ -274,6 +296,15 @@ class R3D_RadarWarningDisplayComponent : R3D_AircraftFrameComponent
 	[Attribute("", UIWidgets.Object, "How the warnings are drawn")]
 	protected ref R3D_RadarWarningFace m_Face;
 
+	[Attribute("", UIWidgets.EditBox, "Instead of m_sMesh: slots of R3D_MFDComponent screens, space separated, whose layout has a CanvasWidget (m_sScreenCanvas) to draw on. Put it in a group that only a page of its own shows (R3D_MFDPage.m_sShow)")]
+	protected string m_sScreens;
+
+	[Attribute("WarningScope", UIWidgets.EditBox, "Name of that CanvasWidget")]
+	protected string m_sScreenCanvas;
+
+	protected ref array<string> m_aScreens = {};
+	protected ref array<CanvasWidget> m_aCanvases = {};
+
 	protected static const float STEP = 0.05;	// seconds between pictures
 
 	protected R3D_RadarWarningReceiverComponent m_Receiver;
@@ -289,7 +320,7 @@ class R3D_RadarWarningDisplayComponent : R3D_AircraftFrameComponent
 	//! Drawing commands of the last picture, -1 while there is no display (for tests)
 	int GetCommandCount()
 	{
-		if (!m_wCanvas)
+		if (!m_wCanvas && m_aCanvases.IsEmpty())
 			return -1;
 		return m_aCommands.Count();
 	}
@@ -301,6 +332,11 @@ class R3D_RadarWarningDisplayComponent : R3D_AircraftFrameComponent
 			return;
 		m_fNext = m_fTime + STEP;
 		array<ref R3D_RadarWarningSign> signs = m_Receiver.GetSigns();	// empty for anyone but the pilot
+		if (!m_aScreens.IsEmpty())
+		{
+			DrawOnScreens(owner, signs);
+			return;
+		}
 		if (signs.IsEmpty() && !m_wRoot)
 			return;
 		if (!R3D_RadarWarningReceiverComponent.IsLocalPlayerFlying(owner))
@@ -320,6 +356,67 @@ class R3D_RadarWarningDisplayComponent : R3D_AircraftFrameComponent
 		m_aCommands.Clear();
 		m_Face.Draw(m_aCommands, signs, m_fTime);
 		m_wCanvas.SetDrawCommands(m_aCommands);
+	}
+
+	protected void DrawOnScreens(IEntity owner, array<ref R3D_RadarWarningSign> signs)
+	{
+		bool scale;
+		if (m_aCanvases.Count() < m_aScreens.Count())
+		{
+			m_aCanvases.Clear();
+			R3D_MFDComponent mfd = R3D_MFDComponent.Cast(owner.FindComponent(R3D_MFDComponent));
+			if (!mfd)
+				return;
+			foreach (string slot : m_aScreens)
+			{
+				CanvasWidget canvas = CanvasWidget.Cast(mfd.GetScreenWidget(slot, m_sScreenCanvas));
+				if (canvas)
+					m_aCanvases.Insert(canvas);
+			}
+			if (m_aCanvases.Count() < m_aScreens.Count())
+			{
+				m_aCanvases.Clear();
+				m_fNext = m_fTime + 1;	// the screens are not set up yet
+				return;
+			}
+			scale = true;
+		}
+		// only the screens that show this page; one that comes back is drawn anew
+		array<CanvasWidget> seen = {};
+		GetSeen(owner, seen);
+		foreach (CanvasWidget now : seen)
+		{
+			if (!m_aSeen.Contains(now))
+				scale = true;
+		}
+		m_aSeen.Copy(seen);
+		if (seen.IsEmpty())
+			return;
+		if (signs.IsEmpty() && !scale && !m_bDrawn)
+			return;
+		m_bDrawn = !signs.IsEmpty();
+		m_aCommands.Clear();
+		R3D_RadarScopeFace scope = R3D_RadarScopeFace.Cast(m_Face);
+		if (scope)
+			scope.DrawScale(m_aCommands);
+		if (m_bDrawn)
+			m_Face.Draw(m_aCommands, signs, m_fTime);
+		foreach (CanvasWidget c : seen)
+			c.SetDrawCommands(m_aCommands);
+	}
+	protected bool m_bDrawn;
+	protected ref array<CanvasWidget> m_aSeen = {};
+
+	protected void GetSeen(IEntity owner, notnull array<CanvasWidget> seen)
+	{
+		R3D_MFDComponent mfd = R3D_MFDComponent.Cast(owner.FindComponent(R3D_MFDComponent));
+		if (!mfd || !mfd.IsDrawing())
+			return;
+		foreach (CanvasWidget canvas : m_aCanvases)
+		{
+			if (canvas && canvas.IsVisibleInHierarchy())
+				seen.Insert(canvas);
+		}
 	}
 
 	protected bool Open(IEntity owner)
@@ -384,7 +481,10 @@ class R3D_RadarWarningDisplayComponent : R3D_AircraftFrameComponent
 	override void OnPostInit(IEntity owner)
 	{
 		super.OnPostInit(owner);
-		if (System.IsConsoleApp() || !GetGame().InPlayMode() || !m_Face || m_sMesh.IsEmpty())
+		if (System.IsConsoleApp() || !GetGame().InPlayMode() || !m_Face)
+			return;
+		m_sScreens.Split(" ", m_aScreens, true);
+		if (m_sMesh.IsEmpty() && m_aScreens.IsEmpty())
 			return;
 		m_Receiver = R3D_RadarWarningReceiverComponent.Cast(owner.FindComponent(R3D_RadarWarningReceiverComponent));
 		if (m_Receiver)

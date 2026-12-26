@@ -79,6 +79,8 @@ Add to the aircraft prefab:
 3. `R3D_RadarWarningDisplayComponent`: the cockpit display. It needs a thin face just over the instrument (material
    `Assets/Cockpit/R3D_RadarWarningFace.emat`, UV 0 to 1 over the face, vertices in the aircraft's model space) and how to draw it:
    `R3D_RadarScopeFace` for a round scope, `R3D_RadarLampFace` for a panel of lamps.
+   Instead of a face it can draw on a page of an `R3D_MFDComponent` screen: leave the mesh empty, list the screen slots in `m_sScreens`, and put a
+   512 x 512 `CanvasWidget` named `WarningScope` in the screen's layout, listed in `m_sShow` of one page. The R3D_C130 does this.
 
 On the scope, S is a search radar, T one that tracks, T in a flashing box a lock, and M in a flashing circle a guided projectile. The stronger the source,
 the nearer the middle.

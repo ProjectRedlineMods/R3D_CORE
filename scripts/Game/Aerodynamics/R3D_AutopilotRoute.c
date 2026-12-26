@@ -40,6 +40,12 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 	protected float m_fTurnedOnPoint;	// degrees turned since heading for that point
 	protected bool m_bApproached;		// flew at that point from close by
 
+	//! Authority or owner: the heading of a HOLD, degrees
+	float GetHoldHeading()
+	{
+		return m_fHeading;
+	}
+
 	//! Fly a heading (degrees) at an altitude above sea level (metres) and speed (km/h; 0 for the cruise speed)
 	override void EngageHold(float heading, float altitude, float speedKmh = 0)
 	{

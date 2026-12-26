@@ -298,6 +298,9 @@ class R3D_AutopilotState : ScriptComponent
 		m_NextTaxiAirfield = null;
 		m_NextTakeoffRunway = null;
 		Replication.BumpMe();
+		R3D_AutopilotPanelComponent panel = R3D_AutopilotPanelComponent.Cast(GetOwner().FindComponent(R3D_AutopilotPanelComponent));
+		if (panel)
+			panel.ForgetPresets();
 	}
 
 	//! Change the altitude (above sea level) and speed (km/h; 0 to keep it) of whatever is being flown
@@ -338,6 +341,18 @@ class R3D_AutopilotState : ScriptComponent
 	R3D_EAutopilotMode GetMode()
 	{
 		return m_eMode;
+	}
+
+	//! Authority or owner: the altitude commanded, metres above sea level
+	float GetTargetAltitude()
+	{
+		return m_fAltitude;
+	}
+
+	//! Authority or owner: the speed commanded, km/h
+	float GetTargetSpeed()
+	{
+		return m_fSpeed;
 	}
 
 	bool IsEngaged()

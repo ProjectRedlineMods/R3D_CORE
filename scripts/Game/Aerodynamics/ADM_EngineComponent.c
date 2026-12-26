@@ -846,7 +846,7 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	//! Authority: the engine is already running at this throttle (an aircraft that starts in the air)
 	void HotStart(float throttle)
 	{
-		if (IsFailed() || !HasFuel() || !Replication.IsServer())
+		if (IsFailed() || !HasFuel() || !Replication.IsServer() || R3D_EngineFireComponent.IsCutOff(GetOwner(), GetIndex()))
 			return;
 		m_bIsEngineOn = true;
 		m_iHotStarts++;
@@ -863,7 +863,7 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	{
 		if (m_RplComponent && m_RplComponent.IsProxy())
 			return;
-		if (status && (IsFailed() || !HasFuel()))
+		if (status && (IsFailed() || !HasFuel() || R3D_EngineFireComponent.IsCutOff(GetOwner(), GetIndex())))
 			return;	// a failed engine, or one without fuel, will not start
 		m_bIsEngineOn = status;
 		Replication.BumpMe();

@@ -47,6 +47,7 @@ class R3D_CallLimit
 class R3D_CrewAccess
 {
 	static const float MOVING = 1;	// m/s from which an aircraft counts as moving
+	static const float AIRBORNE = 10;	// m above the ground or sea from which it counts as flying
 
 	//! Alive and conscious
 	static bool IsFit(IEntity user)
@@ -91,6 +92,49 @@ class R3D_CrewAccess
 			return false;
 		Physics ph = aircraft.GetRootParent().GetPhysics();
 		return ph && ph.GetVelocity().LengthSq() > MOVING * MOVING;
+	}
+
+	//! In flight, by its height: a server does not have the wheels of an aircraft a player flies
+	static bool IsAirborne(IEntity aircraft)
+	{
+		if (!IsMoving(aircraft))
+			return false;
+		vector pos = aircraft.GetRootParent().GetOrigin();
+		return pos[1] - Math.Max(aircraft.GetWorld().GetSurfaceY(pos[0], pos[2]), 0) > AIRBORNE;
+	}
+
+	//! The autopilot flies it and no player sits in any pilot seat
+	static bool IsFlownByAI(IEntity aircraft)
+	{
+		if (!aircraft)
+			return false;
+		IEntity root = aircraft.GetRootParent();
+		R3D_AutopilotComponent autopilot = R3D_AutopilotComponent.Cast(root.FindComponent(R3D_AutopilotComponent));
+		if (!autopilot || !autopilot.IsEngaged() || HasPlayerPilot(root))
+			return false;
+		IEntity part = root.GetChildren();
+		while (part)
+		{
+			if (HasPlayerPilot(part))
+				return false;
+			part = part.GetSibling();
+		}
+		return true;
+	}
+
+	protected static bool HasPlayerPilot(IEntity entity)
+	{
+		BaseCompartmentManagerComponent manager = BaseCompartmentManagerComponent.Cast(entity.FindComponent(BaseCompartmentManagerComponent));
+		if (!manager)
+			return false;
+		array<BaseCompartmentSlot> slots = {};
+		manager.GetCompartments(slots);
+		foreach (BaseCompartmentSlot slot : slots)
+		{
+			if (PilotCompartmentSlot.Cast(slot) && slot.GetOccupant() && GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(slot.GetOccupant()) != 0)
+				return true;
+		}
+		return false;
 	}
 
 	//! Server: this aircraft takes one more switch now (ADM_AirplaneControllerComponent.TakeAction)

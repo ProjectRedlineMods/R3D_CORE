@@ -100,6 +100,7 @@ class R3D_MFDScreen
 	ref array<ref R3D_MFDPage> m_aPages;
 
 	int m_iPage;
+	int m_iSetPage;		// the crew's choice last followed (a page set by script stays until the next one)
 	Widget m_wRoot;
 	Widget m_wContent;
 	Widget m_wDimmer;
@@ -222,6 +223,83 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 		if (!m_aScreens.IsIndexValid(screen) || !m_aScreens[screen].m_aPages || m_aScreens[screen].m_aPages.IsEmpty())
 			return;
 		SetPage(screen, (m_aScreens[screen].m_iPage + 1) % m_aScreens[screen].m_aPages.Count());
+	}
+
+	//! Signal of the airplane controller that holds the page of the screen in this slot (R3D_MFDPageAction)
+	static string PageSignal(string slot)
+	{
+		return "MFDPage_" + slot;
+	}
+
+	static const int PAGE_STEP = 100;
+
+	//! The page and, in hundreds, how often the crew has chosen: the same page chosen again counts as a new choice
+	int GetPageChoice(string slot)
+	{
+		ADM_AirplaneControllerComponent controller = R3D_CrewAccess.ControllerOf(GetOwner());
+		if (!controller)
+			return 0;
+		return Math.Round(controller.GetSetSignal(PageSignal(slot), 0));
+	}
+
+	//! Signal value that chooses this page
+	int NextPageChoice(string slot, int page)
+	{
+		return (GetPageChoice(slot) / PAGE_STEP + 1) % PAGE_STEP * PAGE_STEP + page;
+	}
+
+	//! The camera is near enough for the screens to be drawn
+	bool IsDrawing()
+	{
+		return m_bDrawing;
+	}
+
+	//! The page the crew chose for the screen in this slot, the same on every machine
+	int GetSetPage(string slot)
+	{
+		ADM_AirplaneControllerComponent controller = R3D_CrewAccess.ControllerOf(GetOwner());
+		if (!controller)
+			return 0;
+		return GetPageChoice(slot) % PAGE_STEP;
+	}
+
+	int GetPageCount(string slot)
+	{
+		int i = FindScreen(slot);
+		if (i == -1 || !m_aScreens[i].m_aPages)
+			return 0;
+		return m_aScreens[i].m_aPages.Count();
+	}
+
+	string GetPageName(string slot, int page)
+	{
+		int i = FindScreen(slot);
+		if (i == -1 || !m_aScreens[i].m_aPages || !m_aScreens[i].m_aPages.IsIndexValid(page))
+			return "";
+		return m_aScreens[i].m_aPages[page].m_sName;
+	}
+
+	//! A widget of the screen in this slot, null until the screen is set up. The caller may draw on it (e.g. a CanvasWidget)
+	Widget GetScreenWidget(string slot, string name)
+	{
+		int i = FindScreen(slot);
+		if (i == -1 || !m_aScreens[i].m_wRoot)
+			return null;
+		return m_aScreens[i].m_wRoot.FindAnyWidget(name);
+	}
+
+	//! Shows the page the crew chose, when it is not shown yet
+	protected void FollowSetPage(int screen)
+	{
+		R3D_MFDScreen s = m_aScreens[screen];
+		if (!s.m_aPages || s.m_aPages.Count() < 2)
+			return;
+		int choice = GetPageChoice(s.m_sSlot);
+		if (choice != s.m_iSetPage)
+		{
+			s.m_iSetPage = choice;
+			SetPage(screen, choice % PAGE_STEP);
+		}
 	}
 
 	//! One line describing the component and each screen (for tests and debugging)
@@ -525,10 +603,11 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 		bool brightnessChecked;
 		bool blinkOn = Math.Mod(m_fTime, 1.0) < 0.6;
 		float textPeriod = 1 / Math.Max(m_fUpdateRate, 1);
-		foreach (R3D_MFDScreen s : m_aScreens)
+		foreach (int index, R3D_MFDScreen s : m_aScreens)
 		{
 			if (!s.m_wRoot || m_fTime < s.m_fNextText)
 				continue;
+			FollowSetPage(index);
 			s.m_fNextText = Math.Max(s.m_fNextText + textPeriod, m_fTime);
 			if (!brightnessChecked)
 			{

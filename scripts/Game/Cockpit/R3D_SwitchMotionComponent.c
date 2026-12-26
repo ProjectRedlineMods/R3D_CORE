@@ -11,6 +11,9 @@ class R3D_SwitchMotion : R3D_SwitchState
 	[Attribute("0.5", UIWidgets.EditBox, "Dial: value until the crew has used it")]
 	float m_fLevelDefault;
 
+	[Attribute("-1", UIWidgets.EditBox, "Bit of the motion signal, 0 to 15, for switches that share one: the anim graph reads it with isbitset(signal, bit). A graph takes at most 128 variables. -1: a signal of its own")]
+	int m_iBit;
+
 	int m_iMotionSignal = -1;
 
 	float GetPosition(IEntity aircraft)
@@ -37,6 +40,7 @@ class R3D_SwitchMotionComponent : ScriptComponent
 	protected ref array<ref R3D_SwitchMotion> m_aSwitches;
 
 	protected SignalsManagerComponent m_Signals;
+	protected ref map<int, int> m_mShared = new map<int, int>();	// motion signal: its bits
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
@@ -51,12 +55,25 @@ class R3D_SwitchMotionComponent : ScriptComponent
 
 	protected void Update()
 	{
+		m_mShared.Clear();
 		foreach (R3D_SwitchMotion s : m_aSwitches)
 		{
 			if (s.m_iMotionSignal == -1)
 				s.m_iMotionSignal = m_Signals.AddOrFindSignal(s.m_sMotionSignal);
-			m_Signals.SetSignalValue(s.m_iMotionSignal, s.GetPosition(GetOwner()));
+			float position = s.GetPosition(GetOwner());
+			if (s.m_iBit < 0)
+			{
+				m_Signals.SetSignalValue(s.m_iMotionSignal, position);
+				continue;
+			}
+			int bits;
+			m_mShared.Find(s.m_iMotionSignal, bits);
+			if (position > 0.5)
+				bits |= 1 << s.m_iBit;
+			m_mShared.Set(s.m_iMotionSignal, bits);
 		}
+		foreach (int signal, int value : m_mShared)
+			m_Signals.SetSignalValue(signal, value);
 	}
 
 	//------------------------------------------------------------------------------------------------
