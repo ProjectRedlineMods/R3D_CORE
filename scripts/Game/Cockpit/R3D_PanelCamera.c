@@ -63,6 +63,6 @@ class R3D_PanelCamera
 		BaseWorld world = m_Aircraft.GetWorld();
 		float exposure = world.GetCameraHDRBrightness(view);
 		if (exposure > 0)
-			world.SetCameraHDRBrightness(INDEX, EXPOSURE_SCALE * Math.Pow(exposure, EXPOSURE_POWER));
+			world.SetCameraHDRBrightness(INDEX, m_Action.m_fCameraExposure * EXPOSURE_SCALE * Math.Pow(exposure, EXPOSURE_POWER));
 	}
 }

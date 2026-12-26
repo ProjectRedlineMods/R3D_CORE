@@ -8,7 +8,9 @@
 //!   INSDest  selected destination, an index into GetDestinations()
 //! FAST and NORM align while the aircraft stands still with power on; the server decides when the alignment is done
 //! and stores the home point there. MRK stores the present position as the MARK destination. Destinations: HOME,
-//! MARK (once set) and the world's airfields (R3D_Airfields). Positions are map grids: x and z in tens of metres.
+//! MARK (once set), up to three typed waypoints WPT1..WPT3 and the world's airfields (R3D_Airfields). Positions are map
+//! grids: x and z in tens of metres. The keypad types eight digits into the scratchpad (bottom line); USE stores them as
+//! the next waypoint and selects it, CLR takes back the last digit. The scratchpad is kept by the server.
 //! The text is built on each machine from replicated state; nothing runs on a dedicated server but the alignment.
 [ComponentEditorProps(category: "R3D/Aircraft", description: "Navigation computer: alignment, present position, destinations and steering as MFD text {INS_1}..{INS_8}")]
 class R3D_INSComponentClass : R3D_AircraftFrameComponentClass
@@ -40,6 +42,9 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 	static const int MODES = 4;
 	static const int PAGES = 5;
 	static const int LINES = 8;
+	static const int PAD = 8;	// digits of a grid
+	static const int WPTS = 3;	// typed waypoints kept
+	static const int MSN_ROWS = 3;	// destinations on one MSN page, next to the side keys L1..L3
 
 	[Attribute("60", UIWidgets.EditBox, "Alignment time in FAST, seconds")]
 	protected float m_fFastAlign;
@@ -63,6 +68,18 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 	protected bool m_bMark;
 	[RplProp()]
 	protected vector m_vMark;
+	[RplProp()]
+	protected string m_sPad;	// digits typed so far
+	[RplProp()]
+	protected vector m_vWpt0;
+	[RplProp()]
+	protected vector m_vWpt1;
+	[RplProp()]
+	protected vector m_vWpt2;
+	[RplProp()]
+	protected int m_iWpts;	// waypoints stored, 0..WPTS
+	[RplProp()]
+	protected int m_iWptNext;	// slot the next one goes to
 
 	protected ref R3D_AircraftFlightData m_Data;
 	protected int m_iLastMode = -1;
@@ -90,8 +107,16 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 		return m_Data;
 	}
 
+	//! A control signal: the value the controller replicates (a server's own copy decays while a player flies), else the signal
 	protected int Sig(string name, int count)
 	{
+		ADM_AirplaneControllerComponent controller = R3D_CrewAccess.ControllerOf(GetOwner());
+		if (controller)
+		{
+			float given = controller.GetSetSignal(name, -1);
+			if (given >= 0)
+				return Math.Clamp(Math.Round(given), 0, count - 1);
+		}
 		SignalsManagerComponent s = Data().GetSignals();
 		if (!s)
 			return 0;
@@ -150,6 +175,123 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	string GetPad()
+	{
+		return m_sPad;
+	}
+
+	//! Server: a keypad digit into the scratchpad
+	void ServerDigit(int digit)
+	{
+		if (!Replication.IsServer() || m_sPad.Length() >= PAD || digit < 0 || digit > 9)
+			return;
+		m_sPad = m_sPad + digit.ToString();
+		Replication.BumpMe();
+	}
+
+	//! Server: CLR, takes back the last digit
+	void ServerClear()
+	{
+		int n = m_sPad.Length();
+		if (!Replication.IsServer() || n == 0)
+			return;
+		m_sPad = m_sPad.Substring(0, n - 1);
+		Replication.BumpMe();
+	}
+
+	//! Server: USE, the eight digits become the next waypoint. Its index in the destinations, -1 when the pad is not full
+	int ServerEnter()
+	{
+		if (!Replication.IsServer() || m_sPad.Length() < PAD)
+			return -1;
+		float x = m_sPad.Substring(0, 4).ToInt() * 10 + 5;
+		float z = m_sPad.Substring(4, 4).ToInt() * 10 + 5;
+		vector p = Vector(x, GetOwner().GetWorld().GetSurfaceY(x, z), z);
+		int slot = m_iWptNext;
+		if (slot == 0)
+			m_vWpt0 = p;
+		else if (slot == 1)
+			m_vWpt1 = p;
+		else
+			m_vWpt2 = p;
+		int next = slot + 1;
+		if (next >= WPTS)
+			next = 0;
+		m_iWptNext = next;
+		m_iWpts = Math.Min(m_iWpts + 1, WPTS);
+		m_sPad = "";
+		Replication.BumpMe();
+		Destinations();
+		return WptIndex(slot);
+	}
+
+	//! Index of waypoint slot in the destinations
+	protected int WptIndex(int slot)
+	{
+		int i = slot;
+		if (m_bHome)
+			i++;
+		if (m_bMark)
+			i++;
+		return i;
+	}
+
+	protected vector WptPos(int slot)
+	{
+		if (slot == 0)
+			return m_vWpt0;
+		if (slot == 1)
+			return m_vWpt1;
+		return m_vWpt2;
+	}
+
+	//! The destination next to side key L1..L3 on the MSN page, -1 if none
+	int MsnDest(int row)
+	{
+		Destinations();
+		int first = MsnFirst();
+		int i = first + row;
+		if (row < 0 || row >= MSN_ROWS || i >= m_aDestNames.Count())
+			return -1;
+		return i;
+	}
+
+	string DestName(int i)
+	{
+		if (!m_aDestNames.IsIndexValid(i))
+			return "";
+		return m_aDestNames[i];
+	}
+
+	//! First destination shown on the MSN page: the group of three that holds the selected one
+	protected int MsnFirst()
+	{
+		int dest = GetDest();
+		if (dest < 0)
+			return 0;
+		int group = dest / MSN_ROWS;
+		return group * MSN_ROWS;
+	}
+
+	//! Bottom line: the scratchpad, "1234 56__"
+	protected string PadLine()
+	{
+		if (m_sPad.IsEmpty())
+			return "[         ]";
+		string t = "";
+		for (int i = 0; i < PAD; i++)
+		{
+			if (i == 4)
+				t = t + " ";
+			if (i < m_sPad.Length())
+				t = t + m_sPad.Substring(i, 1);
+			else
+				t = t + "_";
+		}
+		return "[" + t + "]";
+	}
+
+	//------------------------------------------------------------------------------------------------
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
 		m_fTime += timeSlice;
@@ -203,6 +345,11 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 		{
 			m_aDestNames.Insert("MARK");
 			m_aDestPos.Insert(m_vMark);
+		}
+		for (int w = 0; w < m_iWpts; w++)
+		{
+			m_aDestNames.Insert("WPT" + (w + 1).ToString());
+			m_aDestPos.Insert(WptPos(w));
 		}
 		if (!m_bAirfields)
 			return;
@@ -416,20 +563,21 @@ class R3D_INSComponent : R3D_AircraftFrameComponent
 		}
 		else if (page == R3D_EINSPage.MSN)
 		{
-			Put(0, "DESTINATIONS");
+			// three destinations next to the side keys L1..L3 (lines 1, 3, 5), each with its grid below
 			int n = m_aDestNames.Count();
-			int first = 0;
-			if (dest > 4)
-				first = dest - 4;
-			for (int k = 0; k < 5 && first + k < n; k++)
+			int first = MsnFirst();
+			if (n == 0)
+				Put(0, "NO DESTINATIONS");
+			for (int k = 0; k < MSN_ROWS && first + k < n; k++)
 			{
 				string mark = "  ";
 				if (first + k == dest)
 					mark = "> ";
-				Put(1 + k, mark + (first + k + 1).ToString() + " " + m_aDestNames[first + k]);
+				Put(2 * k, mark + (first + k + 1).ToString() + " " + m_aDestNames[first + k]);
+				Put(2 * k + 1, "     " + Grid(m_aDestPos[first + k]));
 			}
 		}
 		Put(6, Status());
-		Put(7, "[                ]");
+		Put(7, PadLine());
 	}
 }

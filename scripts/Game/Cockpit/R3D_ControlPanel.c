@@ -137,6 +137,8 @@ class R3D_OpenPanelAction : ScriptedUserAction
 
 	[Attribute("0.03", UIWidgets.EditBox, "Nothing closer to the camera than this is drawn, m. Set it past parts that move in front of the panel, such as throttle levers", category: "Camera")]
 	float m_fCameraNear;
+	[Attribute("1", UIWidgets.EditBox, "Exposure of the close-up against the player's view: below 1 for a panel in the sun, such as a side console", category: "Camera")]
+	float m_fCameraExposure;
 
 	[Attribute("0 0 0", UIWidgets.EditBox, "Cut off at the left and right edge, 0 to 1 of the width, so that only the panel shows")]
 	vector m_vTrimSides;
