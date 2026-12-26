@@ -2,7 +2,7 @@
 //! The level is the replicated signal "MFDBrightness" (0..1), set on the server through the airplane controller;
 //! R3D_MFDComponent dims every screen's text, and with it the screens' glow, by that level.
 //! With another signal in m_sSignal it steps another brightness, e.g. "PanelLighting" for the glowing lettering of the panels
-//! (R3D_PanelLampGroup.m_sLevelSignal). The UIInfo name is then the prompt, with the level behind it.
+//! (R3D_PanelLampGroup.m_sLevelSignal), or "FloodLighting" for the cabin lights (R3D_CabinLightGroup.m_sLevelSignal). The UIInfo name is then the prompt, with the level behind it.
 class R3D_MFDBrightnessAction : ScriptedUserAction
 {
 	static const string SIGNAL = "MFDBrightness";
@@ -16,6 +16,9 @@ class R3D_MFDBrightnessAction : ScriptedUserAction
 
 	[Attribute("0.1", UIWidgets.Slider, "Lowest brightness", "0 1 0.05")]
 	protected float m_fMin;
+
+	[Attribute("0.5", UIWidgets.Slider, "Brightness until the control has been used; the same value as in what it dims (e.g. 0 for lights that start off)", "0 1 0.05")]
+	protected float m_fDefault;
 
 	protected ADM_AirplaneControllerComponent m_Controller;
 	protected SignalsManagerComponent m_Signals;
@@ -42,7 +45,7 @@ class R3D_MFDBrightnessAction : ScriptedUserAction
 	{
 		if (!m_Controller)
 			return GetBrightness(m_Signals, m_sSignal);
-		return m_Controller.GetSetSignal(m_sSignal, DEFAULT);
+		return m_Controller.GetSetSignal(m_sSignal, m_fDefault);
 	}
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
