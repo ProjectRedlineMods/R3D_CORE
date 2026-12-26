@@ -44,8 +44,8 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 	protected SignalsManagerComponent m_Signals;
 	protected int m_iSignal = -1;
 
-	//! The state whose angle is nearest the ramp signal: the signal is replicated, so every machine and every
-	//! context this action is listed in (inside the cargo bay, outside at the tail) agrees on the ramp's state
+	//! The state whose angle is nearest the value the ramp was last set to: that value is replicated, so every machine
+	//! and every context this action is listed in (inside the cargo bay, outside at the tail) agrees on the ramp's state
 	int CurrentState()
 	{
 		if (!m_Signals || !m_RampStates || m_RampStates.IsEmpty())
@@ -56,7 +56,7 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 		if (m_iSignal < 0)
 			return m_CurrentState;
 
-		float value = m_Signals.GetSignalValue(m_iSignal);
+		float value = GetValue();
 		int best = m_CurrentState;
 		float bestDiff = float.MAX;
 		foreach (int i, R3D_RampState state : m_RampStates)
@@ -179,7 +179,7 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 		return -1;
 	}
 
-	//! The ramp signal's value now
+	//! Where the ramp was last sent. Not read from the signal alone: with a pilot aboard the server's copy falls to 0
 	float GetValue()
 	{
 		if (!m_Signals)
@@ -188,7 +188,10 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 			m_iSignal = m_Signals.FindSignal(m_sSignal);
 		if (m_iSignal < 0)
 			return -1;
-		return m_Signals.GetSignalValue(m_iSignal);
+		float value = m_Signals.GetSignalValue(m_iSignal);
+		if (m_AirplaneController)
+			value = m_AirplaneController.GetSetSignal(m_sSignal, value);
+		return value;
 	}
 
 	string GetSignalName()
