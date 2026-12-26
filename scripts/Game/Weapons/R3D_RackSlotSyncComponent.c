@@ -11,8 +11,9 @@ class R3D_RackSlotSyncComponentClass : ScriptComponentClass
 //! aircraft, not on the rack.
 class R3D_RackSlotSyncComponent : ScriptComponent
 {
-	protected static const int INTERVAL = 1000;	// ms
-	protected static const int MAX_TRIES = 5;		// for one state of the server's racks
+	protected static const int INTERVAL = 1000;	// ms, server
+	protected static const int CLIENT_INTERVAL = 250;	// ms: a pod in the wrong slot shows for two checks before it is moved
+	protected static const int MAX_TRIES = 20;		// for one state of the server's racks (5 s on a client)
 
 	//! rack, slot number and launcher of every slot on the racks (rack and launcher as RplId, 0 for none)
 	[RplProp(onRplName: "OnLaunchersChanged")]
@@ -22,7 +23,7 @@ class R3D_RackSlotSyncComponent : ScriptComponent
 	protected int m_iKnownBefore;	// launchers of the server's that were streamed in then
 	protected int m_iTries;
 	protected static const int SLOTS_KEPT = 10;		// checks
-	protected static const int QUIET_CHECKS = 5;	// checks from one look to the next when nothing is wrong (client)
+	protected static const int QUIET_CHECKS = 20;	// checks from one look to the next when nothing is wrong (client, 5 s)
 	protected ref array<WeaponSlotComponent> m_aSlots;
 	protected int m_iSlotsFor;
 	protected ref array<int> m_aNow = {};
@@ -45,8 +46,12 @@ class R3D_RackSlotSyncComponent : ScriptComponent
 	{
 		super.OnPostInit(owner);
 		// a timer, not frame events: a client gets none for an aircraft it only looks at
-		if (GetGame().InPlayMode())
-			GetGame().GetCallqueue().CallLater(Check, INTERVAL, true);
+		if (!GetGame().InPlayMode())
+			return;
+		int interval = INTERVAL;
+		if (!Replication.IsServer())
+			interval = CLIENT_INTERVAL;
+		GetGame().GetCallqueue().CallLater(Check, interval, true);
 	}
 
 	//------------------------------------------------------------------------------------------------

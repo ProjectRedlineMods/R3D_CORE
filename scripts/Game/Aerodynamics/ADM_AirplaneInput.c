@@ -31,6 +31,7 @@ class ADM_AirplaneInput : ScriptComponent
 	protected bool m_bSpeedBrakeToggle = false;
 	
 	protected float m_fSteeringInput = 0.0;
+	protected float m_fAutopilotSteerTime = -100000;	// world time [ms] the autopilot last steered (SetPilotSteer)
 	protected float m_fWheelBrakeInput = 0.0;
 	protected float m_fHandBrakeInput = 0.0;
 	protected bool m_bParkingBrakeInput = true;
@@ -220,6 +221,7 @@ class ADM_AirplaneInput : ScriptComponent
 	//! Nose wheel steering -1..1, applied at once
 	void SetPilotSteer(float steer)
 	{
+		m_fAutopilotSteerTime = GetGame().GetWorld().GetWorldTime();
 		m_fSteeringInput = Math.Clamp(steer, -1, 1);
 		if (m_AirplaneController)
 		{
@@ -235,6 +237,8 @@ class ADM_AirplaneInput : ScriptComponent
 	{
 		float maxA = m_AirplaneController.m_fMaxSteerAngle;
 		float fastA = m_AirplaneController.m_fSteerFastAngle;
+		if (m_AirplaneController.m_fSteerFastAngleAutopilot >= 0 && GetGame().GetWorld().GetWorldTime() - m_fAutopilotSteerTime < 500)
+			fastA = m_AirplaneController.m_fSteerFastAngleAutopilot;
 		if (fastA <= 0 || fastA >= maxA)
 			return maxA;
 		float v0 = Math.Max(m_AirplaneController.m_fSteerSlowSpeedKmh, 1);
