@@ -387,7 +387,7 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 		Set("TurbulenceCockpitGain", turbulence);
 		Set("TurbulenceCockpitPitch", 1);
 		float avionics = 0;
-		if (!destroyed && m_Controller.GetPowerStatus())
+		if (!destroyed && AvionicsOn())
 			avionics = inside;
 		Set("AvionicsCockpitGain", avionics);
 		Set(m_sPrefix + "AirOn", Flag(wind > 0.01 || turbulence > 0.01 || avionics > 0));
@@ -413,5 +413,13 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 		bool active = !destroyed && (running || m_fStopTime >= 0);
 		Set(m_sPrefix + "ExtOn", Flag(active && !cockpit));
 		Set(m_sPrefix + "IntOn", Flag(active && cockpit));
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Whether the cockpit's avionics loop plays: with electrical power. An aircraft whose loop is the sound of
+	//! another system (an APU, say) overrides this.
+	protected bool AvionicsOn()
+	{
+		return m_Controller.GetPowerStatus();
 	}
 }

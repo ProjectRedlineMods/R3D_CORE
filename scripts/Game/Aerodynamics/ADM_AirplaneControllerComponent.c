@@ -43,6 +43,9 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	
 	[Attribute(category: "Fixed Wing Simulation", defvalue: "8", desc: "Smallest nose wheel angle limit at speed, degrees: above m_fSteerSlowSpeedKmh the limit falls as 1 / speed squared (the same sideways grip at any speed) down to this. 0 or less turns the speed limit off.")]
 	float m_fSteerFastAngle;
+
+	[Attribute(category: "Fixed Wing Simulation", defvalue: "-1", desc: "The same smallest limit at speed for the autopilot's steering (holding the centreline on a landing roll), degrees. Below 0: m_fSteerFastAngle. A keyboard player's keys may need a lower one than the autopilot.")]
+	float m_fSteerFastAngleAutopilot;
 	
 	[Attribute(category: "Fixed Wing Simulation", defvalue: "30", desc: "Ground speed up to which the full m_fMaxSteerAngle is allowed [km/h]")]
 	float m_fSteerSlowSpeedKmh;
