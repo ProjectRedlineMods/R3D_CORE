@@ -224,6 +224,8 @@ class R3D_RadioDisplayComponent : R3D_MFDTextComponent
 				continue;
 			BaseTransceiver transceiver = entry.GetTransceiver();
 			BaseRadioComponent radio = transceiver.GetRadio();
+			if (radio.IsEditorRadio())
+				continue;	// a Game Master's own radio, not one that is carried
 			int channel = 0;
 			while (channel < radio.TransceiversCount() - 1 && radio.GetTransceiver(channel) != transceiver)
 				channel++;
