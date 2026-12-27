@@ -177,6 +177,16 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 		return m_bCanopyGone;
 	}
 
+	protected static const float LAUNCHING_TIME = 5;	// s
+	protected float m_fCanopyGoneAt = -1000;			// on this machine, s
+
+	//! The canopy has just gone and the seats are on their way: nobody may leave another way now, or the seat would leave
+	//! empty. Ends by itself, so an occupant whose ejection failed can still get out.
+	bool IsLaunching()
+	{
+		return m_bCanopyGone && Now() - m_fCanopyGoneAt < LAUNCHING_TIME;
+	}
+
 	//! Why this character cannot eject now ("" when they can)
 	string WhyNoEject(IEntity character)
 	{
@@ -185,6 +195,8 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 			return "#R3D-UI_NotInAnEjectionSeat";
 		if (IsSeatUsed(seat) || m_aQueue.Contains(seat))
 			return "#R3D-UI_AlreadyEjecting";
+		if (IsOnTheWay(character))
+			return "#R3D-UI_NotInAnEjectionSeat";
 		CharacterControllerComponent ctl = CharacterControllerComponent.Cast(character.FindComponent(CharacterControllerComponent));
 		if (!ctl || ctl.GetLifeState() != ECharacterLifeState.ALIVE)
 			return "#R3D-UI_NotConscious";
@@ -195,6 +207,15 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 		if (!m_bOnGround && HeightAboveGround() < 5)
 			return "#R3D-UI_NotOnTheGround";
 		return "";
+	}
+
+	//! Climbing in or out: the seat already or still counts as taken, but nobody sits in it
+	protected bool IsOnTheWay(IEntity character)
+	{
+		ChimeraCharacter c = ChimeraCharacter.Cast(character);
+		if (!c || !c.GetCompartmentAccessComponent())
+			return false;
+		return c.GetCompartmentAccessComponent().IsGettingIn() || c.GetCompartmentAccessComponent().IsGettingOut();
 	}
 
 	protected float HeightAboveGround()
@@ -263,7 +284,7 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 			return false;
 		if (!m_bOnGround && HeightAboveGround() < 5)
 			return false;
-		if (!LivingOccupant(seat))
+		if (!LivingOccupant(seat) || IsOnTheWay(LivingOccupant(seat)))
 			return false;
 		m_aQueue.Insert(seat);
 		if (!m_bCanopyGone)
@@ -442,6 +463,8 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 	//! Every machine, as the canopy goes. Someone who joins later does not see the particles.
 	protected void OnCanopyChanged()
 	{
+		if (m_bCanopyGone)
+			m_fCanopyGoneAt = Now();
 		if (!m_bCanopyGone || m_sCanopyEffect.IsEmpty() || System.IsConsoleApp() || (!m_bStateShown && !Replication.IsServer()))
 			return;
 		ParticleEffectEntitySpawnParams spawn = new ParticleEffectEntitySpawnParams();

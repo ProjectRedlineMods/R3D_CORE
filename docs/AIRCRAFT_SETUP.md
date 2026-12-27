@@ -117,6 +117,18 @@ Check who may do something with `R3D_CrewAccess.WhyNot(aircraft, user, role)`, b
 on the server before it happens. Never trust a value sent by a player's machine. Send a reliable call when something
 changes, not every tick; the server passes the state on in replicated properties.
 
+### Getting in and out by a ladder
+
+For an aircraft whose pilot climbs a ladder of its own, use these on the seat in place of the game's actions:
+`R3D_LadderGetInAction` (CompartmentAction), `R3D_LadderGetOutAction` (GetOutAction) and `R3D_LadderJumpOutAction` (JumpOutAction).
+
+- Give the seat's door `GetInTeleport 0` and `GetOutTeleport 0`, the climb as its get-in and get-out animation, and put its entry point on the ground
+  at the spot where the climb starts and ends.
+- Set `AlwaysActive 1` on the aircraft's VehicleAnimationComponent. Without it the canopy and the ladder stop half way once the last person has left.
+- The climb needs an aircraft that stands still, upright, not on fire and at its normal height. Otherwise the pilot takes the quick way without a climb.
+- Something solid at the foot of the ladder keeps the pilot from getting in. On the way out it sets them down beside it.
+- Jumping out always takes the quick way. Nobody can eject while still on the ladder, or climb out of a seat that is ejecting.
+
 ## 6. Texts
 
 Action texts are keys (`#R3D-UI_...`) in `Language/R3DCORE_localization.st`, with the English in
