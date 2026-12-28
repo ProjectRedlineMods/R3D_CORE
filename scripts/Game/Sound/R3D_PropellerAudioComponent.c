@@ -60,6 +60,9 @@ class R3D_PropellerAudioComponent : R3D_AircraftFrameComponent
 	[Attribute("15", UIWidgets.Slider, "Sound graph load input (climbRate) at full blade load", "0 20 0.5")]
 	protected float m_fLoadToGraph;
 
+	[Attribute("0", UIWidgets.Slider, "How much the aircraft muffles the sounds from outside (other aircraft, weapons, blasts) for the players in it: 0 not at all, 1 fully", "0 1 0.05")]
+	protected float m_fOutsideMuffle;
+
 	[Attribute(desc: "Propellers with their own sound")]
 	protected ref array<ref R3D_PropSoundEntry> m_aProps;
 
@@ -254,8 +257,19 @@ class R3D_PropellerAudioComponent : R3D_AircraftFrameComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	override void OnDelete(IEntity owner)
+	{
+		R3D_OutsideMuffle.Listen(owner, false, 0);
+		super.OnDelete(owner);
+	}
+
+	//------------------------------------------------------------------------------------------------
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
+		// also with the engines off: the others outside may run
+		if (m_fOutsideMuffle > 0)
+			R3D_OutsideMuffle.Listen(owner, R3D_OutsideMuffle.IsLocalPlayerInside(owner), m_fOutsideMuffle);
+
 		if (!IsQuiet())
 			m_fQuietFor = 0;
 		else if (m_fQuietFor > QUIET_AFTER)

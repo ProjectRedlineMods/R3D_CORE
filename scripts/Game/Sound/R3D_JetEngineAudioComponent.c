@@ -72,6 +72,9 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 	protected bool m_bSilent;		// nothing to hear, and the signals say so
 	protected float m_fLookAgain;	// s until a silent one looks again
 	static const float SILENT_LOOK = 0.1;
+	protected bool m_bWasInCockpit;
+	protected float m_fOutside;		// in the cockpit: 0 its own recordings .. 1 the outside ones (OutsideHeardInCockpit, faded)
+	static const float OUTSIDE_FADE = 0.4;	// s from the one to the other
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
@@ -174,8 +177,8 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! In the cockpit: how much of the sound from outside comes in, 0 (a shut canopy) to 1 (open). An aircraft whose
-	//! canopy opens overrides this: its outside engine layers join the cockpit recordings, and the muffling goes.
+	//! In the cockpit: how much the engines are heard as from outside, 0 (a shut canopy) to 1 (open, or climbing in or
+	//! out). At 1 the cockpit recordings of the engines are silent. An aircraft whose cockpit opens overrides this.
 	protected float OutsideHeardInCockpit(IEntity owner)
 	{
 		return 0;
@@ -186,6 +189,23 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 	{
 		R3D_OutsideMuffle.Listen(owner, false, 0);
 		super.OnDelete(owner);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! In the cockpit: how much sounds from outside (other aircraft, weapons, blasts) are muffled now
+	protected float OutsideMuffleNow()
+	{
+		return m_fOutsideMuffle * (1 - m_fOutside);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! The local player's seat access: what they are doing at a seat (getting in, getting out)
+	protected CompartmentAccessComponent LocalAccess()
+	{
+		IEntity me = SCR_PlayerController.GetLocalControlledEntity();
+		if (!me)
+			return null;
+		return CompartmentAccessComponent.Cast(me.FindComponent(CompartmentAccessComponent));
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -309,10 +329,6 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 
 		bool running = on || spool > 0.01;
 		bool cockpit = InCockpit(owner);
-		float open = 0;
-		if (cockpit)
-			open = OutsideHeardInCockpit(owner);
-		R3D_OutsideMuffle.Listen(owner, cockpit, m_fOutsideMuffle * (1 - open));
 		// engines cold and nobody in the cockpit: everything has been set to nothing already
 		if (!running && !cockpit && m_fStopTime < 0 && m_fHandover >= 1)
 		{
@@ -321,17 +337,30 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 				m_bHavePos = false;
 				return;
 			}
+			R3D_OutsideMuffle.Listen(owner, false, 0);
 			m_bSilent = true;
 		}
 		else
 			m_bSilent = false;
 		float ext = 1;
 		float inside = 0;
+		float systems = 0;	// airflow and avionics: these have no outside recording, so an open canopy leaves them on
 		if (cockpit)
 		{
-			ext = open;
-			inside = 1;
+			float outside = Math.Clamp(OutsideHeardInCockpit(owner), 0, 1);
+			float step = timeSlice / OUTSIDE_FADE;
+			if (!m_bWasInCockpit)
+				step = 1;	// just sat down, or back from the outside view: no fade
+			m_fOutside += Math.Clamp(outside - m_fOutside, -step, step);
+			ext = Math.Sin(m_fOutside * Math.PI_HALF);
+			inside = Math.Cos(m_fOutside * Math.PI_HALF);
+			systems = 1;
+			CompartmentAccessComponent access = LocalAccess();
+			if (access && access.IsGettingOut())
+				systems = inside;	// climbing out: they stay behind
 		}
+		m_bWasInCockpit = cockpit;
+		R3D_OutsideMuffle.Listen(owner, cockpit, OutsideMuffleNow());
 
 		// speed from the position (proxies included)
 		vector pos = owner.GetOrigin();
@@ -396,7 +425,7 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 		Set("MaximumCockpitPitch", 1);
 
 		// the airflow (its own sound, so it carries on in an engine-off glide) and the avionics (with electrical power)
-		float flow = inside;
+		float flow = systems;
 		if (destroyed)
 			flow = 0;
 		float wind = flow * Math.Min(speed / m_fWindSpeed, 1);
@@ -410,7 +439,7 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 		Set("TurbulenceCockpitPitch", 1);
 		float avionics = 0;
 		if (!destroyed && AvionicsOn())
-			avionics = inside;
+			avionics = systems;
 		Set("AvionicsCockpitGain", avionics);
 		Set(m_sPrefix + "AirOn", Flag(wind > 0.01 || turbulence > 0.01 || avionics > 0));
 
@@ -433,8 +462,8 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 		Set("ShutdownCockpitGain", stop * inside);
 
 		bool active = !destroyed && (running || m_fStopTime >= 0);
-		Set(m_sPrefix + "ExtOn", Flag(active && ext > 0));
-		Set(m_sPrefix + "IntOn", Flag(active && cockpit));
+		Set(m_sPrefix + "ExtOn", Flag(active && ext > 0.001));
+		Set(m_sPrefix + "IntOn", Flag(active && inside > 0.001));
 	}
 
 	//------------------------------------------------------------------------------------------------

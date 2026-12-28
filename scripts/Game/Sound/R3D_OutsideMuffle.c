@@ -30,6 +30,32 @@ class R3D_OutsideMuffle
 		signals.SetSignalValue(signals.AddOrFindSignal(SIGNAL, 0), s_fAmount);
 	}
 
+	//! How much this aircraft's own sounds are muffled for a listener who sits in another one. For an aircraft that has
+	//! filters of its own for its cabin, in place of the world wide signal in its sound project.
+	static float FromOtherAircraft(IEntity source)
+	{
+		if (!s_Aircraft || s_Aircraft == source)
+			return 0;
+		return s_fAmount;
+	}
+
+	//! The local player sits somewhere in this aircraft, on any of its seats, and looks out of their own eyes. Not while
+	//! they get in or out.
+	static bool IsLocalPlayerInside(IEntity aircraft)
+	{
+		IEntity me = SCR_PlayerController.GetLocalControlledEntity();
+		if (!me)
+			return false;
+		CompartmentAccessComponent access = CompartmentAccessComponent.Cast(me.FindComponent(CompartmentAccessComponent));
+		if (!access || access.IsGettingIn() || access.IsGettingOut())
+			return false;
+		BaseCompartmentSlot slot = access.GetCompartment();
+		if (!slot || SCR_EntityHelper.GetMainParent(slot.GetOwner(), true) != aircraft)
+			return false;
+		CameraHandlerComponent cam = CameraHandlerComponent.Cast(me.FindComponent(CameraHandlerComponent));
+		return !cam || !cam.IsInThirdPerson();
+	}
+
 	//! AudioSystem.PlayEvent for a sound that has no entity of its own: such a sound does not see world wide signals, so
 	//! it gets the listener's value as it starts
 	static AudioHandle PlayEvent(ResourceName project, string soundEvent, vector transform[4])
