@@ -423,7 +423,7 @@ class R3D_AircraftFlightData
 		if (f == "FLAPS")
 			return SignalValue("FlapDeflection");
 		if (f == "TRIMPITCH")
-			return Trim(ADM_InputType.Elevator);
+			return -Trim(ADM_InputType.Elevator);	// inside, forward (nose down) is positive like the stick
 		if (f == "TRIMROLL")
 			return Trim(ADM_InputType.Aileron);
 		if (f == "TRIMYAW")

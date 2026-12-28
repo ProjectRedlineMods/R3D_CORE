@@ -435,7 +435,7 @@ class R3D_AirDropFlight
 	//! Still on the way to the panel (nothing dropped yet)
 	bool IsInbound()
 	{
-		return m_ePhase == R3D_EAirDropPhase.INBOUND || m_ePhase == R3D_EAirDropPhase.RUN_IN;
+		return m_ePhase == R3D_EAirDropPhase.INBOUND || m_ePhase == R3D_EAirDropPhase.RUN_IN || m_ePhase == R3D_EAirDropPhase.RETURNING;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -1041,6 +1041,7 @@ class R3D_AirDropFlight
 			if (s.GetOccupant())
 				continue;
 			IEntity c = GetGame().SpawnEntityPrefab(res, m_Aircraft.GetWorld(), sp);
+			R3D_AirCrew.Join(c, m_sFaction);
 			SCR_CompartmentAccessComponent acc;
 			if (c)
 				acc = SCR_CompartmentAccessComponent.Cast(c.FindComponent(SCR_CompartmentAccessComponent));
@@ -1077,20 +1078,13 @@ class R3D_AirDropFlight
 
 	protected void DeleteAircraft()
 	{
-		foreach (IEntity c : m_aCrew)
-		{
-			if (c)
-				SCR_EntityHelper.DeleteEntityAndChildren(c);
-		}
-		m_aCrew.Clear();
 		// paratroopers still aboard (never jumped) go with it
 		foreach (IEntity t : m_aTroops)
 		{
-			if (t && m_Drop && m_Drop.IsPassenger(t))
+			if (t && m_Drop && m_Drop.IsPassenger(t) && SCR_PossessingManagerComponent.GetPlayerIdFromControlledEntity(t) <= 0)
 				SCR_EntityHelper.DeleteEntityAndChildren(t);
 		}
-		if (m_Aircraft)
-			SCR_EntityHelper.DeleteEntityAndChildren(m_Aircraft);
+		R3D_AirCrew.Remove(m_aCrew, m_Aircraft);
 		m_Aircraft = null;
 	}
 

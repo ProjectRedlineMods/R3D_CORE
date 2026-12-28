@@ -625,6 +625,7 @@ class R3D_AirResupplyFlight
 			if (s.GetOccupant())
 				continue;
 			IEntity c = GetGame().SpawnEntityPrefab(res, m_Aircraft.GetWorld(), sp);
+			R3D_AirCrew.Join(c, m_sFaction);
 			SCR_CompartmentAccessComponent acc;
 			if (c)
 				acc = SCR_CompartmentAccessComponent.Cast(c.FindComponent(SCR_CompartmentAccessComponent));
@@ -869,7 +870,7 @@ class R3D_AirResupplyFlight
 				}
 				m_iPallets = 0;
 				if (m_iToDeliver > 0)
-					m_iPallets = Math.Clamp(Math.Ceil(m_iToDeliver / perPallet), 1, slots);
+					m_iPallets = Math.Clamp(Math.Ceil(m_iToDeliver / (float)perPallet), 1, slots);
 				m_iPalletsDone = 0;
 				// the last pallet is set down a few seconds before the ramp closes
 				float budget = closeAt - now - 3 - m_fPalletSeconds;
@@ -894,7 +895,10 @@ class R3D_AirResupplyFlight
 					share = Math.Max(Math.Min(Math.Min(share, room), m_iSupplies), 0);
 					if (share > 0)
 					{
+						// only what the base really took counts, for the flight and for the player's reward
+						float had = m_Base.GetSupplies();
 						m_Base.AddSupplies(share);
+						share = Math.ClampInt(Math.Round(m_Base.GetSupplies() - had), 0, share);
 						m_iSupplies -= share;
 						m_iDelivered += share;
 						SetCargo();
@@ -1404,14 +1408,14 @@ class R3D_AirResupplyFlight
 	{
 		AwardXP();
 		m_ePhase = R3D_EAirResupplyPhase.DONE;
-		foreach (IEntity c : m_aCrew)
+		if (!R3D_AirCrew.Remove(m_aCrew, m_Aircraft))
 		{
-			if (c)
-				SCR_EntityHelper.DeleteEntityAndChildren(c);
+			// a player keeps it: the supplies of this flight are gone, and nothing is unloaded any more
+			m_iSupplies = 0;
+			SetCargo();
+			if (m_Offload)
+				m_Offload.StopOffload();
 		}
-		m_aCrew.Clear();
-		if (m_Aircraft)
-			SCR_EntityHelper.DeleteEntityAndChildren(m_Aircraft);
 		m_Aircraft = null;
 	}
 

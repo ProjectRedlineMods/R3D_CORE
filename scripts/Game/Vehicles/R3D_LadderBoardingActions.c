@@ -176,6 +176,12 @@ class R3D_LadderGetInAction : SCR_GetInUserAction
 	override bool CanBePerformedScript(IEntity user)
 	{
 		SetCannotPerformReason("");
+		// (the vanilla action's own check gives its reason too, but the way round an obstruction below must not pass it)
+		if (R3D_NoBoarding.Blocks(GetOwner()))
+		{
+			SetCannotPerformReason("#R3D-UI_AISupplyFlight");
+			return false;
+		}
 		bool can = super.CanBePerformedScript(user);
 		if (!can && GetCannotPerformReason() != "#AR-UserAction_SeatObstructed")
 			return false;
@@ -247,5 +253,59 @@ class R3D_LadderJumpOutAction : SCR_JumpOutAction
 		if (!character || !GetCompartmentSlot() || !CanBePerformedScript(character))
 			return;
 		R3D_LadderBoarding.LeaveQuickly(character, Math.Max(GetRelevantDoorIndex(character), 0));
+	}
+}
+
+//! Open the canopy of an aircraft whose canopy and ladder are one door, from the seat or from beside the aircraft. Only the
+//! door moves, nobody climbs. The ladder comes out with it, so the aircraft has to stand as for a climb.
+//! Use it as the OpenDoorAction of that door, with R3D_CloseCanopyAction as its CloseDoorAction.
+class R3D_OpenCanopyAction : SCR_OpenVehicleDoorUserAction
+{
+	//------------------------------------------------------------------------------------------------
+	override bool CanBeShownScript(IEntity user)
+	{
+		return super.CanBeShownScript(user) && !R3D_LadderBoarding.IsEjecting(GetOwner()) && R3D_LadderBoarding.CanClimb(GetOwner(), GetDoorIndex());
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override bool CanBePerformedScript(IEntity user)
+	{
+		SetCannotPerformReason("");
+		if (!super.CanBePerformedScript(user))
+			return false;
+		if (R3D_LadderBoarding.IsPlaceClear(GetOwner(), GetDoorIndex()))
+			return true;
+		SetCannotPerformReason("#AR-UserAction_SeatObstructed");
+		return false;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
+	{
+		R3D_InsideDoor.Move(pOwnerEntity, pUserEntity, GetDoorIndex(), true);
+	}
+}
+
+//! Close that canopy again, which also stows the ladder. Works standing, rolling and in flight.
+class R3D_CloseCanopyAction : SCR_CloseVehicleDoorUserAction
+{
+	//------------------------------------------------------------------------------------------------
+	override bool CanBeShownScript(IEntity user)
+	{
+		return super.CanBeShownScript(user) && !R3D_LadderBoarding.IsEjecting(GetOwner());
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Something at the foot of the ladder doesn't matter for closing. The game checks that last, so all else is in order.
+	override bool CanBePerformedScript(IEntity user)
+	{
+		SetCannotPerformReason("");
+		return super.CanBePerformedScript(user) || GetCannotPerformReason() == "#AR-UserAction_SeatObstructed";
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
+	{
+		R3D_InsideDoor.Move(pOwnerEntity, pUserEntity, GetDoorIndex(), false);
 	}
 }

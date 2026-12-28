@@ -549,8 +549,842 @@ AudioClass {
     1 1 1 1 1 1 1 1 1 1
    }
   }
+  SignalClass {
+   id 921613
+   name "Signal Outside Muffle"
+   tl -2900 -845
+   res "{F8298D1BD4338D0E}Sounds/_SharedData/Signals/R3D_OutsideMuffle.sig"
+   inputsport {
+    1
+   }
+   outputsport {
+    2
+   }
+   inputvalues {
+    0
+   }
+   inputvaluesmin {
+    0
+   }
+   inputvaluesmax {
+    1
+   }
+   path "{F8298D1BD4338D0E}Sounds/_SharedData/Signals/R3D_OutsideMuffle.sig"
+  }
  }
  filters {
+  FilterClass {
+   id 989206
+   name "Inside a vehicle 217106 LowPass"
+   version 5
+   tl -600 966
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType LowPass
+    fc 1100
+   }
+  }
+  FilterClass {
+   id 990230
+   name "Inside a vehicle 217106 Level"
+   version 5
+   tl -800 966
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType HighShelf
+    fc 20
+    Q 0.7
+    gain -4
+   }
+  }
+  FilterClass {
+   id 984086
+   name "Inside a vehicle 201746 LowPass"
+   version 5
+   tl -600 961
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType LowPass
+    fc 1100
+   }
+  }
+  FilterClass {
+   id 985110
+   name "Inside a vehicle 201746 Level"
+   version 5
+   tl -800 961
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType HighShelf
+    fc 20
+    Q 0.7
+    gain -4
+   }
+  }
+  FilterClass {
+   id 978966
+   name "Inside a vehicle 178194 LowPass"
+   version 5
+   tl -600 956
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType LowPass
+    fc 1100
+   }
+  }
+  FilterClass {
+   id 979990
+   name "Inside a vehicle 178194 Level"
+   version 5
+   tl -800 956
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType HighShelf
+    fc 20
+    Q 0.7
+    gain -4
+   }
+  }
+  FilterClass {
+   id 974870
+   name "Inside a vehicle 178194 LowPass"
+   version 5
+   tl -600 952
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType LowPass
+    fc 1100
+   }
+  }
+  FilterClass {
+   id 975894
+   name "Inside a vehicle 178194 Level"
+   version 5
+   tl -800 952
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType HighShelf
+    fc 20
+    Q 0.7
+    gain -4
+   }
+  }
+  FilterClass {
+   id 970774
+   name "Inside a vehicle 166930 LowPass"
+   version 5
+   tl -600 948
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType LowPass
+    fc 1100
+   }
+  }
+  FilterClass {
+   id 971798
+   name "Inside a vehicle 166930 Level"
+   version 5
+   tl -800 948
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType HighShelf
+    fc 20
+    Q 0.7
+    gain -4
+   }
+  }
+  FilterClass {
+   id 965654
+   name "Inside a vehicle 158738 LowPass"
+   version 5
+   tl -600 943
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType LowPass
+    fc 1100
+   }
+  }
+  FilterClass {
+   id 966678
+   name "Inside a vehicle 158738 Level"
+   version 5
+   tl -800 943
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType HighShelf
+    fc 20
+    Q 0.7
+    gain -4
+   }
+  }
+  FilterClass {
+   id 961558
+   name "Inside a vehicle 149522 LowPass"
+   version 5
+   tl -600 939
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType LowPass
+    fc 1100
+   }
+  }
+  FilterClass {
+   id 962582
+   name "Inside a vehicle 149522 Level"
+   version 5
+   tl -800 939
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType HighShelf
+    fc 20
+    Q 0.7
+    gain -4
+   }
+  }
+  FilterClass {
+   id 957462
+   name "Inside a vehicle 133138 LowPass"
+   version 5
+   tl -600 935
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType LowPass
+    fc 1100
+   }
+  }
+  FilterClass {
+   id 958486
+   name "Inside a vehicle 133138 Level"
+   version 5
+   tl -800 935
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType HighShelf
+    fc 20
+    Q 0.7
+    gain -4
+   }
+  }
+  FilterClass {
+   id 953366
+   name "Inside a vehicle 133138 LowPass"
+   version 5
+   tl -600 931
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType LowPass
+    fc 1100
+   }
+  }
+  FilterClass {
+   id 954390
+   name "Inside a vehicle 133138 Level"
+   version 5
+   tl -800 931
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType HighShelf
+    fc 20
+    Q 0.7
+    gain -4
+   }
+  }
+  FilterClass {
+   id 949270
+   name "Inside a vehicle 131090 LowPass"
+   version 5
+   tl -600 927
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType LowPass
+    fc 1100
+   }
+  }
+  FilterClass {
+   id 950294
+   name "Inside a vehicle 131090 Level"
+   version 5
+   tl -800 927
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType HighShelf
+    fc 20
+    Q 0.7
+    gain -4
+   }
+  }
+  FilterClass {
+   id 944150
+   name "Inside a vehicle 102418 LowPass"
+   version 5
+   tl -600 922
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType LowPass
+    fc 1100
+   }
+  }
+  FilterClass {
+   id 945174
+   name "Inside a vehicle 102418 Level"
+   version 5
+   tl -800 922
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType HighShelf
+    fc 20
+    Q 0.7
+    gain -4
+   }
+  }
+  FilterClass {
+   id 940054
+   name "Inside a vehicle 102418 LowPass"
+   version 5
+   tl -600 918
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType LowPass
+    fc 1100
+   }
+  }
+  FilterClass {
+   id 941078
+   name "Inside a vehicle 102418 Level"
+   version 5
+   tl -800 918
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType HighShelf
+    fc 20
+    Q 0.7
+    gain -4
+   }
+  }
+  FilterClass {
+   id 935958
+   name "Inside a vehicle 90130 LowPass"
+   version 5
+   tl -600 914
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType LowPass
+    fc 1100
+   }
+  }
+  FilterClass {
+   id 936982
+   name "Inside a vehicle 90130 Level"
+   version 5
+   tl -800 914
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType HighShelf
+    fc 20
+    Q 0.7
+    gain -4
+   }
+  }
+  FilterClass {
+   id 931862
+   name "Inside a vehicle 89106 LowPass"
+   version 5
+   tl -600 910
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType LowPass
+    fc 1100
+   }
+  }
+  FilterClass {
+   id 932886
+   name "Inside a vehicle 89106 Level"
+   version 5
+   tl -800 910
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType HighShelf
+    fc 20
+    Q 0.7
+    gain -4
+   }
+  }
   FilterClass {
    id 222230
    name "LowEndBoost"
@@ -578,6 +1412,414 @@ AudioClass {
     gain1 4
     gain2 1
     fc1 60
+   }
+  }
+ }
+ filter_chain {
+  FilterChainClass {
+   id 991255
+   name "Inside a vehicle 217106 chain"
+   version 5
+   tl -300 966
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 989206
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 990230
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    6 0
+   }
+  }
+  FilterChainClass {
+   id 986135
+   name "Inside a vehicle 201746 chain"
+   version 5
+   tl -300 961
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 984086
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 985110
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    6 0
+   }
+  }
+  FilterChainClass {
+   id 981015
+   name "Inside a vehicle 178194 chain"
+   version 5
+   tl -300 956
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 978966
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 979990
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    6 0
+   }
+  }
+  FilterChainClass {
+   id 976919
+   name "Inside a vehicle 178194 chain"
+   version 5
+   tl -300 952
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 974870
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 975894
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    6 0
+   }
+  }
+  FilterChainClass {
+   id 972823
+   name "Inside a vehicle 166930 chain"
+   version 5
+   tl -300 948
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 970774
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 971798
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    6 0
+   }
+  }
+  FilterChainClass {
+   id 967703
+   name "Inside a vehicle 158738 chain"
+   version 5
+   tl -300 943
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 965654
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 966678
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    6 0
+   }
+  }
+  FilterChainClass {
+   id 963607
+   name "Inside a vehicle 149522 chain"
+   version 5
+   tl -300 939
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 961558
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 962582
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    6 0
+   }
+  }
+  FilterChainClass {
+   id 959511
+   name "Inside a vehicle 133138 chain"
+   version 5
+   tl -300 935
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 957462
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 958486
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    6 0
+   }
+  }
+  FilterChainClass {
+   id 955415
+   name "Inside a vehicle 133138 chain"
+   version 5
+   tl -300 931
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 953366
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 954390
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    6 0
+   }
+  }
+  FilterChainClass {
+   id 951319
+   name "Inside a vehicle 131090 chain"
+   version 5
+   tl -300 927
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 949270
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 950294
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    6 0
+   }
+  }
+  FilterChainClass {
+   id 946199
+   name "Inside a vehicle 102418 chain"
+   version 5
+   tl -300 922
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 944150
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 945174
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    6 0
+   }
+  }
+  FilterChainClass {
+   id 942103
+   name "Inside a vehicle 102418 chain"
+   version 5
+   tl -300 918
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 940054
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 941078
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    6 0
+   }
+  }
+  FilterChainClass {
+   id 938007
+   name "Inside a vehicle 90130 chain"
+   version 5
+   tl -300 914
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 935958
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 936982
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    6 0
+   }
+  }
+  FilterChainClass {
+   id 933911
+   name "Inside a vehicle 89106 chain"
+   version 5
+   tl -300 910
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 931862
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 932886
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    6 0
    }
   }
  }
@@ -641,13 +1883,161 @@ AudioClass {
    pi {
     4
    }
-   volume_dB 15
+   volume_dB -6
    outState 38923
    outStatePort 8199
    transformation Entity
   }
  }
  buses {
+  BusClass {
+   id 988167
+   name "Inside a vehicle 217106"
+   version 2
+   tl -1000 965
+   conns {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 216068
+       port 65
+      }
+     }
+    }
+   }
+   iops {
+    IOPConnectionClass iopConnection {
+     port 1
+     conn {
+      ConnectionsClass connections {
+       id 19
+       links {
+        ConnectionClass connection {
+         id 991255
+         port 65
+        }
+       }
+      }
+     }
+    }
+   }
+   pi {
+    2
+   }
+   resampler FIR4
+  }
+  BusClass {
+   id 983047
+   name "Inside a vehicle 201746"
+   version 2
+   tl -1000 960
+   conns {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 200708
+       port 65
+      }
+     }
+    }
+   }
+   iops {
+    IOPConnectionClass iopConnection {
+     port 1
+     conn {
+      ConnectionsClass connections {
+       id 19
+       links {
+        ConnectionClass connection {
+         id 986135
+         port 65
+        }
+       }
+      }
+     }
+    }
+   }
+   pi {
+    2
+   }
+   resampler FIR4
+  }
+  BusClass {
+   id 969735
+   name "Inside a vehicle 166930"
+   version 2
+   tl -1000 947
+   conns {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 164868
+       port 65
+      }
+     }
+    }
+   }
+   iops {
+    IOPConnectionClass iopConnection {
+     port 1
+     conn {
+      ConnectionsClass connections {
+       id 19
+       links {
+        ConnectionClass connection {
+         id 972823
+         port 65
+        }
+       }
+      }
+     }
+    }
+   }
+   pi {
+    2
+   }
+   resampler FIR4
+  }
+  BusClass {
+   id 948231
+   name "Inside a vehicle 131090"
+   version 2
+   tl -1000 926
+   conns {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 129028
+       port 65
+      }
+     }
+    }
+   }
+   iops {
+    IOPConnectionClass iopConnection {
+     port 1
+     conn {
+      ConnectionsClass connections {
+       id 19
+       links {
+        ConnectionClass connection {
+         id 951319
+         port 65
+        }
+       }
+      }
+     }
+    }
+   }
+   pi {
+    2
+   }
+   resampler FIR4
+  }
   BusClass {
    id 113671
    name "Body Bus"
@@ -676,6 +2066,22 @@ AudioClass {
      }
     }
    }
+   iops {
+    IOPConnectionClass iopConnection {
+     port 1
+     conn {
+      ConnectionsClass connections {
+       id 19
+       links {
+        ConnectionClass connection {
+         id 933911
+         port 65
+        }
+       }
+      }
+     }
+    }
+   }
    pi {
     2
    }
@@ -696,6 +2102,25 @@ AudioClass {
       }
      }
     }
+   }
+   iops {
+    IOPConnectionClass iopConnection {
+     port 1
+     conn {
+      ConnectionsClass connections {
+       id 19
+       links {
+        ConnectionClass connection {
+         id 963607
+         port 65
+        }
+       }
+      }
+     }
+    }
+   }
+   pi {
+    2
    }
    resampler FIR4
   }
@@ -719,6 +2144,25 @@ AudioClass {
      }
     }
    }
+   iops {
+    IOPConnectionClass iopConnection {
+     port 1
+     conn {
+      ConnectionsClass connections {
+       id 19
+       links {
+        ConnectionClass connection {
+         id 938007
+         port 65
+        }
+       }
+      }
+     }
+    }
+   }
+   pi {
+    2
+   }
    resampler FIR4
   }
   BusClass {
@@ -740,6 +2184,25 @@ AudioClass {
       }
      }
     }
+   }
+   iops {
+    IOPConnectionClass iopConnection {
+     port 1
+     conn {
+      ConnectionsClass connections {
+       id 19
+       links {
+        ConnectionClass connection {
+         id 967703
+         port 65
+        }
+       }
+      }
+     }
+    }
+   }
+   pi {
+    2
    }
    volume 0.794
    volume_dB -2
@@ -764,6 +2227,25 @@ AudioClass {
      }
     }
    }
+   iops {
+    IOPConnectionClass iopConnection {
+     port 1
+     conn {
+      ConnectionsClass connections {
+       id 19
+       links {
+        ConnectionClass connection {
+         id 976919
+         port 65
+        }
+       }
+      }
+     }
+    }
+   }
+   pi {
+    2
+   }
    volume 0.631
    volume_dB -4
   }
@@ -786,6 +2268,25 @@ AudioClass {
       }
      }
     }
+   }
+   iops {
+    IOPConnectionClass iopConnection {
+     port 1
+     conn {
+      ConnectionsClass connections {
+       id 19
+       links {
+        ConnectionClass connection {
+         id 981015
+         port 65
+        }
+       }
+      }
+     }
+    }
+   }
+   pi {
+    2
    }
    volume 0.891
    volume_dB -1
@@ -810,6 +2311,25 @@ AudioClass {
      }
     }
    }
+   iops {
+    IOPConnectionClass iopConnection {
+     port 1
+     conn {
+      ConnectionsClass connections {
+       id 19
+       links {
+        ConnectionClass connection {
+         id 946199
+         port 65
+        }
+       }
+      }
+     }
+    }
+   }
+   pi {
+    2
+   }
    volume 0.891
    volume_dB -1
   }
@@ -832,6 +2352,25 @@ AudioClass {
       }
      }
     }
+   }
+   iops {
+    IOPConnectionClass iopConnection {
+     port 1
+     conn {
+      ConnectionsClass connections {
+       id 19
+       links {
+        ConnectionClass connection {
+         id 942103
+         port 65
+        }
+       }
+      }
+     }
+    }
+   }
+   pi {
+    2
    }
    volume 0.631
    volume_dB -4
@@ -856,6 +2395,25 @@ AudioClass {
      }
     }
    }
+   iops {
+    IOPConnectionClass iopConnection {
+     port 1
+     conn {
+      ConnectionsClass connections {
+       id 19
+       links {
+        ConnectionClass connection {
+         id 955415
+         port 65
+        }
+       }
+      }
+     }
+    }
+   }
+   pi {
+    2
+   }
   }
   BusClass {
    id 232455
@@ -872,6 +2430,25 @@ AudioClass {
       }
      }
     }
+   }
+   iops {
+    IOPConnectionClass iopConnection {
+     port 1
+     conn {
+      ConnectionsClass connections {
+       id 19
+       links {
+        ConnectionClass connection {
+         id 959511
+         port 65
+        }
+       }
+      }
+     }
+    }
+   }
+   pi {
+    2
    }
   }
  }
@@ -1229,10 +2806,10 @@ AudioClass {
    tl -764 1372.816
    conns {
     ConnectionsClass connections {
-     id 0
+     id 3
      links {
       ConnectionClass connection {
-       id 129028
+       id 948231
        port 65
       }
      }
@@ -1441,10 +3018,10 @@ AudioClass {
    tl -764 -230.574
    conns {
     ConnectionsClass connections {
-     id 0
+     id 3
      links {
       ConnectionClass connection {
-       id 164868
+       id 969735
        port 65
       }
      }
@@ -1549,10 +3126,10 @@ AudioClass {
    tl -766 1783
    conns {
     ConnectionsClass connections {
-     id 0
+     id 3
      links {
       ConnectionClass connection {
-       id 200708
+       id 983047
        port 65
       }
      }
@@ -1587,10 +3164,10 @@ AudioClass {
    tl -764 1.111
    conns {
     ConnectionsClass connections {
-     id 0
+     id 3
      links {
       ConnectionClass connection {
-       id 216068
+       id 988167
        port 65
       }
      }

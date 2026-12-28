@@ -623,7 +623,7 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 	//! The panel lighting control dims the text, and so the screens' glow (their emission follows the image)
 	protected void UpdateBrightness()
 	{
-		float brightness = R3D_MFDBrightnessAction.GetBrightness(m_Data.GetSignals());
+		float brightness = R3D_MFDBrightnessAction.GetBrightness(m_Data.GetSignals(), R3D_MFDBrightnessAction.SIGNAL, R3D_CrewAccess.ControllerOf(GetOwner()));
 		if (brightness == m_fBrightness)
 			return;
 		m_fBrightness = brightness;

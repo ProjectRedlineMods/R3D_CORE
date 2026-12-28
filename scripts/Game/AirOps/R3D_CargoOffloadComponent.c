@@ -204,7 +204,7 @@ class R3D_CargoOffloadComponent : ScriptGameComponent
 		float dRamp = vector.Distance(top, foot);
 		float dOut = vector.Distance(foot, drop);
 		float total = dBay + dRamp + dOut;
-		float s = Math.Clamp(local / m_fPalletSeconds, 0, 1) * total;
+		float s = Math.Clamp(local / Math.Max(m_fPalletSeconds, 0.01), 0, 1) * total;
 		vector p;
 		if (s <= dBay)
 			p = slot + (top - slot) * (s / Math.Max(dBay, 0.01));
@@ -235,7 +235,10 @@ class R3D_CargoOffloadComponent : ScriptGameComponent
 			SpawnProps();
 		}
 		if (m_aProps.IsEmpty())
+		{
+			ClearEventMask(owner, EntityEvent.FRAME);	// all set down before, or none to show
 			return;
+		}
 		bool moving;
 		foreach (int i, IEntity e : m_aProps)
 		{
@@ -314,13 +317,13 @@ class R3D_CargoOffloadComponent : ScriptGameComponent
 class R3D_CargoOffloadLeftovers
 {
 	protected static ref array<IEntity> s_aProps = {};
-	protected static ref array<float> s_aUntil = {};
+	protected static ref array<int> s_aUntil = {};	// ms, tick counts
 
 	static void Keep(array<IEntity> props, float seconds)
 	{
 		if (!props || props.IsEmpty())
 			return;
-		float until = System.GetTickCount() / 1000.0 + seconds;
+		int until = System.GetTickCount() + Math.Round(seconds * 1000);
 		foreach (IEntity e : props)
 		{
 			if (!e)
@@ -334,10 +337,10 @@ class R3D_CargoOffloadLeftovers
 
 	static void Sweep()
 	{
-		float now = System.GetTickCount() / 1000.0;
+		int now = System.GetTickCount();
 		for (int i = s_aProps.Count() - 1; i >= 0; i--)
 		{
-			if (s_aProps[i] && now < s_aUntil[i])
+			if (s_aProps[i] && s_aUntil[i] - now > 0)
 				continue;
 			if (s_aProps[i])
 				SCR_EntityHelper.DeleteEntityAndChildren(s_aProps[i]);

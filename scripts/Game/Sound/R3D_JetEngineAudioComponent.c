@@ -40,11 +40,17 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 	[Attribute("60", UIWidgets.EditBox, "Longest the startup sample plays alone, seconds (an engine that never reaches idle)")]
 	protected float m_fStartupLimit;
 
+	[Attribute("0", UIWidgets.CheckBox, "The idle loops wind up in level and pitch with the engine from the moment it is switched on, under the startup sample. Off: they wait until the startup sample hands over")]
+	protected bool m_bLoopsWindUp;
+
 	[Attribute("3", UIWidgets.EditBox, "Seconds of the equal-power crossfade from the running loops to the shutdown sample")]
 	protected float m_fShutdownFade;
 
 	[Attribute("36", UIWidgets.EditBox, "Length of the shutdown sample, seconds")]
 	protected float m_fShutdownLength;
+
+	[Attribute("0", UIWidgets.Slider, "How much the shut cockpit muffles the sounds from outside for the player in it: 0 not at all, 1 fully", "0 1 0.05")]
+	protected float m_fOutsideMuffle;
 
 	protected SignalsManagerComponent m_Signals;
 	protected ADM_AirplaneControllerComponent m_Controller;
@@ -69,6 +75,9 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 	protected bool m_bSilent;		// nothing to hear, and the signals say so
 	protected float m_fLookAgain;	// s until a silent one looks again
 	static const float SILENT_LOOK = 0.1;
+	protected bool m_bWasInCockpit;
+	protected float m_fOutside;		// in the cockpit: 0 its own recordings .. 1 the outside ones (OutsideHeardInCockpit, faded)
+	static const float OUTSIDE_FADE = 0.4;	// s from the one to the other
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
@@ -171,6 +180,38 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! In the cockpit: how much the engines are heard as from outside, 0 (a shut canopy) to 1 (open, or climbing in or
+	//! out). At 1 the cockpit recordings of the engines are silent. An aircraft whose cockpit opens overrides this.
+	protected float OutsideHeardInCockpit(IEntity owner)
+	{
+		return 0;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override void OnDelete(IEntity owner)
+	{
+		R3D_OutsideMuffle.Listen(owner, false, 0);
+		super.OnDelete(owner);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! In the cockpit: how much sounds from outside (other aircraft, weapons, blasts) are muffled now
+	protected float OutsideMuffleNow()
+	{
+		return m_fOutsideMuffle * (1 - m_fOutside);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! The local player's seat access: what they are doing at a seat (getting in, getting out)
+	protected CompartmentAccessComponent LocalAccess()
+	{
+		IEntity me = SCR_PlayerController.GetLocalControlledEntity();
+		if (!me)
+			return null;
+		return CompartmentAccessComponent.Cast(me.FindComponent(CompartmentAccessComponent));
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! 1 when the camera looks at the nose, 0 from behind ("n_angle" of the sheet)
 	protected float ViewAngle(IEntity owner)
 	{
@@ -212,6 +253,24 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 			return 1;
 		float t = Math.Clamp((rpm - 0.5) / 0.4, 0, 1);
 		return 1 - 0.6 * t * t * (3 - 2 * t);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Level of the loops while an engine winds up to idle or down from it (spool 0..1)
+	protected float WindUpLevel(float spool)
+	{
+		if (m_bLoopsWindUp)
+			return spool * spool;
+		return spool;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Pitch factor of the idle loops below idle speed: 1 at idle, falling with the speed of the engine
+	protected float WindUpPitch(float spool)
+	{
+		if (m_bLoopsWindUp)
+			return Math.Max(Math.Pow(spool, 1.2), 0.3);
+		return 1;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -299,17 +358,30 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 				m_bHavePos = false;
 				return;
 			}
+			R3D_OutsideMuffle.Listen(owner, false, 0);
 			m_bSilent = true;
 		}
 		else
 			m_bSilent = false;
 		float ext = 1;
 		float inside = 0;
+		float systems = 0;	// airflow and avionics: these have no outside recording, so an open canopy leaves them on
 		if (cockpit)
 		{
-			ext = 0;
-			inside = 1;
+			float outside = Math.Clamp(OutsideHeardInCockpit(owner), 0, 1);
+			float step = timeSlice / OUTSIDE_FADE;
+			if (!m_bWasInCockpit)
+				step = 1;	// just sat down, or back from the outside view: no fade
+			m_fOutside += Math.Clamp(outside - m_fOutside, -step, step);
+			ext = Math.Sin(m_fOutside * Math.PI_HALF);
+			inside = Math.Cos(m_fOutside * Math.PI_HALF);
+			systems = 1;
+			CompartmentAccessComponent access = LocalAccess();
+			if (access && access.IsGettingOut())
+				systems = inside;	// climbing out: they stay behind
 		}
+		m_bWasInCockpit = cockpit;
+		R3D_OutsideMuffle.Listen(owner, cockpit, OutsideMuffleNow());
 
 		// speed from the position (proxies included)
 		vector pos = owner.GetOrigin();
@@ -328,14 +400,16 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 		// shutdown fade, and with the spool while the engines wind up or down
 		// equal-power crossfades (sin in, cos out): the startup's tail and the loops overlap with no dip or cut
 		float state = Math.Sin(m_fHandover * Math.PI_HALF);
+		if (m_bLoopsWindUp)
+			state = 1;
 		if (m_fStopTime >= 0)
 			state *= Math.Max(Math.Cos(Math.Min(m_fStopTime / Math.Max(m_fShutdownFade, 0.1), 1) * Math.PI_HALF), 0);
 		if (destroyed)
 			state = 0;
-		float loops = state * spool;
+		float loops = state * WindUpLevel(spool);
 
 		float idle = IdleCurve(rpm);
-		float idlePitch = 0.382 * rpm + 1;
+		float idlePitch = (0.382 * rpm + 1) * WindUpPitch(spool);
 		float distant = 0.7 * rpm + 0.3;
 		float g = loops * ext;
 		Set("IdleGain", g * idle);
@@ -352,10 +426,10 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 				m_aLayer.Insert(name + "Gain");
 				m_aLayer.Insert(name + "Pitch");
 			}
-			float ge = state * m_aEngSpool[k] * ext;
+			float ge = state * WindUpLevel(m_aEngSpool[k]) * ext;
 			float er = m_aEngRpm[k];
 			Set(m_aLayer[k * 4], ge * IdleCurve(er) * front);
-			Set(m_aLayer[k * 4 + 1], 0.382 * er + 1);
+			Set(m_aLayer[k * 4 + 1], (0.382 * er + 1) * WindUpPitch(m_aEngSpool[k]));
 			Set(m_aLayer[k * 4 + 2], ge * Math.Min(2, 1.5 * er + 1) * back);
 		}
 		SetRunningLayers(g, rpm, front, back, speed30);
@@ -374,7 +448,7 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 		Set("MaximumCockpitPitch", 1);
 
 		// the airflow (its own sound, so it carries on in an engine-off glide) and the avionics (with electrical power)
-		float flow = inside;
+		float flow = systems;
 		if (destroyed)
 			flow = 0;
 		float wind = flow * Math.Min(speed / m_fWindSpeed, 1);
@@ -388,7 +462,7 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 		Set("TurbulenceCockpitPitch", 1);
 		float avionics = 0;
 		if (!destroyed && AvionicsOn())
-			avionics = inside;
+			avionics = systems;
 		Set("AvionicsCockpitGain", avionics);
 		Set(m_sPrefix + "AirOn", Flag(wind > 0.01 || turbulence > 0.01 || avionics > 0));
 
@@ -411,8 +485,8 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 		Set("ShutdownCockpitGain", stop * inside);
 
 		bool active = !destroyed && (running || m_fStopTime >= 0);
-		Set(m_sPrefix + "ExtOn", Flag(active && !cockpit));
-		Set(m_sPrefix + "IntOn", Flag(active && cockpit));
+		Set(m_sPrefix + "ExtOn", Flag(active && ext > 0.001));
+		Set(m_sPrefix + "IntOn", Flag(active && inside > 0.001));
 	}
 
 	//------------------------------------------------------------------------------------------------

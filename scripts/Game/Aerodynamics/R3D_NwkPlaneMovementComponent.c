@@ -126,7 +126,7 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	protected float m_fFarDelay;
 
 	protected bool m_bAllFar;
-	protected float m_fLastRelay = -float.MAX;	// ms, an owner's update was last passed on
+	protected int m_iLastRelay;				// ms (tick count, kept whole: a float is too coarse for it after hours), an owner's update was last passed on
 
 	protected void KeepAboardStreamed()
 	{
@@ -224,7 +224,7 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 	
 	override event protected bool OnTicksOnRemoteProxy() { return true; };
 	
-	protected float m_fLastSendTime = -float.MAX;
+	protected int m_iLastSendTime;			// ms, tick count
 	private float m_fUpdateDelay = 50;
 	private float m_fRestDelay = 2000;		// ms between updates while at rest
 	private int m_iRestSends;				// updates sent since it came to rest
@@ -273,7 +273,7 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 		if (Replication.IsServer())
 			MoveStreamingNode(owner);
 
-		float curTime = System.GetTickCount();
+		int curTime = System.GetTickCount();
 		if (m_RplComponent.IsOwner())
 		{
 			// a parked or stopped aircraft does not stream its position: after it comes to rest it sends the final
@@ -294,8 +294,8 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 				if (m_bAllFar)
 					delay = Math.Max(delay, m_fFarDelay);	// (only the server knows: a player's machine sends to it alone)
 			}
-			float dtSend = curTime - m_fLastSendTime;
-			if (dtSend > delay)
+			int dtSend = curTime - m_iLastSendTime;
+			if (dtSend > delay || dtSend < 0)
 			{
 				if (resting)
 					m_iRestSends++;
@@ -310,7 +310,7 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 					Rpc(Rpc_Broadcast_ReceiveNewStates, mat[3], turn, turnW, physics.GetVelocity(), physics.GetAngularVelocity(), stamp);
 				else
 					Rpc(Rpc_Server_ReceiveNewStates, mat[3], turn, turnW, physics.GetVelocity(), physics.GetAngularVelocity(), stamp);
-				m_fLastSendTime = curTime;
+				m_iLastSendTime = curTime;
 			}
 		}
 	}
@@ -444,6 +444,7 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 			rot[2] = mat[2];
 			Math3D.MatrixToQuat(rot, m_qShown);
 			m_fShownTime = now;
+			m_vShownPos = mat[3];
 			return;
 		}
 		// keep it drawn where it is: the difference to where the new update puts it fades out (a big one is jumped)
@@ -522,10 +523,11 @@ class R3D_NwkPlaneMovementComponent : ScriptGameComponent
 		m_bGood = true;
 		ApplyUpdate(pos, turn, turnW, velocity, angularVelocity, stamp);
 		// passed on to the others: less often while they are all far away
-		float tick = System.GetTickCount();
-		if (m_bAllFar && tick - m_fLastRelay < m_fFarDelay && velocity.LengthSq() > 1)
+		int tick = System.GetTickCount();
+		int sinceRelay = tick - m_iLastRelay;
+		if (m_bAllFar && sinceRelay >= 0 && sinceRelay < m_fFarDelay && velocity.LengthSq() > 1)
 			return;
-		m_fLastRelay = tick;
+		m_iLastRelay = tick;
 		Rpc(Rpc_Broadcast_ReceiveNewStates, pos, turn, turnW, velocity, angularVelocity, stamp);
 	}
 

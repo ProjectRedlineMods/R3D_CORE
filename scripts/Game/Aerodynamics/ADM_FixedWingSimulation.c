@@ -314,10 +314,10 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	
 	void OnDestroyed(int instigatorPlayerId)
 	{
-		if (m_DamageManager && m_DamageManager.IsDestroyed())
+		// called for every vehicle destroyed anywhere in the world: a wreck has been through this already
+		if (!m_bIsDestroyed && m_DamageManager && m_DamageManager.IsDestroyed())
 		{
 			m_bIsDestroyed = true;
-			Print("airplane destroyed");
 			// the frame below stops, so the engine sound's "RPM" would freeze at its last value
 			if (m_SignalsManager && m_iRPMSignal != -1)
 				m_SignalsManager.SetSignalValue(m_iRPMSignal, 0);
@@ -344,6 +344,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	override void OnDelete(IEntity owner)
 	{
 		DisconnectFromSystem();
+		if (m_DamageManager)
+			m_DamageManager.GetOnVehicleDestroyed().Remove(OnDestroyed);
 		
 		//#ifdef WORKBENCH
 		DisconnectFromDiagSystem(owner);

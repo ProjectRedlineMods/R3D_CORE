@@ -78,6 +78,28 @@ Use ids of your own for everything you add.
 | `R3D_AircraftMassComponent` | `m_fMaxPayload` |
 | `R3D_NwkPlaneMovementComponent` | `m_fMaxOwnerSpeed`: the fastest it can really go plus a margin, m/s (default 500). The server refuses faster movement from a player's machine |
 
+### From loading to flying
+
+The example above only loads. Before somebody can fly it, it also needs these. Most of them fail without a message.
+
+1. **A body.** A model with colliders, `VehicleWheeledSimulation` with its wheels, and the landing gear in `m_Gear` of the flight model.
+2. **Lift and drag curves** on every wing section (`m_vLiftCurve`, `m_vDragCurve`). Each point is two numbers from 0 to 1: across, 0 is an
+   angle of attack of -90 degrees and 1 is +90. Up, the lift curve goes from -5 to 5 (0.5 is no lift) and the drag curve from
+   -2 to 2 (0.502 is a drag coefficient of 0.008). Enter the values of the airfoil: the loss at the wing tips is worked out from the span.
+   Copy the curves of an existing aircraft first and change them later. A section without curves does not carry the aircraft.
+3. **Control surfaces** in the sections: `m_Type` (Elevator, Aileron, Rudder, Flap), `m_fChordPercent` (its share of the chord, 0 has no effect), limits, rate, and `m_sSignal` for the animation. The
+   stick pushed forward is positive, so nose up is the elevator's negative side. `m_bInvertInput` turns one of the two ailerons round.
+4. **Engine power.** Thrust alone is enough for a jet; `m_fThrustMachLapse` and `m_fThrustDensityExp` take some away with speed and height. A propeller aircraft
+   sets `m_fShaftPower`, `m_fPropEfficiency` and `m_fPropDiameter`, and on the wing sections behind the propeller `m_iSlipstreamEngine` and `m_fSlipstreamShare`.
+5. **A pilot seat on the aircraft entity itself.** The stick works only for a player whose seat is a piloting one in the compartment manager of the aircraft,
+   not of a part in a slot.
+6. **Switches.** `R3D_ToggleAircraftPower`, `R3D_ToggleAircraftAPU` and `R3D_ToggleAircraftEngineAction` (`idx` is one engine, -1 all of
+   them). An engine start waits for the APU by default. An aircraft without one sets `m_eStartNeeds` to `BATTERY` or `NOTHING`.
+7. **Fuel tanks** with fuel, if the engines burn any, and a hit zone for each engine that can be damaged.
+8. **Who is crew.** `m_aCrewSeats` in the controller names the seats besides the pilots'. While it is empty, everyone in a seat may use the crew's
+   controls, so an aircraft with passengers must fill it in.
+   `m_vCabinMin` and `m_vCabinMax` are the space people can stand in: they count as crew there, and as inside when the aircraft sinks.
+
 ## 3. Join the shared systems
 
 Each is a modded class in your mod that calls `super`, so the lists of several mods add up.
@@ -86,6 +108,9 @@ Each is a modded class in your mod that calls `super`, so the lists of several m
 |---|---|---|
 | fly supplies and drops | `R3D_AirResupplyCatalog.CollectConfigs` | a config of class `R3D_AirResupplyAircraft` |
 | take air support requests | `R3D_AirSupportCatalog.CollectConfigs` | a config of class `R3D_AirSupportAircraft` |
+| add airfields for your map | `R3D_Airfields.CollectConfigs` | a config of class `R3D_AirfieldData`, see [AIRFIELDS.md](AIRFIELDS.md) |
+| let players build a resupply radio for your faction | `R3D_AirResupplyBuildables.CollectPrefabs` | the station's composition, made from one of Core's |
+| choose your faction's parachutes | `R3D_ParachuteCatalog.CollectConfigs` | a config of class `R3D_ParachuteSet`, see [PARACHUTES.md](PARACHUTES.md) |
 | give a faction of your own air drops | `R3D_AirDropCatalog.Collect` | `new R3D_AirDropFaction("KEY", squad prefab, pallet prefab)` |
 | avoid the hitch when it first appears | `R3D_Preload.CollectPrefabs` | the aircraft's prefab, not each paint |
 
@@ -100,14 +125,21 @@ an exit for personnel in `R3D_ParatroopDropComponent` that is not behind a door 
 
 - `R3D_JetEngineAudioComponent` and `R3D_PropellerAudioComponent` set the signals your sound project (`.acp`) reads. They
   hold no sounds. Give the jet one its `m_sPrefix`, and the propeller one an entry in `m_aProps` for each propeller.
+  - Jet, signals on the aircraft. With your prefix in front: `ExtOn`, `IntOn` and `AirOn` (1 while the outside, cockpit and
+    airflow sounds play), `StartTrigger` and `StopTrigger`. Without it: `StartupGain` and `ShutdownGain`, each also with
+    `Front`, `Back` or `Cockpit` before `Gain`, `WindCockpitGain`, `TurbulenceCockpitGain`, `AvionicsCockpitGain`, and
+    the gains and pitches of the loops named in the component's comments.
+  - Propeller: the entity in each `m_aProps` slot needs a `SignalsManagerComponent` and a `SoundComponent` with the sound project.
+    It gets `PropRPM` (about 1 at idle speed, then a little less with load), `AircraftIsEngineOn`, `PropLoad`, `climbRate` (the load times `m_fLoadToGraph`, 15 at full load, for sound graphs built for helicopters),
+    `UnderPlayerControl` and `Speed`.
 - `R3D_InstrumentSignalsComponent` moves the needles. Simple dials are entries in `m_aNeedles`: a value of the flight data
   (`IAS`, `ALT`, `VS`, `HDG`, `RPM1` ...) or `signal:<name>`, and the signal it sets, with scale and limits. For readings
   of your own, derive from it, override `UpdateNeedles` and call `super`.
 - `R3D_CabinLightsComponent` gives the cockpit or cabin real lights on a brightness knob. Each group has a colour, a list of
-- Gauges that glow as part of the aircraft's own model: `R3D_MaterialDimmerComponent`. One group per knob with a level signal and, per material, darker copies from dark to bright (the A-10A has five steps for `FlightInstruments`). Dark without power. Paint variants set in the prefab's `Materials` are kept. A separate glowing model in a slot is better served by `R3D_PanelLampsComponent`, which has no steps.
   lights and a signal such as `FloodLighting`, which two `R3D_MFDBrightnessAction` (up and down) step. Give the actions the
   group's `m_fDefault`, for example 0 for lights that start off. Use a few small lights with shadows and a reach that ends
   inside the cabin: one strong light without shadows washes the cockpit out and shines through the hull.
+- Gauges that glow as part of the aircraft's own model: `R3D_MaterialDimmerComponent`. One group per knob with a level signal and, per material, darker copies from dark to bright (the A-10A has five steps for `FlightInstruments`). Dark without power. Paint variants set in the prefab's `Materials` are kept. A separate glowing model in a slot is better served by `R3D_PanelLampsComponent`, which has no steps.
 - A component of your own that must run on every player's machine (what players see and hear needs no network messages) derives from `R3D_AircraftFrameComponent`. A plain
   `ScriptComponent` gets no frames where the aircraft belongs to someone else.
 
@@ -127,6 +159,7 @@ For an aircraft whose pilot climbs a ladder of its own, use these on the seat in
 - Set `AlwaysActive 1` on the aircraft's VehicleAnimationComponent. Without it the canopy and the ladder stop half way once the last person has left.
 - The climb needs an aircraft that stands still, upright, not on fire and at its normal height. Otherwise the pilot takes the quick way without a climb.
 - Something solid at the foot of the ladder keeps the pilot from getting in. On the way out it sets them down beside it.
+- A canopy left open stays open after the next climb in (the game puts the door back as it was). Give the door `R3D_OpenCanopyAction` (OpenDoorAction) and `R3D_CloseCanopyAction` (CloseDoorAction), so the pilot can move it from the seat and others from outside. The ladder moves with it, so opening needs a standing aircraft.
 - Jumping out always takes the quick way. Nobody can eject while still on the ladder, or climb out of a seat that is ejecting.
 
 ## 6. Texts

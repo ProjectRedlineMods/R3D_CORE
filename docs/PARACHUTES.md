@@ -16,6 +16,28 @@ The drag coefficients are worked out from each canopy's descent speed at its rat
   canopy without `m_fMaxLoad` uses the aircraft's `m_fMassPerCanopy`.
 - A jumper's canopy needs `LinearDamping 0` in its `RigidBody`, or the engine's own damping slows it as well.
 
+## Your own canopy
+
+1. Derive a prefab from Core's personnel canopy `ZEL_Parachute_Personnel.et` and change the model, `Mass` and the
+   `ZEL_ParachuteComponent` values. Keep the rest: the movement component with `m_bNoEngine 1` and `m_fMaxSettledSpeed` (the server
+   checks the jumper's machine with them), the one cargo seat and the "Cut away" action.
+2. A model that folds up on landing names its bone in `m_sCollapseBone`. The other fold and cloth settings are explained in the
+   component's own fields.
+3. Name the canopy for a faction in a `.conf` of type `R3D_ParachuteSet`: faction key (empty: every faction without an entry),
+   `m_sPersonnelCanopy`, `m_sCargoCanopy`. Leave one empty to keep the canopy an earlier set gave that faction.
+4. Add the config in script. Later sets win over earlier ones:
+
+```cs
+modded class R3D_ParachuteCatalog
+{
+	override void CollectConfigs(notnull array<ResourceName> configs)
+	{
+		super.CollectConfigs(configs);
+		configs.Insert("{GUID}Configs/MyMod/MyParachutes.conf");
+	}
+}
+```
+
 ## Cutting away
 
 A player under an open canopy can cut away from it: hold Backspace or Y on a gamepad for 1 s (`R3D_ParachuteCutAway`; let

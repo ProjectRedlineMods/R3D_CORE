@@ -97,9 +97,9 @@ class R3D_AirSupportCatalog
 		Resource prefab = Resource.Load(aircraft.m_sPrefab);
 		if (!prefab || !prefab.IsValid())
 			return "cannot load aircraft prefab " + aircraft.m_sPrefab;
-		if (!SCR_BaseContainerTools.FindComponentSource(prefab, R3D_AutopilotComponent) ||
-			!SCR_BaseContainerTools.FindComponentSource(prefab, ADM_AirplaneInput))
-			return "aircraft requires R3D_AutopilotComponent and ADM_AirplaneInput on " + aircraft.m_sPrefab;
+		string missing = R3D_AirCrew.MissingPart(prefab);
+		if (!missing.IsEmpty())
+			return "aircraft has no " + missing + ": " + aircraft.m_sPrefab;
 		if (!IsPrefabOfType(aircraft.m_sCrewPrefab, ChimeraCharacter))
 			return "missing or invalid crew character prefab " + aircraft.m_sCrewPrefab;
 		if (!IsPrefabOfType(aircraft.m_sMissionPrefab, R3D_AirMissionEntity))

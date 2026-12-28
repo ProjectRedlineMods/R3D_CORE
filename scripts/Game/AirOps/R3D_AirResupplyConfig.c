@@ -124,6 +124,12 @@ class R3D_AirResupplyCatalog
 				Print("R3D_AirResupplyCatalog: " + a.m_sPrefab + " has no R3D_AutopilotComponent or no RigidBody mass: not used", LogLevel.WARNING);
 				continue;
 			}
+			string missing = R3D_AirCrew.MissingPart(Resource.Load(a.m_sPrefab));
+			if (!missing.IsEmpty())
+			{
+				Print("R3D_AirResupplyCatalog: " + a.m_sPrefab + " has no " + missing + ": not used", LogLevel.WARNING);
+				continue;
+			}
 			s_aAircraft.Insert(a);
 		}
 		return s_aAircraft;

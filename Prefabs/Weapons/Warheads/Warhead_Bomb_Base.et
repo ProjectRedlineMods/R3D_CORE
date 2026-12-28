@@ -2,6 +2,7 @@ GenericEntity : "{9B5FF7EECAD376FA}Prefabs/Weapons/Warheads/Warhead_Base.et" {
  ID "9D9BE68EA2672F76"
  components {
   SoundComponent "{D092A75ECEFAE456}" {
+   Enabled 1
    Filenames {
     "{87E0968F67279DFE}Sounds/Weapons/Explosives/_SharedData/Weapons_Explosives_ATMine_Generic.acp"
    }

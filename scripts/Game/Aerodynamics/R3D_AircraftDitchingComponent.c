@@ -26,9 +26,6 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 	[Attribute("0.3", UIWidgets.EditBox, "Downward push while ditched, as a share of the aircraft's weight")]
 	protected float m_fSinkWeight;
 
-	[Attribute("2.5", UIWidgets.EditBox, "Half width of the cabin, metres to either side of the centreline: people further out (under a wing) are outside")]
-	protected float m_fCabinHalfWidth;
-
 	[Attribute("60", UIWidgets.EditBox, "After the aircraft is lost, keep drowning anyone in the wreck this long, seconds")]
 	protected float m_fWreckCheckTime;
 
@@ -97,6 +94,9 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 		Physics ph = owner.GetPhysics();
 		if (!ph || !ph.IsDynamic())
 			return;
+		// at rest on the seabed: no more push, so that its physics can go to sleep
+		if (m_fDepth > m_fSubmergedDepth && ph.GetVelocity().LengthSq() < 0.0025)
+			return;
 		ph.ApplyImpulse(Physics.VGravity * ph.GetMass() * m_fSinkWeight * timeSlice);
 	}
 
@@ -150,9 +150,11 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 
 		vector mins, maxs;
 		owner.GetBounds(mins, maxs);
-		// the cabin where one is set up (else the whole model between the cabin walls, water under the tail and all)
 		ADM_AirplaneControllerComponent controller = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
-		bool cabin = controller && controller.HasCabin();
+		// nobody can stand inside an aircraft with no cabin set up (ADM_AirplaneControllerComponent m_vCabinMin and Max):
+		// whoever swims beside it is outside
+		if (!controller || !controller.HasCabin())
+			return;
 		vector centre = owner.CoordToParent((mins + maxs) * 0.5);
 		float radius = vector.Distance(mins, maxs) * 0.5;
 		m_aFound.Clear();
@@ -160,12 +162,8 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 		BaseWorld world = owner.GetWorld();
 		foreach (IEntity found : m_aFound)
 		{
-			vector local = owner.CoordToLocal(found.GetOrigin());
-			bool inside = Math.AbsFloat(local[0]) < m_fCabinHalfWidth && local[1] > mins[1] && local[1] < maxs[1] && local[2] > mins[2] && local[2] < maxs[2];
-			if (cabin)
-				inside = controller.IsInCabin(found);
 			vector at = found.GetOrigin();
-			if (inside && at[1] < world.GetOceanHeight(at[0], at[2]))
+			if (controller.IsInCabin(found) && at[1] < world.GetOceanHeight(at[0], at[2]))
 				Drown(found);
 		}
 	}

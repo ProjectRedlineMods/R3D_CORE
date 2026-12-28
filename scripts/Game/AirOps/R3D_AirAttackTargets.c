@@ -196,7 +196,18 @@ class R3D_AirAttackTargets : R3D_AirAttackState
 	protected bool RadioTargetValid(R3D_AirMissionRun run)
 	{
 		if (!m_bRadio)
-			return true;
+		{
+			// a target that has come over to the aircraft's side on the way (a captured vehicle) is let go
+			if (!m_Target)
+				return true;
+			Faction side = GetGame().GetFactionManager().GetFactionByKey(run.GetMission().GetSide());
+			Faction its = EntityFaction(m_Target);
+			if (side && its && (its == side || side.IsFactionFriendly(its)))
+				return false;
+			// its own side sits in it already
+			s_Own = side;
+			return !side || !Vehicle.Cast(m_Target) || AddRadioFriendly(m_Target);
+		}
 		if (m_eTarget == R3D_EAirAttackTarget.POINT)
 			return !ProtectedBySmoke(m_vAim);
 		if (!m_Target)
@@ -238,6 +249,8 @@ class R3D_AirAttackTargets : R3D_AirAttackState
 	{
 		if (!MatchesTarget(e, s_Own, s_eSearch))
 			return true;
+		if (Vehicle.Cast(e) && !AddRadioFriendly(e))
+			return true;	// the aircraft's own side sits in it
 		float d = vector.DistanceXZ(e.GetOrigin(), s_vFrom);
 		if (d < s_fBest)
 		{

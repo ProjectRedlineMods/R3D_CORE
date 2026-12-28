@@ -43,6 +43,8 @@ class R3D_RequestAirMissionAction : ScriptedUserAction
 	[Attribute("", UIWidgets.EditBox, "Name of the placed air mission to call in")]
 	protected string m_sMissionName;
 
+	protected ref R3D_CallLimit m_Limit = new R3D_CallLimit(1, 3);	// server
+
 	override bool GetActionNameScript(out string outName)
 	{
 		outName = "Request air mission";
@@ -56,7 +58,7 @@ class R3D_RequestAirMissionAction : ScriptedUserAction
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (!Replication.IsServer() || !pUserEntity)
+		if (!Replication.IsServer() || !R3D_CrewAccess.IsFit(pUserEntity) || !m_Limit.TakeNow())
 			return;
 		R3D_AirMissionEntity mission = R3D_AirMissionEntity.Cast(GetGame().GetWorld().FindEntityByName(m_sMissionName));
 		string why = "Air mission not found";

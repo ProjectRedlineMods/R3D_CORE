@@ -433,6 +433,8 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 		if (!RadioTargetValid(run) || ProtectedBySmoke(m_vAim))
 		{
 			ReleaseWeapons(run);
+			if (run.GetInput())
+				run.GetInput().CancelStores();
 			m_fBurstUntil = 0;
 			m_fNextGuard = 0;
 			SearchOnApproach(run);
@@ -451,7 +453,7 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 		float slant = vector.Distance(run.GetAircraft().GetOrigin(), m_vAim);	// to the target, not the corrected point steered to
 		if (run.Now() >= m_fNextDebug)
 		{
-			m_fNextDebug = run.Now() + 0.5;
+			m_fNextDebug = run.Now() + 5;
 			vector v = run.GetAircraft().GetPhysics().GetVelocity();
 			vector to = m_vAim - run.GetAircraft().GetOrigin();
 			float off = Math.Acos(Math.Clamp(vector.Dot(v.Normalized(), to.Normalized()), -1, 1)) * Math.RAD2DEG;

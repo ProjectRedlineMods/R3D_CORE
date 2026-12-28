@@ -181,6 +181,17 @@ class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 		float dt = now - m_fWatchedAt;
 		if (known && dt <= 0)
 			return;
+		// standing still (parked): nothing can touch down, and no wheel needs a trace. Slow movement adds up until it counts,
+		// and so does the time, for a movement that comes in steps
+		if (known && vector.DistanceSq(org, m_vLastAt) < 0.0001)
+		{
+			if (dt > 0.5)
+			{
+				m_fWatchedKmh = 0;
+				m_fWatchedAt = now;
+			}
+			return;
+		}
 		m_fWatchedAt = now;
 		vector went = org - m_vLastAt;
 		m_vLastAt = org;
@@ -315,7 +326,7 @@ class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 			screechEvent = m_sScreechLight;
 		else if (screech < 2.0 / 3.0)
 			screechEvent = m_sScreechMedium;
-		AudioHandle handle = AudioSystem.PlayEvent(m_sScreechSound, screechEvent, tm);
+		AudioHandle handle = R3D_OutsideMuffle.PlayEvent(m_sScreechSound, screechEvent, tm);
 		m_iScreeches++;
 		m_aScreeches.Insert(handle);
 		m_aScreechEnd.Insert(GetOwner().GetWorld().GetWorldTime() / 1000.0 + m_fScreechShort + (m_fScreechLong - m_fScreechShort) * screech);

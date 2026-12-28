@@ -23,7 +23,7 @@ class R3D_RadarPowerAction : ScriptedUserAction
 	//! The game asks this again on the server before it performs the action
 	override bool CanBePerformedScript(IEntity user)
 	{
-		if (!m_Radar || m_Radar.IsDestroyed())
+		if (!m_Radar || m_Radar.IsDestroyed() || !R3D_CrewAccess.IsFit(user))
 			return false;
 		if (m_bAnyone)
 			return true;
