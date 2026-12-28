@@ -127,6 +127,7 @@ For an aircraft whose pilot climbs a ladder of its own, use these on the seat in
 - Set `AlwaysActive 1` on the aircraft's VehicleAnimationComponent. Without it the canopy and the ladder stop half way once the last person has left.
 - The climb needs an aircraft that stands still, upright, not on fire and at its normal height. Otherwise the pilot takes the quick way without a climb.
 - Something solid at the foot of the ladder keeps the pilot from getting in. On the way out it sets them down beside it.
+- A canopy left open stays open after the next climb in (the game puts the door back as it was). Give the door `R3D_OpenCanopyAction` (OpenDoorAction) and `R3D_CloseCanopyAction` (CloseDoorAction), so the pilot can move it from the seat and others from outside. The ladder moves with it, so opening needs a standing aircraft.
 - Jumping out always takes the quick way. Nobody can eject while still on the ladder, or climb out of a seat that is ejecting.
 
 ## 6. Texts
