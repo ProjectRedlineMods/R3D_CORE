@@ -4,7 +4,7 @@
 //! layout onto the screen's material (BCRMap "$rendertarget"), with the layout's symbols over it: the cross, the lock
 //! gate (shown while locked) and the pointing cross (where the seeker looks inside its gimbal limits; it flashes
 //! near a limit). The screen is the aircraft's own mesh, or a part in a slot (m_sSlot).
-//! Visual only and local: it exists only while the local player flies the aircraft (electrical power is not checked).
+//! Visual only and local: it exists only while the local player flies the aircraft, and is dark without electrical power (m_bNeedsPower).
 //! The scene is drawn a second time while it is on (m_fResolutionScale keeps that cheap).
 //! Separate from R3D_MFDComponent (text and gauge pages), which it does not touch.
 class R3D_SeekerScreenComponentClass : ScriptGameComponentClass
@@ -24,6 +24,9 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 
 	[Attribute("RenderTarget", UIWidgets.EditBox, "RenderTargetWidget in the layout (the camera picture)")]
 	string m_sRenderWidget;
+
+	[Attribute("Content", UIWidgets.EditBox, "Widget holding everything shown with power on (hidden with power off, leaving the black background)")]
+	string m_sContentWidget;
 
 	[Attribute("Gate", UIWidgets.EditBox, "Widget shown while the seeker is locked")]
 	string m_sGateWidget;
@@ -52,13 +55,18 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 	[Attribute("{9DEECCABE8357209}Common/Postprocess/HDR.emat", UIWidgets.ResourceNamePicker, "Exposure (HDR) post-process on the seeker camera (the game's standard one); empty: none", "emat")]
 	ResourceName m_sHDRMaterial;
 
+	[Attribute("1", UIWidgets.CheckBox, "Dark while the aircraft's electrical power is off (ADM_AirplaneControllerComponent). An aircraft without that component always has its picture")]
+	bool m_bNeedsPower;
+
 	static const int PP_COLORS_PRIORITY = 5;	// the priorities vanilla screen effects use for the same effect types
 	static const int PP_HDR_PRIORITY = 16;
 
 	protected R3D_LaserDesignatorComponent m_Seeker;
+	protected ADM_AirplaneControllerComponent m_Controller;
 	protected Widget m_wRoot;
 	protected RTTextureWidget m_wRT;
 	protected RenderTargetWidget m_wRender;
+	protected Widget m_wContent;
 	protected Widget m_wGate;
 	protected Widget m_wPointing;
 	protected vector m_vPointingHome;
@@ -88,6 +96,11 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 	override void OnDelete(IEntity owner)
 	{
 		TurnOff(true);	// the screen entity is going away with the owner; removing the widget drops the render target
+	}
+
+	bool HasPower()
+	{
+		return !m_bNeedsPower || !m_Controller || m_Controller.GetPowerStatus();
 	}
 
 	protected bool LocalPilot()
@@ -120,6 +133,7 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 	{
 		IEntity owner = GetOwner();
 		m_Seeker = R3D_LaserDesignatorComponent.Cast(owner.FindComponent(R3D_LaserDesignatorComponent));
+		m_Controller = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
 		m_Screen = FindScreen();
 		if (!m_Seeker || !m_Screen || m_sLayout.IsEmpty())
 			return;
@@ -135,6 +149,7 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 			m_wRoot = null;
 			return;
 		}
+		m_wContent = m_wRoot.FindAnyWidget(m_sContentWidget);
 		m_wGate = m_wRoot.FindAnyWidget(m_sGateWidget);
 		m_wPointing = m_wRoot.FindAnyWidget(m_sPointingWidget);
 		if (m_wPointing)
@@ -185,6 +200,7 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 		m_wRoot = null;
 		m_wRT = null;
 		m_wRender = null;
+		m_wContent = null;
 		m_wGate = null;
 		m_wPointing = null;
 		m_bOn = false;
@@ -208,6 +224,14 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 		// bound again each frame: another render-target widget on the same entity (an RT HUD, say) may have re-bound it
 		if (m_wRT && m_Screen)
 			m_wRT.SetRenderTarget(m_Screen);
+
+		bool powered = HasPower();
+		if (m_wContent)
+		{
+			m_wContent.SetVisible(powered);
+			if (!powered)
+				return;	// the picture is not drawn either
+		}
 
 		// the camera at the seeker window, along the seeker line, upright with the aircraft
 		vector dir = m_Seeker.GetBoresight();
