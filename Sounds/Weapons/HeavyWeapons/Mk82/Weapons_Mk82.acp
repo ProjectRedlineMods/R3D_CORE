@@ -1883,7 +1883,7 @@ AudioClass {
    pi {
     4
    }
-   volume_dB 15
+   volume_dB -6
    outState 38923
    outStatePort 8199
    transformation Entity
