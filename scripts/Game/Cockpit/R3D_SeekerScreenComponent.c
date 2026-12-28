@@ -115,6 +115,16 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 		return slot && PilotCompartmentSlot.Cast(slot) && slot.GetOwner() && slot.GetOwner().GetRootParent() == GetOwner();
 	}
 
+	//! The local player looks from outside: the screen is not seen, and its picture is a second view of the world to draw
+	protected bool IsSeenFromOutside()
+	{
+		IEntity me = SCR_PlayerController.GetLocalControlledEntity();
+		if (!me)
+			return false;
+		CameraHandlerComponent cam = CameraHandlerComponent.Cast(me.FindComponent(CameraHandlerComponent));
+		return cam && cam.IsInThirdPerson();
+	}
+
 	protected IEntity FindScreen()
 	{
 		if (m_sSlot.IsEmpty())
@@ -225,7 +235,7 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 		if (m_wRT && m_Screen)
 			m_wRT.SetRenderTarget(m_Screen);
 
-		bool powered = HasPower();
+		bool powered = HasPower() && !IsSeenFromOutside();
 		if (m_wContent)
 		{
 			m_wContent.SetVisible(powered);

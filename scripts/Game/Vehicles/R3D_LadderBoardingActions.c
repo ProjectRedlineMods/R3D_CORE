@@ -176,6 +176,12 @@ class R3D_LadderGetInAction : SCR_GetInUserAction
 	override bool CanBePerformedScript(IEntity user)
 	{
 		SetCannotPerformReason("");
+		// (the vanilla action's own check gives its reason too, but the way round an obstruction below must not pass it)
+		if (R3D_NoBoarding.Blocks(GetOwner()))
+		{
+			SetCannotPerformReason("#R3D-UI_AISupplyFlight");
+			return false;
+		}
 		bool can = super.CanBePerformedScript(user);
 		if (!can && GetCannotPerformReason() != "#AR-UserAction_SeatObstructed")
 			return false;

@@ -51,6 +51,9 @@ class R3D_SignalToggleAction : ScriptedUserAction
 	override bool CanBePerformedScript(IEntity user)
 	{
 		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, m_eWho);
+		// from outside: an AI flight's doors stay as they are
+		if (why.IsEmpty() && R3D_NoBoarding.Blocks(GetOwner()) && !R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.ABOARD).IsEmpty())
+			why = "#R3D-UI_AISupplyFlight";
 		if (why.IsEmpty())
 			return true;
 		SetCannotPerformReason(why);

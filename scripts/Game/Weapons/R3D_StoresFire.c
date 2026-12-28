@@ -172,7 +172,7 @@ class R3D_StoresFire
 			Book(muzzle);
 
 			// Every round launches from the call queue, outside the frame update that read the fire input
-			GetGame().GetCallqueue().CallLater(FireOne, interval * i, false, muzzle, gunner, m_iPress);
+			GetGame().GetCallqueue().CallLater(FireOne, interval * i, false, muzzle, gunner, m_iPress, gunner != null);
 		}
 	}
 
@@ -181,6 +181,9 @@ class R3D_StoresFire
 	void CancelQueued()
 	{
 		m_iPress++;
+		// their rounds are free again at once: the next press must not find the group empty until the old calls have run
+		m_mBooked.Clear();
+		m_iBookedTotal = 0;
 	}
 	protected int m_iPress;
 
@@ -272,10 +275,15 @@ class R3D_StoresFire
 
 	//------------------------------------------------------------------------------------------------
 	//! Server: empty one loaded barrel of the store and launch its projectile
-	protected void FireOne(BaseMuzzleComponent muzzle, IEntity gunner, int press)
+	protected void FireOne(BaseMuzzleComponent muzzle, IEntity gunner, int press, bool byPilot)
 	{
+		if (press != m_iPress)
+			return;	// called off: CancelQueued has given its round back
 		Unbook(muzzle);
-		if (!muzzle || !m_Vehicle || press != m_iPress)
+		if (!muzzle || !m_Vehicle)
+			return;
+		// the rest of a ripple stays aboard when whoever asked for it has left the controls, died or passed out
+		if (byPilot && (!gunner || GetPilot() != gunner || !R3D_CrewAccess.IsFit(gunner)))
 			return;
 
 		// A ripple still queued when the aircraft is destroyed stops there: the wreck is still this entity and

@@ -53,7 +53,7 @@ Server settings, all optional, in `$profile:R3D/Radar.json`:
 { "incomingWarning": true, "incomingRange": 3000 }
 ```
 
-`incomingWarning` false switches this off for the whole server. `incomingRange` is in metres, at most 6000.
+`incomingWarning` false switches this warning off for the whole server; flares go on working. `incomingRange` is in metres, at most 6000.
 
 ## Ground radar
 

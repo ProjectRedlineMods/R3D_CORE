@@ -142,7 +142,7 @@ class R3D_PanelLampsComponent : R3D_AircraftFrameComponent
 	protected bool Rule(R3D_PanelLampGroup group, bool power)
 	{
 		if (group.m_eRule == R3D_ELampRule.NO_POWER)
-			return !power;
+			return !power && (!m_Damage || m_Damage.GetState() != EDamageState.DESTROYED);
 		if (!power)
 			return false;
 		switch (group.m_eRule)
@@ -159,9 +159,13 @@ class R3D_PanelLampsComponent : R3D_AircraftFrameComponent
 				return m_Damage && m_Damage.GetState() != EDamageState.UNDAMAGED;
 			case R3D_ELampRule.SIGNAL:
 				int signal = m_Signals.FindSignal(group.m_sSignal);
-				if (signal == -1)
+				float value;
+				if (m_Controller && m_Controller.IsSignalSet(group.m_sSignal))
+					value = m_Controller.GetSetSignal(group.m_sSignal, 0);
+				else if (signal != -1)
+					value = m_Signals.GetSignalValue(signal);
+				else
 					return false;
-				float value = m_Signals.GetSignalValue(signal);
 				return value >= group.m_fSignalMin && value <= group.m_fSignalMax;
 		}
 		return false;
@@ -218,7 +222,7 @@ class R3D_PanelLampsComponent : R3D_AircraftFrameComponent
 			// dimmed through the colour: the multiplier only takes whole numbers
 			if (!group.m_sLevelSignal.IsEmpty() && group.m_Color)
 			{
-				float level = R3D_MFDBrightnessAction.GetBrightness(m_Signals, group.m_sLevelSignal);
+				float level = R3D_MFDBrightnessAction.GetBrightness(m_Signals, group.m_sLevelSignal, m_Controller);
 				if (level != group.m_fLevel)
 				{
 					group.m_fLevel = level;

@@ -277,7 +277,17 @@ class R3D_TerrainAwarenessComponent : R3D_AircraftFrameComponent
 	//------------------------------------------------------------------------------------------------
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
-		m_bSimulating = !m_Rpl || m_Rpl.IsOwner();
+		bool simulating = !m_Rpl || m_Rpl.IsOwner();
+		if (simulating != m_bSimulating)
+		{
+			// the aircraft changed hands: neither a fly-up nor a load factor from before counts now
+			m_bSimulating = simulating;
+			m_bFlyingUp = false;
+			m_fFlyUpElevator = 0;
+			m_fFlyUpAileron = 0;
+			if (m_Data)
+				m_Data.ResetHistory();
+		}
 		// a dedicated server shows nothing; it only works here when it simulates the aircraft
 		if (System.IsConsoleApp() && !m_bSimulating)
 			return;

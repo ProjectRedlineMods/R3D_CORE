@@ -1862,7 +1862,7 @@ class R3D_AirMissionRun
 		ChimeraCharacter ch = ChimeraCharacter.Cast(who);
 		if (!ch || !m_Aircraft || !ch.GetCompartmentAccessComponent())
 			return false;
-		if (GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(ch) > 0)
+		if (SCR_PossessingManagerComponent.GetPlayerIdFromControlledEntity(ch) > 0)
 			return false;
 		BaseCompartmentSlot seat = ch.GetCompartmentAccessComponent().GetCompartment();
 		return seat && seat.GetOwner() && seat.GetOwner().GetRootParent() == m_Aircraft;
@@ -1886,20 +1886,13 @@ class R3D_AirMissionRun
 			Log("over: " + why);
 		if (!remove)
 			return;
-		foreach (IEntity c : m_aCrew)
-		{
-			if (c)
-				SCR_EntityHelper.DeleteEntityAndChildren(c);
-		}
-		m_aCrew.Clear();
 		foreach (IEntity t : m_aTroops)
 		{
 			if (IsAboard(t))
 				SCR_EntityHelper.DeleteEntityAndChildren(t);	// still aboard: goes with the aircraft
 		}
 		m_aTroops.Clear();
-		if (m_Aircraft)
-			SCR_EntityHelper.DeleteEntityAndChildren(m_Aircraft);
+		R3D_AirCrew.Remove(m_aCrew, m_Aircraft);
 		m_Aircraft = null;
 	}
 

@@ -6,6 +6,7 @@ GenericEntity {
   }
   RigidBody "{9D68F552E568713E}" {
    Mass 15
+   LinearDamping 0
    CenterOfMass 0 4 0
    ModelGeometry 1
   }

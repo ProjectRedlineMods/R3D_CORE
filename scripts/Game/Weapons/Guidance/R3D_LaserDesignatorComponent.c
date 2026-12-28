@@ -199,7 +199,7 @@ class R3D_LaserDesignatorComponent : R3D_GuidanceSourceComponent
 	//! Server: laser off
 	void Release()
 	{
-		if (!m_bActive)
+		if (!m_bActive || !Replication.IsServer())
 			return;
 		m_bActive = false;
 		m_Target = null;

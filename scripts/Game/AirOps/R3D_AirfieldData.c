@@ -1057,6 +1057,15 @@ class R3D_Airfields
 	protected static string s_sWorld;
 	protected static bool s_bDirty;
 
+	//! A map or scenario mod adds its airfields here: modded class R3D_Airfields, override, call super first, then insert
+	//! the path of every R3D_AirfieldData config
+	void CollectConfigs(notnull array<ResourceName> configs)
+	{
+		R3D_AirfieldList list = R3D_AirfieldList.Cast(LoadConfig(LIST));
+		if (list && list.m_aAirfields)
+			configs.InsertAll(list.m_aAirfields);
+	}
+
 	//! Airfields of the current world: the configs listed in R3D_Airfields.conf, those registered from script, and
 	//! those built from airfield markers placed in the world (R3D_AirfieldMarkerEntity), which replace a config or
 	//! registered airfield of the same name
@@ -1081,15 +1090,14 @@ class R3D_Airfields
 		s_bDirty = false;
 		s_aAll = {};
 		s_aMarkerBuilt.Clear();
-		R3D_AirfieldList list = R3D_AirfieldList.Cast(LoadConfig(LIST));
-		if (list && list.m_aAirfields)
+		array<ResourceName> configs = {};
+		R3D_Airfields airfields = new R3D_Airfields();
+		airfields.CollectConfigs(configs);
+		foreach (ResourceName res : configs)
 		{
-			foreach (ResourceName res : list.m_aAirfields)
-			{
-				R3D_AirfieldData a = R3D_AirfieldData.Cast(LoadConfig(res));
-				if (a && InWorld(a, world))
-					s_aAll.Insert(a);
-			}
+			R3D_AirfieldData a = R3D_AirfieldData.Cast(LoadConfig(res));
+			if (a && InWorld(a, world))
+				Replace(a);	// a later one of the same name takes the place of the earlier
 		}
 		foreach (R3D_AirfieldData reg : s_aRegistered)
 			Replace(reg);

@@ -267,8 +267,11 @@ class R3D_RadarWarningReceiverComponent : R3D_AircraftFrameComponent
 		if (m_bReadFramework)
 			R3D_RadarFrameworkBridge.Read(GetOwner());
 		R3D_RadarSettings settings = R3D_RadarSettings.Get();
-		if (m_bIncoming && settings.m_bIncomingWarning)
-			m_Watch.Look(now, settings.m_fIncomingRange);
+		// flares need to know what is coming also where the server has the warning switched off
+		if (m_bIncoming && (settings.m_bIncomingWarning || m_bWatchAlways))
+			m_Watch.Look(now, settings.m_fIncomingRange, settings.m_bIncomingWarning);
+		else if (m_Watch)
+			m_Watch.Reset();	// nothing old when it is switched on again
 	}
 
 	//! Sent only when something changed
