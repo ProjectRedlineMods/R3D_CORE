@@ -57,6 +57,8 @@ class R3D_HUDGunPipper : R3D_HUDSymbol
 	protected vector m_vImpact;
 	protected bool m_bImpact;
 	protected IEntity m_TraceOwner;
+	protected static const int OBJECT_STEPS = 4;		// most steps in one trace
+	protected static const float OBJECT_TIME = 0.2;	// s, longest: the path bends less than 5 cm in it
 	protected ref TraceParam m_Trace;
 
 	//------------------------------------------------------------------------------------------------
@@ -89,20 +91,42 @@ class R3D_HUDGunPipper : R3D_HUDSymbol
 		float dt = Math.Max(m_fStep, 0.005);
 		bool freeSet;
 		point = p;
+		vector from = p;	// where the last look for objects ended
+		int steps;
+		int most = Math.ClampInt(Math.Floor(OBJECT_TIME / dt), 1, OBJECT_STEPS);
 		for (float t = 0; t < m_fMaxTime; t += dt)
 		{
 			vector a = g - v * (m_fDrag * v.Length());
 			vector vn = v + a * dt;
 			vector pn = p + (v + vn) * (0.5 * dt);
 			v = vn;
-			// objects on the way (trees, buildings, vehicles) and the ground, along this step
-			float hit = Trace(world, owner, p, pn);
-			if (hit < 1)
-			{
-				point = p + (pn - p) * hit;
-				return true;
-			}
 			float travelled = vector.Distance(pn, start);
+			// the ground is checked at every step; objects on the way (trees, buildings, vehicles) by one trace for
+			// several steps, over which the path is as good as straight, and before the ground counts
+			bool below = pn[1] < world.GetSurfaceY(pn[0], pn[2]);
+			steps++;
+			if (below || steps >= most || travelled > m_fMaxRange || t + dt >= m_fMaxTime)
+			{
+				float hit;
+				if (below && from != p)
+				{
+					hit = Trace(world, owner, from, p);
+					if (hit < 1)
+					{
+						point = from + (p - from) * hit;
+						return true;
+					}
+					from = p;
+				}
+				hit = Trace(world, owner, from, pn);
+				if (hit < 1)
+				{
+					point = from + (pn - from) * hit;
+					return true;
+				}
+				from = pn;
+				steps = 0;
+			}
 			if (!freeSet && travelled >= m_fFreeRange)
 			{
 				point = pn;
@@ -120,7 +144,7 @@ class R3D_HUDGunPipper : R3D_HUDSymbol
 	//! Fraction of the segment a-b before it hits something other than the aircraft (1: nothing)
 	protected float Trace(BaseWorld world, IEntity owner, vector a, vector b)
 	{
-		// objects (other aircraft, buildings, trees) and water on every step; the terrain by its height below
+		// objects (other aircraft, buildings, trees) and water; the terrain by its height below
 		float ga = world.GetSurfaceY(a[0], a[2]);
 		float gb = world.GetSurfaceY(b[0], b[2]);
 		if (!m_Trace)

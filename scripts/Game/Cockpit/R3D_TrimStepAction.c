@@ -5,7 +5,7 @@ class R3D_TrimStepAction : ScriptedUserAction
 	[Attribute("1", UIWidgets.ComboBox, "Elevator, Aileron or Rudder", "", ParamEnumArray.FromEnum(ADM_InputType))]
 	protected ADM_InputType m_eAxis;
 
-	[Attribute("0.05", UIWidgets.EditBox, "Step per use, as a share of the surface's larger limit; negative goes the other way")]
+	[Attribute("0.05", UIWidgets.EditBox, "Step per use, as a share of the surface's larger limit: positive nose up, right wing down or nose right; negative goes the other way")]
 	protected float m_fStep;
 
 	protected ADM_AirplaneInput m_Input;
@@ -18,14 +18,22 @@ class R3D_TrimStepAction : ScriptedUserAction
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
 		if (m_Input && R3D_CrewAccess.TakeAction(pOwnerEntity))
-			m_Input.StepTrim(m_eAxis, m_fStep);
+			m_Input.StepTrim(m_eAxis, m_fStep * Sign());
+	}
+
+	//! Pitch counts like the stick inside the aircraft, forward (nose down) positive; on a panel nose up is positive
+	protected float Sign()
+	{
+		if (m_eAxis == ADM_InputType.Elevator)
+			return -1;
+		return 1;
 	}
 
 	override bool GetActionNameScript(out string outName)
 	{
 		if (!m_Input || !GetUIInfo())
 			return false;
-		outName = string.Format("%1 (%2%%)", WidgetManager.Translate(GetUIInfo().GetName()), Math.Round(m_Input.GetTrim(m_eAxis) * 100));
+		outName = string.Format("%1 (%2%%)", WidgetManager.Translate(GetUIInfo().GetName()), Math.Round(m_Input.GetTrim(m_eAxis) * Sign() * 100));
 		return true;
 	}
 

@@ -179,13 +179,20 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	{
 		if (signal.IsEmpty())
 			return true;
+		// what the ramp or door was last set to comes first: with a player at the controls the server's own copy of the
+		// signal falls to 0, which reads as open on one aircraft and as closed on another
+		float v;
 		SignalsManagerComponent signals = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
-		if (!signals)
+		int s = -1;
+		if (signals)
+			s = signals.FindSignal(signal);
+		if (s >= 0)
+			v = signals.GetSignalValue(s);
+		ADM_AirplaneControllerComponent controller = ADM_AirplaneControllerComponent.Cast(GetOwner().FindComponent(ADM_AirplaneControllerComponent));
+		if (controller && controller.IsSignalSet(signal))
+			v = controller.GetSetSignal(signal, v);
+		else if (s < 0)
 			return false;
-		int s = signals.FindSignal(signal);
-		if (s < 0)
-			return false;
-		float v = signals.GetSignalValue(s);
 		return v >= least && v <= most;
 	}
 
@@ -444,6 +451,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 				// red light, exit closed, too low: the rest stay aboard
 				Print("R3D_ParatroopDropComponent: stick stopped: " + WhyNoPassengerJump(), LogLevel.NORMAL);
 				m_aQueue.Clear();
+				SetStickStopped(true);	// under a light that is still green, green again sends them
 				return;
 			}
 			Jump(who, true);
@@ -729,7 +737,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	}
 
 	[RplProp()]
-	protected bool m_bStickStopped;	// by a change of the jump mode, under a green light
+	protected bool m_bStickStopped;	// by a change of the jump mode, or too low or an exit closed for a moment, under a green light
 
 	protected void SetStickStopped(bool stopped)
 	{

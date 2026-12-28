@@ -44,9 +44,12 @@ class R3D_IncomingWatch
 		m_fNextSearch = 0;
 	}
 
-	//! Call a few times a second. Reports to the aircraft's receiver.
-	void Look(float now, float range)
+	protected bool m_bReport = true;
+
+	//! Call a few times a second. Reports to the aircraft's receiver, unless report is false.
+	void Look(float now, float range, bool report = true)
 	{
+		m_bReport = report;
 		if (!m_Aircraft)
 			return;
 		if (now >= m_fNextSearch)
@@ -135,7 +138,7 @@ class R3D_IncomingWatch
 			return;
 		}
 		round.m_iHoming++;
-		if (round.m_iHoming >= 2)
+		if (m_bReport && round.m_iHoming >= 2)
 			R3D_RadarWarning.Report(m_Aircraft, round.m_Round, R3D_ERadarWarning.INCOMING, -1, 1);
 	}
 

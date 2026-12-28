@@ -1,5 +1,5 @@
 [ComponentEditorProps(category: "R3D/Vehicles", description: "Folding seats on a vehicle seat part: the part shows its folded mesh until the seats are lowered.")]
-class R3D_FoldingSeatComponentClass : ScriptComponentClass
+class R3D_FoldingSeatComponentClass : R3D_AircraftFrameComponentClass
 {
 }
 
@@ -8,7 +8,7 @@ class R3D_FoldingSeatComponentClass : ScriptComponentClass
 //! (from a door or at the seat) lowers them, so no one ever sits on a folded seat. When someone sits, the server
 //! sets the signal, so the seats stay down after they get out. The signal is replicated, so every machine shows
 //! the same mesh. R3D_FoldSeatAction lowers and raises them by hand.
-class R3D_FoldingSeatComponent : ScriptComponent
+class R3D_FoldingSeatComponent : R3D_AircraftFrameComponent	// (a plain component gets no frames on other players' machines: they saw the seats stay folded)
 {
 	[Attribute("", UIWidgets.EditBox, "Vehicle signal holding the lowered state (0 folded, 1 lowered); one per seat part")]
 	protected string m_sSignal;
@@ -86,10 +86,17 @@ class R3D_FoldingSeatComponent : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	protected ADM_AirplaneControllerComponent m_Controller;
+
 	protected bool SignalLowered()
 	{
 		if (!m_Signals)
 			return false;
+		// what the server last set, the same on every machine: a machine's own copy of the signal can go back to 0
+		if (!m_Controller)
+			m_Controller = ADM_AirplaneControllerComponent.Cast(GetOwner().GetRootParent().FindComponent(ADM_AirplaneControllerComponent));
+		if (m_Controller && m_Controller.IsSignalSet(m_sSignal))
+			return m_Controller.GetSetSignal(m_sSignal, 0) > 0.5;
 		if (m_iSignal < 0)
 			m_iSignal = m_Signals.FindSignal(m_sSignal);
 		return m_iSignal >= 0 && m_Signals.GetSignalValue(m_iSignal) > 0.5;

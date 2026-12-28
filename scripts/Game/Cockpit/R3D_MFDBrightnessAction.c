@@ -29,9 +29,12 @@ class R3D_MFDBrightnessAction : ScriptedUserAction
 		m_Signals = SignalsManagerComponent.Cast(pOwnerEntity.FindComponent(SignalsManagerComponent));
 	}
 
-	//! Current brightness, DEFAULT until the control has been used
-	static float GetBrightness(SignalsManagerComponent signals, string signal = SIGNAL)
+	//! Current brightness, DEFAULT until the control has been used. With the controller given, the level the server last
+	//! set counts, which is the same on every machine; this machine's own copy of the signal may not be
+	static float GetBrightness(SignalsManagerComponent signals, string signal = SIGNAL, ADM_AirplaneControllerComponent controller = null)
 	{
+		if (controller && controller.IsSignalSet(signal))
+			return controller.GetSetSignal(signal, DEFAULT);
 		if (!signals)
 			return DEFAULT;
 		int idx = signals.FindSignal(signal);
@@ -62,7 +65,10 @@ class R3D_MFDBrightnessAction : ScriptedUserAction
 	{
 		if (m_sSignal != SIGNAL)
 		{
-			outName = string.Format("%1 (%2%%)", GetUIInfo().GetName(), Math.Round(Level() * 100));
+			string shown = m_sSignal;
+			if (GetUIInfo())
+				shown = WidgetManager.Translate(GetUIInfo().GetName());
+			outName = string.Format("%1 (%2%%)", shown, Math.Round(Level() * 100));
 			return true;
 		}
 		string key = "#R3D-UI_MFDBrightnessUp";

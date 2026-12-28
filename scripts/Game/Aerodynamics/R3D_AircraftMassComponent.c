@@ -114,6 +114,20 @@ class R3D_AircraftMassComponent : ScriptComponent
 		UpdateMass();
 	}
 
+	//! A machine that does not simulate the aircraft gets no frames here: the weight is worked out when something there
+	//! (a loadmaster's screen, a weight display) asks for it, at most once an interval
+	protected void Refresh()
+	{
+		IEntity owner = GetOwner();
+		if (!owner || !owner.GetWorld())
+			return;
+		float now = owner.GetWorld().GetWorldTime() / 1000.0;
+		if (now < m_fNextUpdate + Math.Max(m_fInterval, 0.25))
+			return;	// frames do come, or it was just done
+		m_fNextUpdate = now;
+		UpdateMass();
+	}
+
 	//------------------------------------------------------------------------------------------------
 	//! Work the weight out now and give it to the physics
 	void UpdateMass()
@@ -145,7 +159,7 @@ class R3D_AircraftMassComponent : ScriptComponent
 		if (m_bLoadBalance)
 			WeighLoadPositions(ph);
 
-		float mass = GetTotalMass();
+		float mass = m_fEmptyMass + m_fFuelKg + m_fSupplyKg + m_fCargoKg + m_fPeopleKg + m_fStoresKg + m_fExtraPayload;
 		if (Math.AbsFloat(ph.GetMass() - mass) > 5)
 			ph.SetMass(mass);
 		m_vBalanceOffset = vector.Zero;
@@ -381,24 +395,28 @@ class R3D_AircraftMassComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	float GetEmptyMass()
 	{
+		Refresh();
 		return m_fEmptyMass;
 	}
 
 	//! Everything carried except the fuel, kg
 	float GetPayload()
 	{
+		Refresh();
 		return m_fSupplyKg + m_fCargoKg + m_fPeopleKg + m_fStoresKg + m_fExtraPayload;
 	}
 
 	//! Vehicles and pallets in the cargo slots, kg (part of the payload)
 	float GetCargoMass()
 	{
+		Refresh();
 		return m_fCargoKg;
 	}
 
 	//! Bombs and rockets on the hardpoints, kg (part of the payload; 0 unless m_bCountStores)
 	float GetStoresMass()
 	{
+		Refresh();
 		return m_fStoresKg;
 	}
 
@@ -421,12 +439,14 @@ class R3D_AircraftMassComponent : ScriptComponent
 
 	float GetFuelMass()
 	{
+		Refresh();
 		return m_fFuelKg;
 	}
 
 	float GetTotalMass()
 	{
-		return m_fEmptyMass + m_fFuelKg + GetPayload();
+		float payload = GetPayload();	// first: it may work out the fuel anew too
+		return m_fEmptyMass + m_fFuelKg + payload;
 	}
 
 	float GetMaxPayload()

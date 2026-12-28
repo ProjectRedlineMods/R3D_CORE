@@ -30,7 +30,7 @@ class R3D_Math
 	
 	static float Log2(float x, float tolerance = 1e-13)
 	{
-		if (!x)
+		if (x <= 0)	// a negative number would never leave the loops below
 		{
 			Debug.Error("Math domain error");
 			return 0.0;  //! We need to return something, unfortunately EnForce doesn't have a NaN value

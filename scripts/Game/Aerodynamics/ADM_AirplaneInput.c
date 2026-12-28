@@ -260,12 +260,13 @@ class ADM_AirplaneInput : ScriptComponent
 		return m_bParkingBrakeInput;
 	}
 
+	//! A control is held or still moving something. The throttle does not count: it stays where the last pilot left it,
+	//! moves nothing by itself, and a running engine is asked for separately (ADM_FixedWingSimulation.RestOrWake)
 	bool HasAnyInput()
 	{
 		return m_fAileronInput != 0 
 					|| m_fElevatorInput != 0 
 					|| m_fRudderInput != 0 
-					|| m_fThrustInput != 0 
 					|| m_fSpeedBrakeInput != 0 
 					|| FlapsTravelling()
 					|| m_fSteeringInput != 0;
@@ -923,6 +924,35 @@ class ADM_AirplaneInput : ScriptComponent
 	protected float m_fMaxCenterX;
 	protected float m_fMaxForwardX;
 	protected float m_fMaxBackwardX;
+	override void OnDelete(IEntity owner)
+	{
+		#ifdef WORKBENCH
+		DisconnectFromDiagSystem(owner);
+		#endif
+		super.OnDelete(owner);
+		if (!GetGame())
+			return;
+		InputManager inputManager = GetGame().GetInputManager();
+		if (!inputManager)
+			return;
+		inputManager.RemoveActionListener("R3D_AirplaneAilerons", EActionTrigger.VALUE, AileronInput);
+		inputManager.RemoveActionListener("R3D_AirplaneElevators", EActionTrigger.VALUE, ElevatorInput);
+		inputManager.RemoveActionListener("R3D_AirplaneRudder", EActionTrigger.VALUE, RudderInput);
+		inputManager.RemoveActionListener("R3D_AirplaneThrust", EActionTrigger.VALUE, ThrustInput);
+		inputManager.RemoveActionListener("R3D_AirplaneFlaps", EActionTrigger.VALUE, FlapInput);
+		inputManager.RemoveActionListener("R3D_AirplaneSpeedBrake", EActionTrigger.VALUE, SpeedBrakeInput);
+		inputManager.RemoveActionListener("R3D_AirplaneToggleGear", EActionTrigger.DOWN, ToggleGear);
+		inputManager.RemoveActionListener("R3D_AirplaneThrottleLever", EActionTrigger.VALUE, ThrottleLeverInput);
+		inputManager.RemoveActionListener("R3D_AirplaneTrimModifierNew", EActionTrigger.VALUE, TrimModifier);
+		inputManager.RemoveActionListener("R3D_AirplaneTrimReset", EActionTrigger.DOWN, TrimReset);
+		inputManager.RemoveActionListener("R3D_AirplaneSteering", EActionTrigger.VALUE, Steering);
+		inputManager.RemoveActionListener("R3D_AirplaneWheelBrake", EActionTrigger.VALUE, WheelBrake);
+		inputManager.RemoveActionListener("R3D_AirplaneHandBrake", EActionTrigger.VALUE, HandBrake);
+		inputManager.RemoveActionListener("R3D_AirplaneParkingBrake", EActionTrigger.DOWN, ParkingBrake);
+		inputManager.RemoveActionListener("R3D_AirplaneAdjustFOV", EActionTrigger.VALUE, AdjustFOV);
+		inputManager.RemoveActionListener("R3D_VehicleFire", EActionTrigger.VALUE, WeaponFire);
+	}
+
 	override void OnPostInit(IEntity owner)
 	{
 		#ifdef WORKBENCH

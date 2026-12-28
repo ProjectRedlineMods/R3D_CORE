@@ -13,8 +13,10 @@ class R3D_LoopedGunSound : ScriptGameComponent
 	private int m_iPreviousAmmoCount = 0;
 	private int m_iWeaponSignal = -1;
 	private int m_iWeaponWasFiringSignal = -1;
-	private float m_fLastFireTime = -500;
-	private float m_fReleaseTime = -500;
+	// ms, tick counts, kept whole: a float is too coarse for them once the PC has been on for some hours
+	private int m_iLastFireTime;
+	private int m_iReleaseTime;
+	private bool m_bFired;			// has fired at all: the two times above are set
 	private bool m_bWasFiring = false;
 	
 	override event protected void OnPostInit(IEntity owner)
@@ -73,20 +75,22 @@ class R3D_LoopedGunSound : ScriptGameComponent
 			int currentAmmoCount = m_Muzzle.GetAmmoCount();
 			int deltaAmmo = currentAmmoCount - m_iPreviousAmmoCount;
 			
-			bool vehicleFire = deltaAmmo < 0 || (System.GetTickCount() - m_fLastFireTime) < 150;
+			int now = System.GetTickCount();
+			bool vehicleFire = deltaAmmo < 0 || (m_bFired && now - m_iLastFireTime < 150);
 			bool vehicleFireReleased = !vehicleFire && m_bWasFiring;
 			if (vehicleFireReleased)
 			{
-				m_fReleaseTime = System.GetTickCount();
+				m_iReleaseTime = now;
 			}
 			
-			bool didRelease = (System.GetTickCount() - m_fReleaseTime) < m_fSignalReleaseDelay && (System.GetTickCount() - m_fLastFireTime) > 50 && !vehicleFire;
+			bool didRelease = m_bFired && !vehicleFire && now - m_iReleaseTime < m_fSignalReleaseDelay && now - m_iLastFireTime > 50;
 			m_WeaponSignalsManager.SetSignalValue(m_iWeaponSignal, (int)vehicleFire);
 			m_WeaponSignalsManager.SetSignalValue(m_iWeaponWasFiringSignal, (int)didRelease);
 			
 			if (deltaAmmo < 0)
 			{
-				m_fLastFireTime = System.GetTickCount();
+				m_iLastFireTime = now;
+				m_bFired = true;
 			}
 				
 			m_iPreviousAmmoCount = currentAmmoCount;

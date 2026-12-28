@@ -23,6 +23,7 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	//! Signals set through Rpc_Server_SetSignalValue (cockpit toggles: canopy, HUD stow), replicated by name. A signal the
 	//! vehicle's anim graph binds (AnimVariables) already exists as a local signal, for which AddOrFindMPSignal returns -1:
 	//! it was neither set nor replicated. Every machine now applies these values to its own signal.
+	protected static const int MAX_SET_SIGNALS = 256;	// every one of them goes to every player with each switch thrown
 	[RplProp(onRplName: "OnSetSignalsReplicated")]
 	protected ref array<string> m_aSetSignalNames = {};
 
@@ -231,8 +232,14 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 					sigs.SetSignalValue(idx, 0);
 			}
 		}
-		if (!m_RplComponent || !m_RplComponent.IsProxy())
-			Replication.BumpMe();
+		if (m_RplComponent && m_RplComponent.IsProxy())
+			return;
+		Replication.BumpMe();
+		// the server: wrecks are cleared away in time like those of other vehicles (vanilla does this from the OnPostInit
+		// that is not called here); an intact aircraft left empty stays
+		SCR_GarbageSystem garbage = SCR_GarbageSystem.GetByEntityWorld(GetOwner());
+		if (garbage)
+			garbage.Insert(GetOwner());
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -333,9 +340,16 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	//! it let the owner's machine set any signal, and add names to the replicated lists without end.
 	void Rpc_Server_SetSignalValue(string name, float value)
 	{
-		if (!Replication.IsServer())
+		if (!Replication.IsServer() || !R3D_OwnerMoveCheck.IsUsableNumber(value))
 			return;
+		if (!m_aSetSignalNames.Contains(name) && m_aSetSignalNames.Count() >= MAX_SET_SIGNALS)
+		{
+			Print("ADM_AirplaneControllerComponent: more than " + MAX_SET_SIGNALS + " signals set by actions, left out: " + name, LogLevel.ERROR);
+			return;
+		}
 		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
+		if (!sigs)
+			return;
 		int sig_idx = sigs.AddOrFindMPSignal(name, 0, 30, 0, SignalCompressionFunc.None);
 		if (sig_idx < 0)
 			sig_idx = sigs.FindSignal(name);	// a local signal of that name exists (bound by the anim graph)
@@ -364,6 +378,12 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		if (i < 0 || i >= m_aSetSignalValues.Count())
 			return otherwise;
 		return m_aSetSignalValues[i];
+	}
+
+	//! Something has set this signal through Rpc_Server_SetSignalValue
+	bool IsSignalSet(string name)
+	{
+		return m_aSetSignalNames.Contains(name);
 	}
 
 	//------------------------------------------------------------------------------------------------

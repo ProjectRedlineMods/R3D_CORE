@@ -55,7 +55,7 @@ class R3D_CrewRadioComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
 	{
-		if (!Replication.IsServer())
+		if (!GetGame().InPlayMode() || !Replication.IsServer())
 			return;
 		m_sLongRangeSeats.Split(" ", m_aLongRangeSeats, true);
 		m_sIntercomSeats.Split(" ", m_aIntercomSeats, true);
@@ -75,7 +75,8 @@ class R3D_CrewRadioComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	override void OnDelete(IEntity owner)
 	{
-		GetGame().GetCallqueue().Remove(Check);
+		if (GetGame() && GetGame().GetCallqueue())
+			GetGame().GetCallqueue().Remove(Check);
 		foreach (IEntity character, R3D_CrewRadioIssue issue : m_mIssued)
 			TakeBack(character, issue);
 		m_mIssued.Clear();

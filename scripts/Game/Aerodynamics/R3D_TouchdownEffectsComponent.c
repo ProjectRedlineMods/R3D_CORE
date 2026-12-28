@@ -181,6 +181,17 @@ class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 		float dt = now - m_fWatchedAt;
 		if (known && dt <= 0)
 			return;
+		// standing still (parked): nothing can touch down, and no wheel needs a trace. Slow movement adds up until it counts,
+		// and so does the time, for a movement that comes in steps
+		if (known && vector.DistanceSq(org, m_vLastAt) < 0.0001)
+		{
+			if (dt > 0.5)
+			{
+				m_fWatchedKmh = 0;
+				m_fWatchedAt = now;
+			}
+			return;
+		}
 		m_fWatchedAt = now;
 		vector went = org - m_vLastAt;
 		m_vLastAt = org;
