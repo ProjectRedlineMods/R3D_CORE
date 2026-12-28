@@ -1,4 +1,119 @@
 AudioClass {
+ signals {
+  SignalClass {
+   id 921613
+   name "Signal Outside Muffle"
+   tl -1800 -1423
+   res "{F8298D1BD4338D0E}Sounds/_SharedData/Signals/R3D_OutsideMuffle.sig"
+   inputsport {
+    1
+   }
+   outputsport {
+    2
+   }
+   inputvalues {
+    0
+   }
+   inputvaluesmin {
+    0
+   }
+   inputvaluesmax {
+    1
+   }
+   path "{F8298D1BD4338D0E}Sounds/_SharedData/Signals/R3D_OutsideMuffle.sig"
+  }
+ }
+ filters {
+  FilterClass {
+   id 931862
+   name "Inside a vehicle LowPass"
+   version 5
+   tl -600 910
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType LowPass
+    fc 1100
+   }
+  }
+  FilterClass {
+   id 932886
+   name "Inside a vehicle Level"
+   version 5
+   tl -800 910
+   ins {
+    ConnectionsClass connections {
+     id 0
+     links {
+      ConnectionClass connection {
+       id 921613
+       port 2
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   pu {
+    1 0
+   }
+   wetDry 0
+   DSPObject BiquadDSPTypeClass dsp {
+    biquadType HighShelf
+    fc 20
+    Q 0.7
+    gain -4
+   }
+  }
+ }
+ filter_chain {
+  FilterChainClass {
+   id 933911
+   name "Inside a vehicle chain"
+   version 5
+   tl -300 910
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 931862
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 2
+     links {
+      ConnectionClass connection {
+       id 932886
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    6 0
+   }
+  }
+ }
  sounds {
   SoundClass {
    id 8201
@@ -68,6 +183,38 @@ AudioClass {
    volume_dB 2
    outState 38923
    outStatePort 70663
+  }
+ }
+ buses {
+  BusClass {
+   id 931847
+   name "Inside a vehicle"
+   version 7
+   tl 0 910
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 933911
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 64
+     links {
+      ConnectionClass connection {
+       id 241668
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    2 0
+   }
+   channels "2"
   }
  }
  mixers {
@@ -143,7 +290,7 @@ AudioClass {
      id 64
      links {
       ConnectionClass connection {
-       id 241668
+       id 931847
        port 65
       }
      }

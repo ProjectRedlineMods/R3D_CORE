@@ -315,7 +315,7 @@ class R3D_TouchdownEffectsComponent : R3D_AircraftFrameComponent
 			screechEvent = m_sScreechLight;
 		else if (screech < 2.0 / 3.0)
 			screechEvent = m_sScreechMedium;
-		AudioHandle handle = AudioSystem.PlayEvent(m_sScreechSound, screechEvent, tm);
+		AudioHandle handle = R3D_OutsideMuffle.PlayEvent(m_sScreechSound, screechEvent, tm);
 		m_iScreeches++;
 		m_aScreeches.Insert(handle);
 		m_aScreechEnd.Insert(GetOwner().GetWorld().GetWorldTime() / 1000.0 + m_fScreechShort + (m_fScreechLong - m_fScreechShort) * screech);

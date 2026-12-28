@@ -46,6 +46,9 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 	[Attribute("36", UIWidgets.EditBox, "Length of the shutdown sample, seconds")]
 	protected float m_fShutdownLength;
 
+	[Attribute("0", UIWidgets.Slider, "How much the shut cockpit muffles the sounds from outside for the player in it: 0 not at all, 1 fully", "0 1 0.05")]
+	protected float m_fOutsideMuffle;
+
 	protected SignalsManagerComponent m_Signals;
 	protected ADM_AirplaneControllerComponent m_Controller;
 	protected SCR_VehicleDamageManagerComponent m_Damage;
@@ -171,6 +174,21 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! In the cockpit: how much of the sound from outside comes in, 0 (a shut canopy) to 1 (open). An aircraft whose
+	//! canopy opens overrides this: its outside engine layers join the cockpit recordings, and the muffling goes.
+	protected float OutsideHeardInCockpit(IEntity owner)
+	{
+		return 0;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override void OnDelete(IEntity owner)
+	{
+		R3D_OutsideMuffle.Listen(owner, false, 0);
+		super.OnDelete(owner);
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! 1 when the camera looks at the nose, 0 from behind ("n_angle" of the sheet)
 	protected float ViewAngle(IEntity owner)
 	{
@@ -291,6 +309,10 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 
 		bool running = on || spool > 0.01;
 		bool cockpit = InCockpit(owner);
+		float open = 0;
+		if (cockpit)
+			open = OutsideHeardInCockpit(owner);
+		R3D_OutsideMuffle.Listen(owner, cockpit, m_fOutsideMuffle * (1 - open));
 		// engines cold and nobody in the cockpit: everything has been set to nothing already
 		if (!running && !cockpit && m_fStopTime < 0 && m_fHandover >= 1)
 		{
@@ -307,7 +329,7 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 		float inside = 0;
 		if (cockpit)
 		{
-			ext = 0;
+			ext = open;
 			inside = 1;
 		}
 
@@ -411,7 +433,7 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 		Set("ShutdownCockpitGain", stop * inside);
 
 		bool active = !destroyed && (running || m_fStopTime >= 0);
-		Set(m_sPrefix + "ExtOn", Flag(active && !cockpit));
+		Set(m_sPrefix + "ExtOn", Flag(active && ext > 0));
 		Set(m_sPrefix + "IntOn", Flag(active && cockpit));
 	}
 
