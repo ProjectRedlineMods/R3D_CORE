@@ -1,6 +1,26 @@
 //! The resupply radio station compositions players build in Conflict (free-roam building, one per faction)
 class R3D_AirResupplyBuildables
 {
+	protected static ref array<ResourceName> s_aPrefabs;
+
+	//! A mod adds the station compositions of its own factions here: modded class, override, call super first, then insert
+	void CollectPrefabs(notnull array<ResourceName> prefabs)
+	{
+		prefabs.InsertAll(PREFABS);
+	}
+
+	static array<ResourceName> GetPrefabs()
+	{
+		if (!s_aPrefabs)
+		{
+			s_aPrefabs = {};
+			R3D_AirResupplyBuildables buildables = new R3D_AirResupplyBuildables();
+			buildables.CollectPrefabs(s_aPrefabs);
+		}
+		return s_aPrefabs;
+	}
+
+	//! Core's own; GetPrefabs has those of other mods as well
 	static const ref array<ResourceName> PREFABS = {
 		"{76529290D4F621FD}PrefabsEditable/R3D/AirResupply/E_R3D_AirResupplyStation_US.et",
 		"{70106EC7E6E1FCD7}PrefabsEditable/R3D/AirResupply/E_R3D_AirResupplyStation_USSR.et",
@@ -9,7 +29,7 @@ class R3D_AirResupplyBuildables
 
 	static bool IsStation(ResourceName prefab)
 	{
-		return PREFABS.Contains(prefab);
+		return GetPrefabs().Contains(prefab);
 	}
 
 	//! The server's setting (replicated through Conflict's building manager, so clients' previews agree)
@@ -65,7 +85,7 @@ modded class SCR_CampaignBuildingManagerComponent
 		super.GetPrefabListFromConfig();
 		if (!m_aPlaceablePrefabs)
 			m_aPlaceablePrefabs = {};
-		foreach (ResourceName p : R3D_AirResupplyBuildables.PREFABS)
+		foreach (ResourceName p : R3D_AirResupplyBuildables.GetPrefabs())
 		{
 			if (!m_aPlaceablePrefabs.Contains(p))
 				m_aPlaceablePrefabs.Insert(p);

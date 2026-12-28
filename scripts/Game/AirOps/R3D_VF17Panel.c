@@ -365,7 +365,7 @@ class R3D_LayOutVF17PanelAction : ScriptedUserAction
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (!Replication.IsServer())
+		if (!Replication.IsServer() || !R3D_CrewAccess.IsFit(pUserEntity))
 			return;
 		Faction faction = SCR_FactionManager.SGetFaction(pUserEntity);
 		if (!faction || !R3D_VF17PanelComponent.RankAllows(pUserEntity, MinRank()))
