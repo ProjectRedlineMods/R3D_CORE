@@ -359,6 +359,11 @@ AnimSrcGraph {
     MaxValue 1
     Synchronized 0
    }
+   AnimSrcGCTVarFloat R3D_Throttle {
+    MinValue 0
+    MaxValue 1
+    Synchronized 0
+   }
    AnimSrcGCTVarFloat GearFB {
     DefaultValue 0
     MaxValue 0.09
