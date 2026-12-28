@@ -51,7 +51,8 @@ and the leg into Land is within 60 degrees of the runway heading.
 | Land | land on an airfield runway (tried twice if called off) | stopped on the runway |
 | Taxi | taxi to an airfield taxi node or spot (e.g. Supply dump) | arrived |
 | Takeoff | taxi to the runway's line-up spot, take off (rejected: mission ends) | climbing out |
-| Attack | passes on the waypoint or a target found near it, with the selected weapon group | passes flown, no target or ammunition left, or timed out |
+| Engines | parked: engines off, or on again | off at once; on when they idle |
+| Attack | passes on the waypoint or a target found near it, with the selected weapon group | passes flown or timed out; a flight called by radio also when no target or ammunition is left |
 | Notify | message to a faction's players | at once |
 | Despawn | remove aircraft and crew, end | - |
 
@@ -61,7 +62,7 @@ during the action, Describe, Check, WantsStraightRun).
 ## Starting
 
 `GAME_START` (after the start delay) or `MANUAL`: call `R3D_AirMissionEntity.StartMission()` on the server
-(returns "" or why not). `GetRun()` gives the flight: aircraft, autopilot, waypoint index, `IsOver()`.
+(returns "" or why not). With `m_bStartOnGround` it starts parked at the first waypoint, engines off, for a Takeoff action there. `GetRun()` gives the flight: aircraft, autopilot, waypoint index, `IsOver()`.
 A mission removes its aircraft after the last waypoint (`m_bDespawnAtEnd`), on Despawn, or at `m_fMaxSeconds`.
 
 ### Calling in CAS as a player
@@ -112,7 +113,9 @@ An aircraft mod joins the radio menu with its own files. Nothing in Core changes
 1. Make a mission prefab that inherits `R3D_AirMission_CAS.et`. Set the aircraft, its speeds, heights and
    route points, and the settings of its Attack action (a weapon group that holds only a gun, its muzzle speed and drag, missile
    group; leave the group empty for a gun-only aircraft). Keep the four waypoints and the single Attack action at
-   the second.
+   the second. The Attack action must use the gun (`m_eWeapon` TRIGGER_HELD) with its muzzle speed in `m_fGunSpeed`: the
+   server needs both to keep the rounds away from friendly smoke. Missiles are offered only when `m_sMissileGroup` is set
+   and `m_iMissiles` is above 0.
 2. Make a `.conf` of type `R3D_AirSupportAircraft`: aircraft prefab, display name, faction keys (empty = every
    faction), priority, crew prefab and the mission prefab. All of these except factions and priority are required.
    An incomplete entry is skipped with a warning in the log.
@@ -139,6 +142,9 @@ set the action's mission name to the name of a placed `MANUAL` mission. The serv
 requesting character's player ID and faction. Scripts with the caller's character can use
 `mission.RequestMission(user)`. A server request handler that already validated the player
 can pass its own server-resolved ID to `mission.StartMission(playerId)`.
+
+Limits for player requests are set on the mission: `m_fRequestWait` (seconds between two), `m_iRequestLimit` (how often in all,
+0: no limit) and `m_iRequestMinRank`. `RequestMission` checks them; `StartMission(playerId)` does not.
 
 The flight credits its gun and store damage to that player by ID, including after a respawn.
 A plain `StartMission()` or automatic flight has no requesting player. For a Scenario Framework

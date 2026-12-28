@@ -45,7 +45,7 @@ Aircraft on autopilot without a player in a pilot seat use AUTO, whatever the kn
 
 ## Fuel dump: `R3D_FuelDumpComponent`
 
-One entry per outlet: its switch signal, the tanks it empties (numbers in the order of the fuel manager) and its place. It works in flight (10 m above the ground) with power on and leaves `m_fReserve` in each tank. Then, and on the ground, its switch goes back off. `m_sSpray` is the effect at the outlets: `R3D_Fuel_Dump.ptc` is a white trail made for this speed. Field: `{DUMP}`.
+One entry per outlet: its switch signal, the tanks it empties (numbers in the order of the fuel manager) and its place. It works in flight (10 m above the ground, at `m_fMinSpeed`, 40 m/s, or faster) with power on and leaves `m_fReserve` in each tank. Then, and on the ground, its switch goes back off. `m_sSpray` is the effect at the outlets, empty (nothing seen) until you set it: `R3D_Fuel_Dump.ptc` is a white trail made for this speed. Field: `{DUMP}`.
 
 ## Formation lights and covert switch
 
