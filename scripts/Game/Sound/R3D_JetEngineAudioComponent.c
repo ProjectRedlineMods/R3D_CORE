@@ -40,6 +40,9 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 	[Attribute("60", UIWidgets.EditBox, "Longest the startup sample plays alone, seconds (an engine that never reaches idle)")]
 	protected float m_fStartupLimit;
 
+	[Attribute("0", UIWidgets.CheckBox, "The idle loops wind up in level and pitch with the engine from the moment it is switched on, under the startup sample. Off: they wait until the startup sample hands over")]
+	protected bool m_bLoopsWindUp;
+
 	[Attribute("3", UIWidgets.EditBox, "Seconds of the equal-power crossfade from the running loops to the shutdown sample")]
 	protected float m_fShutdownFade;
 
@@ -253,6 +256,24 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! Level of the loops while an engine winds up to idle or down from it (spool 0..1)
+	protected float WindUpLevel(float spool)
+	{
+		if (m_bLoopsWindUp)
+			return spool * spool;
+		return spool;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Pitch factor of the idle loops below idle speed: 1 at idle, falling with the speed of the engine
+	protected float WindUpPitch(float spool)
+	{
+		if (m_bLoopsWindUp)
+			return Math.Max(Math.Pow(spool, 1.2), 0.3);
+		return 1;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! As the last engine is switched off: does it still turn, so that the shutdown sound plays? The spool of the frame
 	//! before counts too: an engine stopped above idle can drop straight to zero RPM.
 	protected bool IsStillTurning(float spool, float spoolBefore)
@@ -379,14 +400,16 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 		// shutdown fade, and with the spool while the engines wind up or down
 		// equal-power crossfades (sin in, cos out): the startup's tail and the loops overlap with no dip or cut
 		float state = Math.Sin(m_fHandover * Math.PI_HALF);
+		if (m_bLoopsWindUp)
+			state = 1;
 		if (m_fStopTime >= 0)
 			state *= Math.Max(Math.Cos(Math.Min(m_fStopTime / Math.Max(m_fShutdownFade, 0.1), 1) * Math.PI_HALF), 0);
 		if (destroyed)
 			state = 0;
-		float loops = state * spool;
+		float loops = state * WindUpLevel(spool);
 
 		float idle = IdleCurve(rpm);
-		float idlePitch = 0.382 * rpm + 1;
+		float idlePitch = (0.382 * rpm + 1) * WindUpPitch(spool);
 		float distant = 0.7 * rpm + 0.3;
 		float g = loops * ext;
 		Set("IdleGain", g * idle);
@@ -403,10 +426,10 @@ class R3D_JetEngineAudioComponent : R3D_AircraftFrameComponent
 				m_aLayer.Insert(name + "Gain");
 				m_aLayer.Insert(name + "Pitch");
 			}
-			float ge = state * m_aEngSpool[k] * ext;
+			float ge = state * WindUpLevel(m_aEngSpool[k]) * ext;
 			float er = m_aEngRpm[k];
 			Set(m_aLayer[k * 4], ge * IdleCurve(er) * front);
-			Set(m_aLayer[k * 4 + 1], 0.382 * er + 1);
+			Set(m_aLayer[k * 4 + 1], (0.382 * er + 1) * WindUpPitch(m_aEngSpool[k]));
 			Set(m_aLayer[k * 4 + 2], ge * Math.Min(2, 1.5 * er + 1) * back);
 		}
 		SetRunningLayers(g, rpm, front, back, speed30);
