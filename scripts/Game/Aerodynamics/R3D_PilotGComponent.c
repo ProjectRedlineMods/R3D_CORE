@@ -12,10 +12,13 @@ class R3D_PilotGComponent : R3D_AircraftFrameComponent
 	float m_fProtection;
 	[Attribute("0", UIWidgets.EditBox, "g by which sight starts to fade sooner; the g that takes all of it stays the same", "0 inf")]
 	float m_fEarlier;
-	[Attribute("1", UIWidgets.EditBox, "Times as long until sight is gone and until the pilot passes out", "0.1 inf")]
+	[Attribute("1", UIWidgets.EditBox, "Times as long until sight is gone", "0.1 inf")]
 	float m_fSlower;
+	[Attribute("8", UIWidgets.EditBox, "s the pilot is passed out at least once sight is gone: dark, stick let go", "0 inf")]
+	float m_fOutShortest;
+	[Attribute("12", UIWidgets.EditBox, "s the pilot is passed out at most; drawn anew each time", "0 inf")]
+	float m_fOutLongest;
 
-	static const float SIGHT_TO_FLY = 0.5;	// sight that is back before the pilot takes the stick again
 	static const float CHECK_TIME = 0.5;	// s between looks at who is aboard and whether it stands on its wheels
 
 	protected ADM_FixedWingSimulation m_Sim;
@@ -26,7 +29,6 @@ class R3D_PilotGComponent : R3D_AircraftFrameComponent
 	protected bool m_bAboard;
 	protected bool m_bOnWheels;
 	protected float m_fNextCheck;
-	protected bool m_bBlackedOut;
 
 	override void OnPostInit(IEntity owner)
 	{
@@ -52,10 +54,6 @@ class R3D_PilotGComponent : R3D_AircraftFrameComponent
 		if (!m_Model)
 			return;
 		m_Model.Step(GetFeltG(), timeSlice);
-		if (m_Model.IsPassedOut() || m_Model.GetSight() <= 0)
-			m_bBlackedOut = true;
-		else if (m_Model.GetSight() >= SIGHT_TO_FLY)
-			m_bBlackedOut = false;
 		if (!m_bAboard && m_Model.IsRested())
 		{
 			Stop();
@@ -78,16 +76,16 @@ class R3D_PilotGComponent : R3D_AircraftFrameComponent
 		if (!m_Model && m_bAboard && alive && m_Sim)
 		{
 			m_Player = player;
-			m_Model = new R3D_PilotGModel(m_fProtection, m_fEarlier, m_fSlower);
+			m_Model = new R3D_PilotGModel(m_fProtection, m_fEarlier, m_fSlower, m_fOutShortest, m_fOutLongest);
 		}
 		if (m_Model)
 			m_bOnWheels = m_Wheels && m_Wheels.HasAnyGroundContact();
 	}
 
-	//! The player aboard here sees nothing or has passed out, and has not come round yet
+	//! The player aboard here has passed out and has not come round yet
 	bool IsBlackedOut()
 	{
-		return m_bBlackedOut;
+		return m_Model && m_Model.IsPassedOut();
 	}
 
 	//! The flight model's load factor counts lift only: 0 for an aircraft standing on its wheels
@@ -100,7 +98,6 @@ class R3D_PilotGComponent : R3D_AircraftFrameComponent
 
 	protected void Stop()
 	{
-		m_bBlackedOut = false;
 		m_Model = null;
 		m_View = null;
 		m_Player = null;

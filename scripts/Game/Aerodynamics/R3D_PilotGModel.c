@@ -1,17 +1,13 @@
 //! What load factor does to a person's sight and consciousness (Arma Reforger). Numbers only, no engine calls: the same
 //! steps run offline in a test. Averages for a relaxed person sitting upright without an anti-G suit, UK CAA report
-//! CAP1963 (2020): outer sight gone at 4.1 g, all sight at 4.7 to 4.8 g, consciousness at 5.4 g. An eye without blood
-//! flow is blind after 4 to 6 s. Holding g for 6 to 12 s raises the limits, a push just before a pull lowers them.
+//! CAP1963 (2020): outer sight gone at 4.1 g, all sight at 4.7 to 4.8 g. An eye without blood flow is blind after 4 to
+//! 6 s. For the game the person passes out the moment all sight is gone, for a time drawn anew each time. Holding g for 6 to 12 s raises the limits, a push just before a pull lowers them.
 class R3D_PilotGModel
 {
 	static const float FADE_START = 3.4;		// g where sight starts to go, so that half is left at 4.1 g
 	static const float SIGHT_GONE = 4.8;		// g where none is left
-	static const float PASS_OUT = 5.4;			// g the brain is not supplied above
 	static const float EYE_RESERVE = 5;			// s from full sight to none without supply
 	static const float EYE_BACK = 2.5;			// s from none to full
-	static const float BRAIN_RESERVE = 7.5;		// s above PASS_OUT until the person passes out
-	static const float BRAIN_BACK = 6;			// s to fill it again
-	static const float OUT_TIME = 12;			// s passed out
 	static const float DAZED_TIME = 15;			// s until sight is quite clear after that
 	static const float ADAPT_GAIN = 0.7;		// g the limits rise when g is held
 	static const float ADAPT_FROM = 2;			// g that counts as held
@@ -27,20 +23,23 @@ class R3D_PilotGModel
 
 	protected float m_fProtection;	// g on top of the limits: an anti-G suit, a reclined seat
 	protected float m_fEarlier;		// g the fading of sight starts sooner; the g that takes all of it stays
-	protected float m_fSlower;		// times as long until sight is gone and until the person passes out
+	protected float m_fSlower;		// times as long until sight is gone
+	protected float m_fOutShortest;	// s passed out, drawn between these two
+	protected float m_fOutLongest;
 	protected float m_fG = 1;
 	protected float m_fSight = 1;
-	protected float m_fBrain = 1;
 	protected float m_fAdapt;		// g the limits have moved
 	protected float m_fHeld;		// s of g held
 	protected float m_fOut;			// s left passed out
 	protected float m_fDazed;		// s left dazed
 
-	void R3D_PilotGModel(float protection, float earlier = 0, float slower = 1)
+	void R3D_PilotGModel(float protection, float earlier = 0, float slower = 1, float outShortest = 8, float outLongest = 12)
 	{
 		m_fProtection = protection;
 		m_fEarlier = Math.Max(0, earlier);
 		m_fSlower = Math.Max(0.1, slower);
+		m_fOutShortest = Math.Max(0, outShortest);
+		m_fOutLongest = Math.Max(m_fOutShortest, outLongest);
 	}
 
 	void Step(float g, float timeSlice)
@@ -66,7 +65,6 @@ class R3D_PilotGModel
 			if (m_fOut <= 0)
 			{
 				m_fOut = 0;
-				m_fBrain = 0.5;
 				m_fDazed = DAZED_TIME;
 			}
 			return;
@@ -79,12 +77,8 @@ class R3D_PilotGModel
 		else
 			m_fSight = Math.Min(sight, m_fSight + dt / EYE_BACK);
 
-		if (m_fG > PASS_OUT + limits)
-			m_fBrain -= dt / (BRAIN_RESERVE * m_fSlower);
-		else
-			m_fBrain = Math.Min(1, m_fBrain + dt / BRAIN_BACK);
-		if (m_fBrain <= 0)
-			m_fOut = OUT_TIME;
+		if (m_fSight <= 0)
+			m_fOut = Math.RandomFloatInclusive(m_fOutShortest, m_fOutLongest);
 	}
 
 	//! The body's own answer moves the limits: up when g is held, down after a push
@@ -137,6 +131,6 @@ class R3D_PilotGModel
 	//! Nothing left to show or to remember
 	bool IsRested()
 	{
-		return m_fSight >= 1 && m_fDazed <= 0 && m_fOut <= 0 && m_fBrain >= 1 && Math.AbsFloat(m_fAdapt) < 0.02;
+		return m_fSight >= 1 && m_fDazed <= 0 && m_fOut <= 0 && Math.AbsFloat(m_fAdapt) < 0.02;
 	}
 }

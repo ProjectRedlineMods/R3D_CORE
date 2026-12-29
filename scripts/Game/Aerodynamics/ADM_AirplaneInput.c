@@ -406,7 +406,7 @@ class ADM_AirplaneInput : ScriptComponent
 	protected float m_fGrip = 1;			// 1 the pilot holds the stick, 0 let go
 	protected R3D_PilotGComponent m_PilotG;
 
-	//! A blacked out pilot lets go of stick and pedals: they return to the trimmed position until sight is back
+	//! A blacked out pilot lets go of stick and pedals: they return to the trimmed position until the pilot comes round
 	protected void ReleaseStick(float timeSlice)
 	{
 		if (!m_PilotG)
