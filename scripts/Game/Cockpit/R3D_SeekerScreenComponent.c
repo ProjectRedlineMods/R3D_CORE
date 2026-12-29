@@ -60,6 +60,7 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 
 	static const int PP_COLORS_PRIORITY = 5;	// the priorities vanilla screen effects use for the same effect types
 	static const int PP_HDR_PRIORITY = 16;
+	static const int MIN_WINDOW_PIXELS = 589824;	// 1024 x 576, see IsWindowLargeEnough
 
 	protected R3D_LaserDesignatorComponent m_Seeker;
 	protected ADM_AirplaneControllerComponent m_Controller;
@@ -217,6 +218,15 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! The game crashes while it draws this picture when the window is small and the player's render scale is under 100 %
+	//! (tests at 50 %: 900 x 530 crashes, 1024 x 576 does not). There the screen stays black, with its marks.
+	protected bool IsWindowLargeEnough()
+	{
+		WorkspaceWidget workspace = GetGame().GetWorkspace();
+		return workspace && workspace.GetWidth() * workspace.GetHeight() >= MIN_WINDOW_PIXELS;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	override void EOnPostFrame(IEntity owner, float timeSlice)
 	{
 		m_fCheck -= timeSlice;
@@ -228,6 +238,8 @@ class R3D_SeekerScreenComponent : ScriptGameComponent
 				TurnOn();
 			else if (!want && m_bOn)
 				TurnOff();
+			if (m_wRender)
+				m_wRender.SetVisible(IsWindowLargeEnough());
 		}
 		if (!m_bOn || !m_Seeker)
 			return;
