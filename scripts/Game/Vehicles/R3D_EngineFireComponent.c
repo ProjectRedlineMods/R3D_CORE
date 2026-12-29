@@ -125,6 +125,18 @@ class R3D_EngineFireComponent : R3D_MFDTextComponent
 		return i != -1 && (m_iFires & (1 << i)) != 0;
 	}
 
+	//! Engines burning now
+	int CountFires()
+	{
+		int count;
+		for (int i = 0; m_aEngines && i < m_aEngines.Count(); i++)
+		{
+			if ((m_iFires & (1 << i)) != 0)
+				count++;
+		}
+		return count;
+	}
+
 	bool IsHandlePulled(int engine)
 	{
 		int i = IndexOf(engine);

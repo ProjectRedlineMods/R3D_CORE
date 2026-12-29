@@ -69,6 +69,14 @@ class R3D_StallWarningComponent : ScriptComponent
 		return spare;
 	}
 
+	//! Degrees of angle of attack the main wing has left; 1000 below the speed the warning starts at
+	float GetMargin()
+	{
+		if (!m_Sim || !GetOwner().GetPhysics() || GetOwner().GetPhysics().GetVelocity().Length() * 3.6 < m_fMinSpeed)
+			return 1000;
+		return m_Sim.GetWingStallMargin();
+	}
+
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
 		float now = owner.GetWorld().GetWorldTime() / 1000.0;

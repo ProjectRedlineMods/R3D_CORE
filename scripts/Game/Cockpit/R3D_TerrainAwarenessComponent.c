@@ -97,6 +97,9 @@ class R3D_TerrainAwarenessComponent : R3D_AircraftFrameComponent
 	[Attribute("35", UIWidgets.EditBox, "Inhibited below this speed, m/s")]
 	protected float m_fMinSpeed;
 
+	[Attribute("1", UIWidgets.EditBox, "Descent rate the SINK RATE caution, and the PULL UP that follows it, allow: times the limit for transports (4 m/s and 0.05 m/s more per metre of height). An aircraft that dives on purpose needs about 4; the escape manoeuvre still warns in time")]
+	protected float m_fSinkRateScale;
+
 	[Attribute("6", UIWidgets.EditBox, "Gear down: warn only for an impact faster than this descent rate, m/s")]
 	protected float m_fGearDownSink;
 
@@ -472,7 +475,7 @@ class R3D_TerrainAwarenessComponent : R3D_AircraftFrameComponent
 		else
 			m_bFlyingUp = false;
 
-		float sinkLimit = 4 + Math.Max(m_fRadarAlt, 0) * 0.05;
+		float sinkLimit = (4 + Math.Max(m_fRadarAlt, 0) * 0.05) * m_fSinkRateScale;
 		bool sinking = m_fRadarAlt >= 0 && m_fRadarAlt < 600 && sink > sinkLimit;
 		if (m_bFlyingUp)
 			m_eState = R3D_ETAWSState.FLY_UP;
