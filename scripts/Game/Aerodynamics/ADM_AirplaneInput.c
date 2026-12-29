@@ -471,6 +471,37 @@ class ADM_AirplaneInput : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	protected bool m_bAutopilotFlew;
+
+	//! Each frame where the aircraft is simulated. The autopilot steers without the trim and holds the elevator and the
+	//! ailerons itself. When a player takes over in the air, what it held in straight flight becomes the trim: the nose
+	//! would drop (or rise) if the stick simply went back to neutral.
+	protected void HandOverTrim(InputManager inputManager, bool playerFlies, bool gained)
+	{
+		bool engaged = IsAutopilotEngaged();
+		if (engaged == m_bAutopilotFlew && !gained)
+			return;
+		m_bAutopilotFlew = engaged;
+		array<ADM_ControlSurface> surfaces = {};
+		GetControlSurfaces(surfaces);
+		foreach (ADM_ControlSurface surface : surfaces)
+			surface.m_bAutopilot = engaged;
+		float elevator, aileron;
+		if (engaged || gained || !playerFlies || !inputManager || !IsClearOfGround() || !m_Autopilot.GetHeldTrim(elevator, aileron))
+			return;
+		foreach (ADM_ControlSurface trimmed : surfaces)
+		{
+			if (trimmed.m_Type == ADM_InputType.Elevator)
+				trimmed.SetTrim(elevator);
+			else if (trimmed.m_Type == ADM_InputType.Aileron)
+				trimmed.SetTrim(aileron);
+		}
+		// the autopilot's last stick position is in the trim now: only the player's own stays
+		m_fElevatorInput = Math.Clamp(inputManager.GetActionValue("R3D_AirplaneElevators"), -1, 1);
+		m_fAileronInput = Math.Clamp(inputManager.GetActionValue("R3D_AirplaneAilerons"), -1, 1);
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! Server: a trim switch in the cockpit was clicked. The trim is kept where the aircraft is simulated, so the step goes
 	//! there; from there it comes back to everyone with the levers. type: Elevator, Aileron or Rudder, step: share of the
 	//! larger limit, positive like the trim switches of a joystick.
@@ -1122,7 +1153,8 @@ class ADM_AirplaneInput : ScriptComponent
 		// the simulation of the aircraft came (back) to this machine, e.g. to the server when a client pilot got out: carry
 		// on from the levers and trim that pilot left, before this machine publishes its own old ones over them
 		bool simOwner = !m_RplComponent || m_RplComponent.IsOwner();
-		if ((active && !m_bWasControlActive) || (simOwner && !m_bWasSimOwner))
+		bool gained = simOwner && !m_bWasSimOwner;
+		if ((active && !m_bWasControlActive) || gained)
 			AdoptSharedLevers();
 		// the player let go of the controls (got out, changed seat): the input handlers stop listening, so the release of a
 		// held stick, pedal or brake never arrived and stayed applied
@@ -1133,6 +1165,8 @@ class ADM_AirplaneInput : ScriptComponent
 		PublishSharedLevers();
 
 		InputManager inputManager = GetGame().GetInputManager();
+		if (simOwner)
+			HandOverTrim(inputManager, active, gained);
 		UpdateTrimSwitches(inputManager, active && simOwner, timeSlice);
 		if (inputManager && active)
 		{
