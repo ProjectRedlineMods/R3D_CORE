@@ -182,7 +182,8 @@ class R3D_WeightCounterComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	protected void Update()
 	{
-		if (!GetOwner() || !LocalPilot() || (!m_bShowInAir && !OnGround()))
+		// the controls popup covers this place for its 20 seconds
+		if (!GetOwner() || !LocalPilot() || (!m_bShowInAir && !OnGround()) || R3D_ControlsHintDisplay.IsOnScreen())
 		{
 			Hide();
 			return;

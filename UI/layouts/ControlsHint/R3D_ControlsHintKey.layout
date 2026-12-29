@@ -1,0 +1,81 @@
+SizeLayoutWidgetClass {
+ Name "Key"
+ Slot LayoutSlot "{4629DF860B0DD4F0}" {
+  Padding 6 0 0 0
+  VerticalAlign 1
+ }
+ AllowHeightOverride 1
+ HeightOverride 34
+ AllowMinDesiredWidth 1
+ MinDesiredWidth 34
+ {
+  OverlayWidgetClass "{7332EC41C80A79F4}" {
+   Name "Overlay"
+   Slot AlignableSlot "{4788F208ABD71F33}" {
+    HorizontalAlign 3
+    VerticalAlign 3
+   }
+   {
+    SmartPanelWidgetClass "{C171B67F281265F3}" {
+     Name "Cap"
+     Slot OverlayWidgetSlot "{BB7238B1E8E63E48}" {
+      HorizontalAlign 3
+      VerticalAlign 3
+     }
+     "Ignore Cursor" 1
+     Color 0.86 0.88 0.9 1
+     style rounded_4px
+    }
+    TextWidgetClass "{070E7965CCEB9E7C}" {
+     Name "Text"
+     Slot OverlayWidgetSlot "{733481FD4345E653}" {
+      HorizontalAlign 1
+      VerticalAlign 1
+      Padding 9 0 9 0
+     }
+     "Ignore Cursor" 1
+     Color 0.01 0.012 0.015 1
+     Text ""
+     "Font Size" 20
+     "Min Font Size" 20
+     FontProperties FontProperties "{775DEC9C472E44A0}" {
+      Font "{EABA4FE9D014CCEF}UI/Fonts/RobotoCondensed/RobotoCondensed_Bold.fnt"
+     }
+    }
+    ImageWidgetClass "{3399B2BDB64CB6AE}" {
+     Name "Body"
+     Slot OverlayWidgetSlot "{B161FED6387FDBC9}" {
+      HorizontalAlign 1
+      VerticalAlign 1
+      Padding -12 -12 -12 -12
+     }
+     "Is Visible" 0
+     "Ignore Cursor" 1
+     Size 58 58
+    }
+    ImageWidgetClass "{4877B8AF2505C2EB}" {
+     Name "Icon0"
+     Slot OverlayWidgetSlot "{2EDE296656C00C2D}" {
+      HorizontalAlign 1
+      VerticalAlign 1
+      Padding -12 -12 -12 -12
+     }
+     "Is Visible" 0
+     "Ignore Cursor" 1
+     Size 58 58
+    }
+    ImageWidgetClass "{C9DA32119543BCD4}" {
+     Name "Icon1"
+     Slot OverlayWidgetSlot "{6C6D963F43D84E8C}" {
+      HorizontalAlign 1
+      VerticalAlign 1
+      Padding -12 -12 -12 -12
+     }
+     "Is Visible" 0
+     "Ignore Cursor" 1
+     Size 58 58
+    }
+   }
+  }
+ }
+}
