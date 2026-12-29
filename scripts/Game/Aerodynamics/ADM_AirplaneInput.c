@@ -1128,6 +1128,12 @@ class ADM_AirplaneInput : ScriptComponent
 		// held stick, pedal or brake never arrived and stayed applied
 		if (!active && m_bWasControlActive)
 			ClearHeldInputs();
+		if (active && !m_bWasControlActive)
+		{
+			R3D_ControlsHintComponent hint = R3D_ControlsHintComponent.Cast(owner.FindComponent(R3D_ControlsHintComponent));
+			if (hint)
+				hint.OnControlsTaken();
+		}
 		m_bWasControlActive = active;
 		m_bWasSimOwner = simOwner;
 		PublishSharedLevers();

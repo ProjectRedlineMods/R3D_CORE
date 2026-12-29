@@ -1,0 +1,31 @@
+HorizontalLayoutWidgetClass {
+ Name "Row"
+ Slot LayoutSlot "{27AD2AE113D91A52}" {
+  Padding 0 4 0 4
+  HorizontalAlign 3
+ }
+ {
+  TextWidgetClass "{9DD23C8709B154FC}" {
+   Name "Label"
+   Slot LayoutSlot "{8E05E09021398F40}" {
+    SizeMode Fill
+    VerticalAlign 1
+    Padding 0 0 20 0
+   }
+   "Ignore Cursor" 1
+   Color 0.86 0.88 0.9 1
+   Text ""
+   "Font Size" 22
+   "Min Font Size" 22
+   FontProperties FontProperties "{C8B8F0D6252C5D78}" {
+    Font "{3E7733BAC8C831F6}UI/Fonts/RobotoCondensed/RobotoCondensed_Regular.fnt"
+   }
+  }
+  HorizontalLayoutWidgetClass "{369AE0B618277BD7}" {
+   Name "Keys"
+   Slot LayoutSlot "{2CA9CC688FBA096D}" {
+    VerticalAlign 1
+   }
+  }
+ }
+}
