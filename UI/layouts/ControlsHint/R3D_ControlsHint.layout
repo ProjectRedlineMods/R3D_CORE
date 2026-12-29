@@ -1,0 +1,122 @@
+FrameWidgetClass {
+ Name "R3D_ControlsHint"
+ "Ignore Cursor" 1
+ {
+  OverlayWidgetClass "{60FB28F66932BD9E}" {
+   Name "Panel"
+   Slot FrameWidgetSlot "{9E0CCFBC847E2E1F}" {
+    Anchor 1 0.5 1 0.5
+    PositionX -32
+    OffsetLeft -32
+    PositionY 0
+    OffsetTop 0
+    SizeX 420
+    OffsetRight -388
+    SizeY 100
+    OffsetBottom -100
+    Alignment 1 0.5
+    SizeToContent 1
+   }
+   "Ignore Cursor" 1
+   Opacity 0
+   {
+    SmartPanelWidgetClass "{A5FEB170172B945C}" {
+     Name "Background"
+     Slot OverlayWidgetSlot "{802B598E7D3114B5}" {
+      HorizontalAlign 3
+      VerticalAlign 3
+     }
+     "Ignore Cursor" 1
+     Color 0.006 0.008 0.011 0.95
+     style rounded_6px
+    }
+    SizeLayoutWidgetClass "{6A6E30FE7B989C84}" {
+     Name "Width"
+     Slot OverlayWidgetSlot "{2398CA29E8306464}" {
+      HorizontalAlign 3
+      VerticalAlign 3
+      Padding 24 18 24 18
+     }
+     AllowMinDesiredWidth 1
+     MinDesiredWidth 372
+     {
+      VerticalLayoutWidgetClass "{3F9EAF4C25149A9D}" {
+       Name "Content"
+       Slot AlignableSlot "{AFE7D4A1BAA11D7E}" {
+        HorizontalAlign 3
+        VerticalAlign 3
+       }
+       {
+        HorizontalLayoutWidgetClass "{C0624A7D39616CAA}" {
+         Name "Header"
+         Slot LayoutSlot "{377476D26C9EB18D}" {
+          HorizontalAlign 3
+         }
+         {
+          TextWidgetClass "{CD0180DA0BE9D809}" {
+           Name "Title"
+           Slot LayoutSlot "{07F9F272A05051FE}" {
+            SizeMode Fill
+            VerticalAlign 2
+           }
+           "Ignore Cursor" 1
+           Color 1 1 1 1
+           Text ""
+           "Font Size" 30
+           "Min Font Size" 30
+           FontProperties FontProperties "{AD26CD9E444DA752}" {
+            Font "{EABA4FE9D014CCEF}UI/Fonts/RobotoCondensed/RobotoCondensed_Bold.fnt"
+           }
+          }
+          TextWidgetClass "{5EE89BCDCD6EFC36}" {
+           Name "Subtitle"
+           Slot LayoutSlot "{8B502C1A3D995343}" {
+            VerticalAlign 2
+            Padding 24 0 0 4
+           }
+           "Ignore Cursor" 1
+           Color 0.35 0.37 0.4 1
+           Text "CONTROLS"
+           "Font Size" 18
+           "Min Font Size" 18
+           FontProperties FontProperties "{F142C3D420D7F7EC}" {
+            Font "{3E7733BAC8C831F6}UI/Fonts/RobotoCondensed/RobotoCondensed_Regular.fnt"
+           }
+          }
+         }
+        }
+        SizeLayoutWidgetClass "{209EF6C9078F7FAB}" {
+         Name "LineSize"
+         Slot LayoutSlot "{36E0C2F497A1F93B}" {
+          HorizontalAlign 3
+          Padding 0 10 0 10
+         }
+         AllowHeightOverride 1
+         HeightOverride 2
+         {
+          ImageWidgetClass "{2A86C6CE3CEC16CA}" {
+           Name "Line"
+           Slot AlignableSlot "{06BB53CC55D68A48}" {
+            HorizontalAlign 3
+            VerticalAlign 3
+           }
+           "Ignore Cursor" 1
+           Color 0.62 0.018 0.018 1
+           Size 2 2
+          }
+         }
+        }
+        VerticalLayoutWidgetClass "{A8DDA97C702700C7}" {
+         Name "Rows"
+         Slot LayoutSlot "{C2C42DCABFABD3CA}" {
+          HorizontalAlign 3
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}
