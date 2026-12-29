@@ -432,25 +432,38 @@ class ADM_AirplaneInput : ScriptComponent
 		m_fThrustInput = lever;
 	}
 
-	//! Each frame where the aircraft is simulated: the trim switches, and whether the stick counts from the trimmed angle.
+	static const float TRIM_WHEEL_STEP = 0.025;	// share of the elevator's larger limit per notch of the wheel
+
+	//! The mouse wheel is trimming (left Alt and wheel unless the player changed it): it does nothing else meanwhile, no
+	//! zoom, no scrolling through prompts and no turning of knobs. Never while the player isn't flying an airplane.
+	static bool IsWheelTrimming()
+	{
+		InputManager inputManager = GetGame().GetInputManager();
+		if (!inputManager || !inputManager.IsUsingMouseAndKeyboard() || !inputManager.IsContextActive("R3D_AirplaneContext"))
+			return false;
+		return inputManager.GetActionValue("R3D_AirplaneTrimWheel") != 0 || inputManager.GetActionValue("R3D_AirplaneTrimModifierNew") > 0;
+	}
+
+	//! Each frame where the aircraft is simulated: the trim switches and wheel, and whether the stick counts from the trimmed angle.
 	//! The autopilot and the automatic fly-up keep steering from the untrimmed angle, which their gains are set for.
 	protected void UpdateTrimSwitches(InputManager inputManager, bool playerFlies, float timeSlice)
 	{
 		bool fromTrim = playerFlies && !IsAutopilotEngaged() && !(m_TerrainAwareness && m_TerrainAwareness.OverridesInput(ADM_InputType.Elevator));
-		float pitch, roll, yaw;
+		float pitch, roll, yaw, wheel;
 		if (fromTrim && inputManager)
 		{
+			wheel = inputManager.GetActionValue("R3D_AirplaneTrimWheel");
 			pitch = inputManager.GetActionValue("R3D_AirplaneTrimPitch");
 			roll = inputManager.GetActionValue("R3D_AirplaneTrimRoll");
 			yaw = inputManager.GetActionValue("R3D_AirplaneTrimYaw");
 		}
-		if (fromTrim == m_bStickFromTrim && pitch == 0 && roll == 0 && yaw == 0)
+		if (fromTrim == m_bStickFromTrim && pitch == 0 && roll == 0 && yaw == 0 && wheel == 0)
 			return;
 		m_bStickFromTrim = fromTrim;
 
 		// a parked aircraft's physics sleeps, and its surfaces only move while it is awake
 		Physics physics = GetOwner().GetPhysics();
-		if ((pitch != 0 || roll != 0 || yaw != 0) && physics && !physics.IsActive())
+		if ((pitch != 0 || roll != 0 || yaw != 0 || wheel != 0) && physics && !physics.IsActive())
 			physics.SetActive(true);
 
 		array<ADM_ControlSurface> surfaces = {};
@@ -467,6 +480,9 @@ class ADM_AirplaneInput : ScriptComponent
 				trim = yaw;
 			if (trim != 0)
 				surface.MoveTrim(Math.Clamp(trim, -1, 1), timeSlice);
+			// a notch lasts one frame, so it is a step, not a speed; how fast a mouse counts must not matter
+			if (wheel != 0 && surface.m_Type == ADM_InputType.Elevator)
+				surface.MoveTrim(TRIM_WHEEL_STEP * Math.AbsFloat(wheel) / wheel, ADM_ControlSurface.TRIM_SWITCH_TIME);
 		}
 	}
 
@@ -642,7 +658,7 @@ class ADM_AirplaneInput : ScriptComponent
 	void AdjustFOV(float input = 0.0, EActionTrigger reason = 0) 
 	{
 		// every aircraft in the world listens: only the one this player flies follows the wheel
-		if (!IsControlActive())
+		if (!IsControlActive() || IsWheelTrimming())
 			return;
 		m_fFOVZoom += 0.05*input; 
 		m_fFOVZoom = Math.Clamp(m_fFOVZoom, 0, 1);

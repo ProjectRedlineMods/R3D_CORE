@@ -256,22 +256,8 @@ class R3D_ControlsHintDisplay
 			}
 		}
 
-		if (row.m_aDirectKeys)
-		{
-			array<ref array<string>> direct = {};
-			foreach (R3D_ControlsHintKey directKey : row.m_aDirectKeys)
-			{
-				array<ref array<string>> found = FindKeys(directKey.m_sAction, directKey.m_sPreset, device);
-				if (!found.IsEmpty())
-					direct.Insert(found[0]);
-			}
-			if (!direct.IsEmpty() && direct.Count() == row.m_aDirectKeys.Count())
-			{
-				foreach (array<string> directCombo : direct)
-					AddCombo(parent, directCombo);
-				return true;
-			}
-		}
+		if (FillAll(row.m_aDirectKeys, parent, device) || FillAll(row.m_aWheelKeys, parent, device))
+			return true;
 
 		array<string> held;
 		if (row.m_Modifier)
@@ -316,6 +302,30 @@ class R3D_ControlsHintDisplay
 			AddKey(parent, row.m_sMouseAxis);
 		}
 		return mouse || !shown.IsEmpty();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Shows these keys only if every one of them is bound. Keys held in all of them are shown once: Alt + up, down
+	protected bool FillAll(array<ref R3D_ControlsHintKey> keys, notnull Widget parent, EInputDeviceType device)
+	{
+		if (!keys || keys.IsEmpty())
+			return false;
+		array<ref array<string>> combos = {};
+		foreach (R3D_ControlsHintKey key : keys)
+		{
+			array<ref array<string>> found = FindKeys(key.m_sAction, key.m_sPreset, device);
+			if (found.IsEmpty())
+				return false;
+			combos.Insert(found[0]);
+		}
+		foreach (int i, array<string> combo : combos)
+		{
+			if (i > 0 && combo.Count() == 2 && combos[0].Count() == 2 && combo[0] == combos[0][0])
+				AddKey(parent, combo[1]);
+			else
+				AddCombo(parent, combo);
+		}
+		return true;
 	}
 
 	//------------------------------------------------------------------------------------------------

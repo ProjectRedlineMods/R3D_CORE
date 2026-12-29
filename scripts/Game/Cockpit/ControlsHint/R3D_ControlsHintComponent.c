@@ -39,6 +39,7 @@ class R3D_ControlsHintRow
 
 	//! Bindings shown instead of the row's own when the player has set all of them (trim switches)
 	ref array<ref R3D_ControlsHintKey> m_aDirectKeys;
+	ref array<ref R3D_ControlsHintKey> m_aWheelKeys;	// steps on the mouse wheel, shown if there are no keys of their own
 
 	static R3D_ControlsHintRow Create(string label, string action, string preset, string oppositePreset = "", string mouseAxis = "")
 	{
@@ -132,8 +133,8 @@ class R3D_ControlsHintComponent : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! Trimming is the trim modifier held while moving the stick or pedals; keys of its own are not set until the player
-	//! does. The rudder is trimmed the same way, which the popup leaves out to stay short.
+	//! The nose is trimmed with left Alt and the mouse wheel. Without a wheel, and for the roll, trimming is the trim modifier
+	//! held while moving the stick; keys of their own are not set until the player does. The rudder is trimmed the same way, which the popup leaves out to stay short.
 	protected void AddTrimRows(notnull array<ref R3D_ControlsHintRow> rows)
 	{
 		R3D_ControlsHintKey modifier = R3D_ControlsHintKey.Create("R3D_AirplaneTrimModifierNew", "trimModifier");
@@ -142,6 +143,9 @@ class R3D_ControlsHintComponent : ScriptComponent
 		nose.m_aDirectKeys = {};
 		nose.m_aDirectKeys.Insert(R3D_ControlsHintKey.Create("R3D_AirplaneTrimPitch", "trimNoseUp"));
 		nose.m_aDirectKeys.Insert(R3D_ControlsHintKey.Create("R3D_AirplaneTrimPitch", "trimNoseDown"));
+		nose.m_aWheelKeys = {};
+		nose.m_aWheelKeys.Insert(R3D_ControlsHintKey.Create("R3D_AirplaneTrimWheel", "trimWheelUp"));
+		nose.m_aWheelKeys.Insert(R3D_ControlsHintKey.Create("R3D_AirplaneTrimWheel", "trimWheelDown"));
 		rows.Insert(nose);
 		R3D_ControlsHintRow roll = R3D_ControlsHintRow.Create("Trim roll left / right", "R3D_AirplaneAilerons", "left", "right");
 		roll.m_Modifier = modifier;
