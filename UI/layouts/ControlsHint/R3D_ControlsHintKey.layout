@@ -47,30 +47,33 @@ SizeLayoutWidgetClass {
      Slot OverlayWidgetSlot "{B161FED6387FDBC9}" {
       HorizontalAlign 1
       VerticalAlign 1
+      Padding -12 -12 -12 -12
      }
      "Is Visible" 0
      "Ignore Cursor" 1
-     Size 34 34
+     Size 58 58
     }
     ImageWidgetClass "{4877B8AF2505C2EB}" {
      Name "Icon0"
      Slot OverlayWidgetSlot "{2EDE296656C00C2D}" {
       HorizontalAlign 1
       VerticalAlign 1
+      Padding -12 -12 -12 -12
      }
      "Is Visible" 0
      "Ignore Cursor" 1
-     Size 34 34
+     Size 58 58
     }
     ImageWidgetClass "{C9DA32119543BCD4}" {
      Name "Icon1"
      Slot OverlayWidgetSlot "{6C6D963F43D84E8C}" {
       HorizontalAlign 1
       VerticalAlign 1
+      Padding -12 -12 -12 -12
      }
      "Is Visible" 0
      "Ignore Cursor" 1
-     Size 34 34
+     Size 58 58
     }
    }
   }

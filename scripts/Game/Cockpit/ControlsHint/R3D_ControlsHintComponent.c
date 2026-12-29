@@ -229,7 +229,9 @@ class R3D_ControlsHintMemory
 	//! The player's identity stays the same after a reconnect, the player number does not
 	protected static string GetPlayerKey(int playerId)
 	{
-		string identity = SCR_PlayerIdentityUtils.GetPlayerIdentityId(playerId);
+		string identity;
+		if (GetGame().GetPlayerManager().IsPlayerConnected(playerId))	// asking for anybody else is a script error
+			identity = SCR_PlayerIdentityUtils.GetPlayerIdentityId(playerId);
 		UUID none = UUID.NULL_UUID;
 		string noIdentity = none;
 		if (identity.IsEmpty() || identity == noIdentity)
@@ -245,34 +247,45 @@ modded class SCR_PlayerController
 	//------------------------------------------------------------------------------------------------
 	void R3D_AskControlsHint(notnull R3D_ControlsHintComponent hint)
 	{
-		RplId id = Replication.FindItemId(hint);
 		if (Replication.IsServer())
 		{
 			if (R3D_ControlsHintMemory.TakeFirst(GetPlayerId(), hint.GetTitle()))
 				R3D_ControlsHintDisplay.Show(hint);
+			return;
 		}
-		else if (id.IsValid())
-			Rpc(R3D_RpcAsk_ControlsHint, id);
+		// the hint component itself has nothing to replicate and so no id of its own: the aircraft's goes over
+		RplComponent rpl = RplComponent.Cast(hint.GetOwner().FindComponent(RplComponent));
+		if (rpl && rpl.Id().IsValid())
+			Rpc(R3D_RpcAsk_ControlsHint, rpl.Id());
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected R3D_ControlsHintComponent R3D_FindControlsHint(RplId aircraftId)
+	{
+		RplComponent rpl = RplComponent.Cast(Replication.FindItem(aircraftId));
+		if (!rpl || !rpl.GetEntity())
+			return null;
+		return R3D_ControlsHintComponent.Cast(rpl.GetEntity().FindComponent(R3D_ControlsHintComponent));
 	}
 
 	//------------------------------------------------------------------------------------------------
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
-	protected void R3D_RpcAsk_ControlsHint(RplId hintId)
+	protected void R3D_RpcAsk_ControlsHint(RplId aircraftId)
 	{
 		if (!m_R3DControlsHintLimit)
 			m_R3DControlsHintLimit = new R3D_CallLimit(1, 5);
 		if (!m_R3DControlsHintLimit.TakeNow())
 			return;
-		R3D_ControlsHintComponent hint = R3D_ControlsHintComponent.Cast(Replication.FindItem(hintId));
+		R3D_ControlsHintComponent hint = R3D_FindControlsHint(aircraftId);
 		if (hint && R3D_ControlsHintMemory.TakeFirst(GetPlayerId(), hint.GetTitle()))
-			Rpc(R3D_RpcDo_ControlsHint, hintId);
+			Rpc(R3D_RpcDo_ControlsHint, aircraftId);
 	}
 
 	//------------------------------------------------------------------------------------------------
 	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
-	protected void R3D_RpcDo_ControlsHint(RplId hintId)
+	protected void R3D_RpcDo_ControlsHint(RplId aircraftId)
 	{
-		R3D_ControlsHintComponent hint = R3D_ControlsHintComponent.Cast(Replication.FindItem(hintId));
+		R3D_ControlsHintComponent hint = R3D_FindControlsHint(aircraftId);
 		if (hint)
 			R3D_ControlsHintDisplay.Show(hint);
 	}

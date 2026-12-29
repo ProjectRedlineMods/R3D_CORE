@@ -27,7 +27,7 @@ FrameWidgetClass {
       VerticalAlign 3
      }
      "Ignore Cursor" 1
-     Color 0.006 0.008 0.011 0.86
+     Color 0.006 0.008 0.011 0.95
      style rounded_6px
     }
     SizeLayoutWidgetClass "{6A6E30FE7B989C84}" {

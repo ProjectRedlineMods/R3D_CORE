@@ -51,6 +51,13 @@ class R3D_ControlsHintDisplay
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! Also while it fades out
+	static bool IsOnScreen()
+	{
+		return s_Current != null;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	protected bool Open(R3D_ControlsHintComponent hint)
 	{
 		SCR_HUDManagerComponent hud = SCR_HUDManagerComponent.Cast(GetGame().GetHUDManager());
@@ -293,8 +300,11 @@ class R3D_ControlsHintDisplay
 			AddCombo(parent, held);
 			AddPlainText(parent, "+");
 		}
-		foreach (array<string> bound : shown)
-			AddCombo(parent, bound);
+		if (!AddStick(parent, shown))
+		{
+			foreach (array<string> bound : shown)
+				AddCombo(parent, bound);
+		}
 		if (mouse)
 		{
 			if (!shown.IsEmpty())
@@ -326,6 +336,35 @@ class R3D_ControlsHintDisplay
 				AddCombo(parent, combo);
 		}
 		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Both directions of one gamepad stick have the same picture: show it once and name the directions
+	protected bool AddStick(notnull Widget parent, notnull array<ref array<string>> combos)
+	{
+		if (combos.Count() != 2 || combos[0].Count() != 1 || combos[1].Count() != 1)
+			return false;
+		string first = GetStickDirection(combos[0][0]);
+		string second = GetStickDirection(combos[1][0]);
+		if (first.IsEmpty() || second.IsEmpty())
+			return false;
+		AddKey(parent, combos[0][0]);
+		AddPlainText(parent, first + " / " + second);
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected string GetStickDirection(string key)
+	{
+		if (key.EndsWith("_thumb_vertical+"))
+			return "up";
+		if (key.EndsWith("_thumb_vertical-"))
+			return "down";
+		if (key.EndsWith("_thumb_horizontal+"))
+			return "right";
+		if (key.EndsWith("_thumb_horizontal-"))
+			return "left";
+		return "";
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -372,7 +411,7 @@ class R3D_ControlsHintDisplay
 
 		string text = GetJoystickText(key);
 		if (text.IsEmpty())
-			text = GetBracketText(key);
+			text = GetClearText(key);
 		BaseContainer data;
 		if (text.IsEmpty())
 			data = FindButton(key);
@@ -417,9 +456,11 @@ class R3D_ControlsHintDisplay
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! The game's own names for the square bracket keys are round ones
-	protected string GetBracketText(string key)
+	//! The game shows round brackets for the square ones, and an arrow for backspace that looks like the left arrow key
+	protected string GetClearText(string key)
 	{
+		if (key == "keyboard:KC_BACK")
+			return "BACKSPACE";
 		if (key == "keyboard:KC_LBRACKET")
 			return "[";
 		if (key == "keyboard:KC_RBRACKET")

@@ -1,6 +1,6 @@
 # Controls popup (Arma Reforger)
 
-The first time a player takes the controls of an aircraft, a small panel at the right edge of the screen lists the basic controls with the keys the player has set. It fades out after 20 seconds. It takes no keys and no mouse, so the player can fly meanwhile.
+The first time a player takes the controls of an aircraft, a small panel at the right edge of the screen lists the basic controls with the keys the player has set. It fades out after 20 seconds. It takes no keys and no mouse, so the player can fly meanwhile. The takeoff weight display uses the same place and waits until the popup is gone.
 
 - **Once per aircraft and server start.** The server remembers in memory who has seen which aircraft. A player who reconnects doesn't get it again; after a server restart or a new scenario everybody does once.
 - **Only at the controls.** Passengers don't get it. A co-pilot gets it on taking the controls. It fades out early when the player gives them up.
