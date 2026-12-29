@@ -89,7 +89,7 @@ The glowing lettering of a panel can be dimmed by the crew:
 
 The emissive map must be an RGB texture. A single-channel map stays dark.
 
-The second camera costs frame rate, but only while a close-up is open. It draws at most 30 pictures a second, which keeps the cost to about 5%.
+The second camera costs frame rate, but only while a close-up is open. It draws at most 15 pictures a second. Measured in the C-130 at 3840 x 2160 on an RTX 4080, that adds about 0.6 ms to a frame of 12.9 ms (30 pictures: 1.7 ms, no limit: 3.9 ms). A lower resolution or a shorter view range did not help.
 
 ## Pictures
 
