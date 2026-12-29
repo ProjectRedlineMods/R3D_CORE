@@ -1,0 +1,109 @@
+EffectDef {
+ Version 2
+ Emitters {
+  EmitterDef tip_near {
+   ShapeType Sphere
+   ShapeSize 0.05 0.05 0.05
+   ConeAngle 360 0 1.2
+   MaxNum 40
+   BirthRate 40
+   BirthRateRND 4
+   BirthRateVel 0
+   Offset 0 0 0
+   Angles 0 0 0
+   LocalTransform 1
+   LodMin 0
+   LodMax 1
+   Material "{6A11C0A1AE0C0D04}Particles/Vehicle/R3D_Vapour_Trail.emat"
+   SizeMultiplier 1
+   SizeRND 0.12
+   ScaleX 0.22
+   ScaleY 4.4
+   CenterX 0
+   CenterY -0.5
+   RotMultiplier 0
+   RandomRotDir 0
+   BillboardingType LockedAxis
+   AngularFadeOutStart 0.12
+   RandomAngle 0
+   RandomUFlip 1
+   Velocity 22
+   VelocityRND 1.5
+   VelAffect 0
+   AirResistance 0
+   AirResistanceRND 0
+   WindInfluence 0
+   GravityMultiply 0
+   GravityMultiplyRND 0
+   AnimOnce 0
+   AnimFPS 12
+   RandomFrame 0
+   Lifetime 0.85
+   LifetimeRND 0.1
+   Color {
+    0 1 1 1 1 1 1 1
+   }
+   Alpha {
+    0 0.3 0.05 0.38 0.2 0.28 0.55 0.14 0.85 0.04 1 0
+   }
+   RotationSpeed {
+    0 0 1 0
+   }
+   Size {
+    0 0.6 0.25 0.85 0.65 1.3 1 1.8
+   }
+  }
+  EmitterDef tip_far {
+   ShapeType Sphere
+   ShapeSize 0.08 0.08 0.08
+   ConeAngle 360 0 1.2
+   MaxNum 12
+   BirthRate 11
+   BirthRateRND 1
+   BirthRateVel 0
+   Offset 0 0 0
+   Angles 0 0 0
+   LocalTransform 1
+   LodMin 2
+   LodMax 3
+   Material "{6A11C0A1AE0C0D04}Particles/Vehicle/R3D_Vapour_Trail.emat"
+   SizeMultiplier 1
+   SizeRND 0.1
+   ScaleX 0.45
+   ScaleY 6.8
+   CenterX 0
+   CenterY -0.5
+   RotMultiplier 0
+   RandomRotDir 0
+   BillboardingType LockedAxis
+   AngularFadeOutStart 0.1
+   RandomAngle 0
+   RandomUFlip 1
+   Velocity 22
+   VelocityRND 1
+   VelAffect 0
+   AirResistance 0
+   AirResistanceRND 0
+   WindInfluence 0
+   GravityMultiply 0
+   GravityMultiplyRND 0
+   AnimOnce 0
+   AnimFPS 12
+   RandomFrame 0
+   Lifetime 0.9
+   LifetimeRND 0.08
+   Color {
+    0 1 1 1 1 1 1 1
+   }
+   Alpha {
+    0 0.35 0.08 0.48 0.3 0.34 0.65 0.16 1 0
+   }
+   RotationSpeed {
+    0 0 1 0
+   }
+   Size {
+    0 0.75 0.35 1 1 1.65
+   }
+  }
+ }
+}

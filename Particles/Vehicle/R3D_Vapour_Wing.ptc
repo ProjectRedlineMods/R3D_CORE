@@ -1,0 +1,161 @@
+EffectDef {
+ Version 2
+ Emitters {
+  EmitterDef sheet_span {
+   ShapeType Box
+   ShapeSize 6.8 0.3 0.06
+   ConeAngle 360 0 3
+   MaxNum 22
+   BirthRate 95
+   BirthRateRND 12
+   BirthRateVel 0
+   Offset 0 0.45 0.18
+   Angles 0 0 0
+   LocalTransform 1
+   LodMin 0
+   LodMax 1
+   Material "{6A11C0A1AE0C0D03}Particles/Vehicle/R3D_Vapour_Sheet.emat"
+   SizeMultiplier 1
+   SizeRND 0.2
+   ScaleX 1.55
+   ScaleY 2.35
+   CenterX 0
+   CenterY -0.45
+   RotMultiplier 0
+   RandomRotDir 0
+   BillboardingType LockedAxis
+   AngularFadeOutStart 0.1
+   RandomAngle 0
+   RandomUFlip 1
+   Velocity 6.5
+   VelocityRND 1.5
+   VelAffect 0
+   AirResistance 0
+   AirResistanceRND 0
+   WindInfluence 0
+   GravityMultiply 0
+   GravityMultiplyRND 0
+   AnimOnce 0
+   AnimFPS 16
+   RandomFrame 0
+   Lifetime 0.2
+   LifetimeRND 0.04
+   Color {
+    0 1 1 1 1 1 1 1
+   }
+   Alpha {
+    0 0.07 0.18 0.13 0.55 0.12 0.85 0.04 1 0
+   }
+   RotationSpeed {
+    0 0 1 0
+   }
+   Size {
+    0 0.8 0.35 1 0.8 1.05 1 0.9
+   }
+  }
+  EmitterDef sheet_core {
+   ShapeType Ellipse
+   ShapeSize 6.2 0.55 0.06
+   ConeAngle 360 0 3
+   MaxNum 38
+   BirthRate 132
+   BirthRateRND 12
+   BirthRateVel 0
+   Offset 0 0.6 0.24
+   Angles 0 0 0
+   LocalTransform 1
+   LodMin 0
+   LodMax 1
+   Material "{6A11C0A1AE0C0D03}Particles/Vehicle/R3D_Vapour_Sheet.emat"
+   SizeMultiplier 1
+   SizeRND 0.22
+   ScaleX 2.15
+   ScaleY 1.12
+   CenterX 0
+   CenterY 0
+   RotMultiplier 0
+   RandomRotDir 0
+   BillboardingType Full
+   AngularFadeOutStart 0
+   RandomAngle 0
+   RandomUFlip 1
+   Velocity 5.2
+   VelocityRND 1.5
+   VelAffect 0
+   AirResistance 0
+   AirResistanceRND 0
+   WindInfluence 0
+   GravityMultiply 0
+   GravityMultiplyRND 0
+   AnimOnce 0
+   AnimFPS 18
+   RandomFrame 0
+   Lifetime 0.25
+   LifetimeRND 0.04
+   Color {
+    0 1 1 1 1 1 1 1
+   }
+   Alpha {
+    0 0.07 0.2 0.23 0.56 0.21 0.85 0.07 1 0
+   }
+   RotationSpeed {
+    0 0 1 0
+   }
+   Size {
+    0 0.8 0.35 1 0.8 1.05 1 0.9
+   }
+  }
+  EmitterDef sheet_far {
+   ShapeType Box
+   ShapeSize 6.6 0.35 0.1
+   ConeAngle 360 0 3
+   MaxNum 12
+   BirthRate 48
+   BirthRateRND 6
+   BirthRateVel 0
+   Offset 0 0.55 0.3
+   Angles 0 0 0
+   LocalTransform 1
+   LodMin 2
+   LodMax 3
+   Material "{6A11C0A1AE0C0D03}Particles/Vehicle/R3D_Vapour_Sheet.emat"
+   SizeMultiplier 1
+   SizeRND 0.2
+   ScaleX 2.6
+   ScaleY 1.35
+   CenterX 0
+   CenterY 0
+   RotMultiplier 0
+   RandomRotDir 0
+   BillboardingType Full
+   AngularFadeOutStart 0
+   RandomAngle 0
+   RandomUFlip 1
+   Velocity 6.5
+   VelocityRND 1
+   VelAffect 0
+   AirResistance 0
+   AirResistanceRND 0
+   WindInfluence 0
+   GravityMultiply 0
+   GravityMultiplyRND 0
+   AnimOnce 0
+   AnimFPS 16
+   RandomFrame 0
+   Lifetime 0.22
+   LifetimeRND 0.03
+   Color {
+    0 1 1 1 1 1 1 1
+   }
+   Alpha {
+    0 0.16 0.2 0.36 0.55 0.3 0.85 0.1 1 0
+   }
+   RotationSpeed {
+    0 0 1 0
+   }
+   Size {
+    0 0.8 0.35 1 0.8 1.05 1 0.9
+   }
+  }
+ }
+}

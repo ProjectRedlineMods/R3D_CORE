@@ -1,0 +1,5 @@
+Particle : "{C6F4DCD7DC66D027}Particles/_Materials/Gas/Smoke_Weapons_01.emat" {
+ Diffuse 1 1 1 1
+ Ambient 1 1 1 1
+ AlphaMul 0.9
+}

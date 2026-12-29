@@ -121,6 +121,10 @@ Players switch the guard off on the Gameplay page of the game's settings. Withou
 
 The three voice clips are generated with [Piper](https://github.com/OHF-Voice/piper1-gpl) and its `en_US-ljspeech-high` voice, whose training recordings (LJ Speech) are in the public domain.
 
+### Vapour in hard turns
+
+`R3D_CondensationComponent` shows vapour over the wings and trails off the wingtips when the main wing lifts hard, more of it in rain, fog and cloud. Each player's machine works it out from its own copy of the flight, so nothing is sent. List the places in `m_aSources`: usually `R3D_Vapour_Wing.ptc` over each wing and `R3D_Vapour_Tip.ptc` at each tip (both in `Particles/Vehicle/`), each with its position in model space, the wing's tilt (`m_fRoll`) and the lift pressure in kPa where the vapour starts (`m_fStart`) and is strongest (`m_fFull`). `-r3dDamp 1` on the command line makes the air fully damp for a test.
+
 ## 3. Join the shared systems
 
 Each is a modded class in your mod that calls `super`, so the lists of several mods add up.
