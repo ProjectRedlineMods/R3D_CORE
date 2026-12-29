@@ -281,6 +281,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		{
 			surfaces[s].m_bWritesSignal = !written.Contains(surfaces[s].m_sSignal);
 			written.Insert(surfaces[s].m_sSignal);
+			surfaces[s].ResetZeroAngle();	// the trim it starts with
 		}
 
 		// a gear entry without its point is dropped (it would stop the whole aircraft's set-up here, and the frame code after)

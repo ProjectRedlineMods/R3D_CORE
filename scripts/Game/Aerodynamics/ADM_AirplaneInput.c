@@ -353,8 +353,7 @@ class ADM_AirplaneInput : ScriptComponent
 		if (AutopilotHolds(0, aileron))
 			return;
 		
-		m_fAileronInput = aileron;
-		m_fAileronInput = Math.Clamp(m_fAileronInput, -1, 1);
+		m_RollStick.m_fKeys = Math.Clamp(aileron, -1, 1);
 	}
 	
 	void ElevatorInput(float elevator = 0.0, EActionTrigger reason = 0) 
@@ -363,8 +362,70 @@ class ADM_AirplaneInput : ScriptComponent
 		if (AutopilotHolds(1, elevator))
 			return;
 		
+		m_PitchStick.m_fKeys = Math.Clamp(elevator, -1, 1);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The stick. A joystick or a gamepad is the stick itself. Keys push it over gradually and let it ease back, the mouse
+	// (only with the game's setting "mouse control in aircraft") moves it and it stays where it was put.
+	protected ref R3D_VirtualStick m_PitchStick = new R3D_VirtualStick(0.9, 0.3);
+	protected ref R3D_VirtualStick m_RollStick = new R3D_VirtualStick(0.5, 0.18);
+	protected ref R3D_StallGuard m_StallGuard = new R3D_StallGuard();
+	protected R3D_StallWarningComponent m_StallWarning;
+
+	void MouseAileronInput(float aileron = 0.0, EActionTrigger reason = 0)
+	{
+		if (aileron != 0 && IsControlActive() && CharacterControllerComponent.GetMouseControlAircraft() && !AutopilotHolds(0, aileron))
+			m_RollStick.MoveMouse(aileron);
+	}
+
+	void MouseElevatorInput(float elevator = 0.0, EActionTrigger reason = 0)
+	{
+		if (elevator != 0 && IsControlActive() && CharacterControllerComponent.GetMouseControlAircraft() && !AutopilotHolds(1, elevator))
+			m_PitchStick.MoveMouse(elevator);
+	}
+
+	protected ref R3D_MouseStickDisplay m_MouseMark;
+
+	protected void UpdateMouseMark(bool flying)
+	{
+		if (!flying || !CharacterControllerComponent.GetMouseControlAircraft())
+		{
+			m_MouseMark = null;
+			return;
+		}
+		if (!m_MouseMark)
+			m_MouseMark = new R3D_MouseStickDisplay();
+		int pullSign = -1;
+		if (m_StallWarning)
+			pullSign = m_StallWarning.m_iPullSign;
+		m_MouseMark.Show(Vector(m_RollStick.m_fMouse, m_PitchStick.m_fMouse, 0), pullSign);
+	}
+
+	//! Each frame a player flies: the stick from what they press
+	protected void UpdateStick(InputManager inputManager, float timeSlice)
+	{
+		if (IsAutopilotEngaged())
+		{
+			m_PitchStick.Reset();
+			m_RollStick.Reset();
+			m_StallGuard.Reset();
+			return;
+		}
+		EInputDeviceType device = inputManager.GetLastUsedInputDevice();
+		bool analog = device == EInputDeviceType.GAMEPAD || device == EInputDeviceType.JOYSTICK;
+		m_fAileronInput = m_RollStick.Update(analog, timeSlice);
+		float elevator = m_PitchStick.Update(analog, timeSlice);
+
+		// keys and mouse give no feel for how hard the wing is pulled: the stick stops short of the stall and of the airframe's
+		// g limit for them
+		if (!m_StallWarning)
+			m_StallWarning = R3D_StallWarningComponent.Cast(GetOwner().FindComponent(R3D_StallWarningComponent));
+		if (m_StallWarning && !m_PitchStick.m_bAnalog && IsClearOfGround() && R3D_FlightSettings.IsStallGuardOn())
+			elevator = m_StallGuard.Limit(elevator, m_StallWarning.m_iPullSign, m_StallWarning.GetSpare(), m_StallWarning.m_fGuardReach, timeSlice);
+		else
+			m_StallGuard.Reset();
 		m_fElevatorInput = elevator;
-		m_fElevatorInput = Math.Clamp(m_fElevatorInput, -1, 1);
 	}
 	
 	void RudderInput(float rudder = 0.0, EActionTrigger reason = 0) 
@@ -484,6 +545,37 @@ class ADM_AirplaneInput : ScriptComponent
 			if (wheel != 0 && surface.m_Type == ADM_InputType.Elevator)
 				surface.MoveTrim(TRIM_WHEEL_STEP * Math.AbsFloat(wheel) / wheel, ADM_ControlSurface.TRIM_SWITCH_TIME);
 		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected bool m_bAutopilotFlew;
+
+	//! Each frame where the aircraft is simulated. The autopilot steers without the trim and holds the elevator and the
+	//! ailerons itself. When a player takes over in the air, what it held in straight flight becomes the trim: the nose
+	//! would drop (or rise) if the stick simply went back to neutral.
+	protected void HandOverTrim(InputManager inputManager, bool playerFlies, bool gained)
+	{
+		bool engaged = IsAutopilotEngaged();
+		if (engaged == m_bAutopilotFlew && !gained)
+			return;
+		m_bAutopilotFlew = engaged;
+		array<ADM_ControlSurface> surfaces = {};
+		GetControlSurfaces(surfaces);
+		foreach (ADM_ControlSurface surface : surfaces)
+			surface.m_bAutopilot = engaged;
+		float elevator, aileron;
+		if (engaged || gained || !playerFlies || !inputManager || !IsClearOfGround() || !m_Autopilot.GetHeldTrim(elevator, aileron))
+			return;
+		foreach (ADM_ControlSurface trimmed : surfaces)
+		{
+			if (trimmed.m_Type == ADM_InputType.Elevator)
+				trimmed.SetTrim(elevator);
+			else if (trimmed.m_Type == ADM_InputType.Aileron)
+				trimmed.SetTrim(aileron);
+		}
+		// the autopilot's last stick position is in the trim now: only the player's own stays
+		m_PitchStick.m_fKeys = Math.Clamp(inputManager.GetActionValue("R3D_AirplaneElevators"), -1, 1);
+		m_RollStick.m_fKeys = Math.Clamp(inputManager.GetActionValue("R3D_AirplaneAilerons"), -1, 1);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -953,6 +1045,8 @@ class ADM_AirplaneInput : ScriptComponent
 			return;
 		inputManager.RemoveActionListener("R3D_AirplaneAilerons", EActionTrigger.VALUE, AileronInput);
 		inputManager.RemoveActionListener("R3D_AirplaneElevators", EActionTrigger.VALUE, ElevatorInput);
+		inputManager.RemoveActionListener("R3D_AirplaneMouseRoll", EActionTrigger.VALUE, MouseAileronInput);
+		inputManager.RemoveActionListener("R3D_AirplaneMousePitch", EActionTrigger.VALUE, MouseElevatorInput);
 		inputManager.RemoveActionListener("R3D_AirplaneRudder", EActionTrigger.VALUE, RudderInput);
 		inputManager.RemoveActionListener("R3D_AirplaneThrust", EActionTrigger.VALUE, ThrustInput);
 		inputManager.RemoveActionListener("R3D_AirplaneFlaps", EActionTrigger.VALUE, FlapInput);
@@ -984,6 +1078,8 @@ class ADM_AirplaneInput : ScriptComponent
 		InputManager inputManager = GetGame().GetInputManager();
         inputManager.AddActionListener("R3D_AirplaneAilerons", 			EActionTrigger.VALUE,  AileronInput);
         inputManager.AddActionListener("R3D_AirplaneElevators", 		EActionTrigger.VALUE,  ElevatorInput);
+		inputManager.AddActionListener("R3D_AirplaneMouseRoll", EActionTrigger.VALUE, MouseAileronInput);
+		inputManager.AddActionListener("R3D_AirplaneMousePitch", EActionTrigger.VALUE, MouseElevatorInput);
         inputManager.AddActionListener("R3D_AirplaneRudder", 			EActionTrigger.VALUE,  RudderInput);
         inputManager.AddActionListener("R3D_AirplaneThrust", 			EActionTrigger.VALUE,  ThrustInput);
         inputManager.AddActionListener("R3D_AirplaneFlaps", 			EActionTrigger.VALUE,  FlapInput);
@@ -1138,7 +1234,8 @@ class ADM_AirplaneInput : ScriptComponent
 		// the simulation of the aircraft came (back) to this machine, e.g. to the server when a client pilot got out: carry
 		// on from the levers and trim that pilot left, before this machine publishes its own old ones over them
 		bool simOwner = !m_RplComponent || m_RplComponent.IsOwner();
-		if ((active && !m_bWasControlActive) || (simOwner && !m_bWasSimOwner))
+		bool gained = simOwner && !m_bWasSimOwner;
+		if ((active && !m_bWasControlActive) || gained)
 			AdoptSharedLevers();
 		// the player let go of the controls (got out, changed seat): the input handlers stop listening, so the release of a
 		// held stick, pedal or brake never arrived and stayed applied
@@ -1155,6 +1252,12 @@ class ADM_AirplaneInput : ScriptComponent
 		PublishSharedLevers();
 
 		InputManager inputManager = GetGame().GetInputManager();
+		if (simOwner)
+			HandOverTrim(inputManager, active, gained);
+		if (inputManager && active && simOwner)
+			UpdateStick(inputManager, timeSlice);
+		if (active || m_MouseMark)
+			UpdateMouseMark(active && simOwner && !IsAutopilotEngaged());
 		UpdateTrimSwitches(inputManager, active && simOwner, timeSlice);
 		if (inputManager && active)
 		{
@@ -1292,6 +1395,9 @@ class ADM_AirplaneInput : ScriptComponent
 	{
 		m_fAileronInput = 0;
 		m_fElevatorInput = 0;
+		m_PitchStick.Reset();
+		m_RollStick.Reset();
+		m_StallGuard.Reset();
 		m_fRudderInput = 0;
 		m_fSteeringInput = 0;
 		m_fSteeringAngle = 0;

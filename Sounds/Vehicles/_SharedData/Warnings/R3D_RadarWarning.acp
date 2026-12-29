@@ -92,6 +92,29 @@ AudioClass {
    outState 38923
    outStatePort 70663
   }
+  SoundClass {
+   id 12297
+   name "SOUND_R3D_STALLWARNING"
+   version 5
+   tl -554 -1300
+   ins {
+    ConnectionsClass connections {
+     id 64
+     links {
+      ConnectionClass connection {
+       id 89106
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   volume_dB -4
+   outState 38923
+   outStatePort 70663
+  }
  }
  mixers {
   MixerClass {
@@ -118,6 +141,10 @@ AudioClass {
       }
       ConnectionClass connection {
        id 11273
+       port 65
+      }
+      ConnectionClass connection {
+       id 12297
        port 65
       }
      }

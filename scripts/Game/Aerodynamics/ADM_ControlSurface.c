@@ -24,6 +24,9 @@ class ADM_ControlSurface
 	[Attribute(desc: "degrees/sec")]
 	float m_fMaxActuationRate;
 	
+	[Attribute("0", UIWidgets.EditBox, "Trim the aircraft starts with, and goes back to with the trim reset key: the angle that holds level flight at cruise speed with the stick released", "")]
+	float m_fStartTrim;
+	
 	[Attribute()]
 	string m_sSignal;
 	
@@ -31,12 +34,24 @@ class ADM_ControlSurface
 	bool m_bWritesSignal = true;	// false when a later surface writes the same signal (see ADM_FixedWingSimulation)
 	float m_fCurAngle = 0;
 	float m_fZeroAngle = 0; // zero input angle, trim
+	bool m_bAutopilot;	// the autopilot has the stick: it steers from 0 and the trim waits for the player
 	bool m_bStickFromTrim;	// a player flies: the stick deflects the surface from its trimmed angle (see Update)
 	protected float m_fTrimReference;	// trimmed angle when the trim modifier was pressed
 	
 	void ResetZeroAngle()
 	{
-		m_fZeroAngle = 0;
+		m_fZeroAngle = Math.Clamp(m_fStartTrim, m_fMinAngle, m_fMaxAngle);
+	}
+
+	//! Trim as a share of the limit on its side, -1..1 with the sign of the stick's input
+	void SetTrim(float share)
+	{
+		if (m_bInvertInput)
+			share *= -1;
+		float limit = m_fMaxAngle;
+		if (share < 0)
+			limit = m_fMinAngle;
+		m_fZeroAngle = Math.Clamp(Math.AbsFloat(share), 0, 1) * limit;
 	}
 	
 	void Update(float timeSlice, float input, bool trim = false, float trimAdjVel = 1)
@@ -50,7 +65,7 @@ class ADM_ControlSurface
 		
 		targetAngle *= Math.AbsFloat(input);
 		
-		if (input == 0 && m_bAutoZero)
+		if (input == 0 && m_bAutoZero && !m_bAutopilot)
 			targetAngle = m_fZeroAngle;
 		
 		if (input == 0 && !m_bAutoZero)

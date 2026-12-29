@@ -357,6 +357,7 @@ class R3D_AutopilotComponent : R3D_AutopilotLanding
 		m_fElevatorHand = 0;
 		m_fAileronHand = 0;
 		m_fAileronTrim = 0;
+		m_fHeldFor = 0;
 		m_fRawFloor = 0;
 		m_fTerrainFloor = 0;
 		// (again) flown from here, e.g. this machine took the aircraft over or a pilot let go: a taxi or takeoff
@@ -710,6 +711,8 @@ class R3D_AutopilotComponent : R3D_AutopilotLanding
 		if (!f.m_bFlare && !f.m_bTawsHasStick && !stalled && !((atPull && pitchErr > 0) || (atPush && pitchErr < 0)))
 			m_fElevatorTrim = Math.Clamp(m_fElevatorTrim + pitchErr * m_fElevatorTrimRate * gainScale * timeSlice, -Math.Max(0.4, m_fMaxPush - 0.2), 1);
 		m_fElevator = Math.Clamp(elevCmd, -pushLimit, pullLimit);
+		bool level = Math.AbsFloat(f.m_fRoll) < 10 && Math.AbsFloat(m_fWantBank) < 10 && Math.AbsFloat(pitchErr) < 3 && Math.AbsFloat(m_fPitchRate) < 2;
+		NoteHeldTrim(level && !f.m_bFlare && !f.m_bTawsHasStick && !stalled && !m_bUpset && f.m_fStallEase >= 1, timeSlice);
 		// stalled: never a pull, whatever trim the stick holds (the trim learnt in the climb could outweigh the
 		// recovery push); ailerons neutral (rolling a stalled wing drops it further and starts a spin), wings level after
 		if (stalled)
@@ -720,6 +723,39 @@ class R3D_AutopilotComponent : R3D_AutopilotLanding
 		m_fAileron = Math.Clamp(m_fAileronHand - m_fRollRate * m_fRollDamping * rollScale, -m_fMaxAileron, m_fMaxAileron);
 		if (stalled)
 			m_fAileron = 0;
+	}
+
+	// elevator and aileron it holds in straight, steady flight, for the player who takes over (see GetHeldTrim)
+	protected static const float HELD_TIME = 1.5;	// s: smoothing, and how long it has to be steady before the value counts
+	protected static const float HELD_PULL = 0.5;	// limits of what is handed over, share of the full stick
+	protected static const float HELD_PUSH = 0.3;
+	protected static const float HELD_AILERON = 0.3;
+	protected float m_fHeldElevator;	// + pull
+	protected float m_fHeldAileron;		// + right
+	protected float m_fHeldFor;			// s of steady flight behind them
+
+	//! Steady elevator and aileron of the last straight flight, -1..1 like the pilot's stick: a trim for whoever takes over.
+	//! False if it has not flown straight for long enough to know
+	bool GetHeldTrim(out float elevator, out float aileron)
+	{
+		if (m_fHeldFor < HELD_TIME)
+			return false;
+		elevator = Math.Clamp(m_fHeldElevator, -HELD_PUSH, HELD_PULL) * m_iPullSign;
+		aileron = Math.Clamp(m_fHeldAileron, -HELD_AILERON, HELD_AILERON) * m_iRollRightSign;
+		return true;
+	}
+
+	//! Each frame it flies. Not steady (a turn, a flare, close to the stall): the last steady values stay
+	protected void NoteHeldTrim(bool steady, float timeSlice)
+	{
+		if (!steady)
+			return;
+		float k = 1;
+		if (m_fHeldFor > 0)
+			k = Math.Clamp(timeSlice / HELD_TIME, 0, 1);
+		m_fHeldElevator += (m_fElevatorHand - m_fHeldElevator) * k;
+		m_fHeldAileron += (m_fAileronHand - m_fHeldAileron) * k;
+		m_fHeldFor += timeSlice;
 	}
 
 	//! Throttle for the speed wanted
