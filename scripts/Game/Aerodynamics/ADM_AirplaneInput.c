@@ -402,6 +402,34 @@ class ADM_AirplaneInput : ScriptComponent
 		m_MouseMark.Show(Vector(m_RollStick.m_fMouse, m_PitchStick.m_fMouse, 0), pullSign);
 	}
 
+	static const float RELEASE_TIME = 0.5;	// s from the stick let go to its trimmed position, and back to the pilot's hand
+	protected float m_fGrip = 1;			// 1 the pilot holds the stick, 0 let go
+	protected R3D_PilotGComponent m_PilotG;
+
+	//! A blacked out pilot lets go of stick and pedals: they return to the trimmed position until sight is back
+	protected void ReleaseStick(float timeSlice)
+	{
+		if (!m_PilotG)
+			m_PilotG = R3D_PilotGComponent.Cast(GetOwner().FindComponent(R3D_PilotGComponent));
+		if (!m_PilotG)
+			return;
+		if (m_PilotG.IsBlackedOut())
+			m_fGrip = Math.Max(0, m_fGrip - timeSlice / RELEASE_TIME);
+		else
+			m_fGrip = Math.Min(1, m_fGrip + timeSlice / RELEASE_TIME);
+		if (m_fGrip >= 1 || IsAutopilotEngaged())
+			return;
+		if (m_fGrip <= 0)
+		{
+			// where the mouse held it is forgotten
+			m_PitchStick.m_fMouse = 0;
+			m_RollStick.m_fMouse = 0;
+		}
+		m_fAileronInput *= m_fGrip;
+		m_fElevatorInput *= m_fGrip;
+		m_fRudderInput *= m_fGrip;
+	}
+
 	//! Each frame a player flies: the stick from what they press
 	protected void UpdateStick(InputManager inputManager, float timeSlice)
 	{
@@ -1256,6 +1284,7 @@ class ADM_AirplaneInput : ScriptComponent
 			HandOverTrim(inputManager, active, gained);
 		if (inputManager && active && simOwner)
 			UpdateStick(inputManager, timeSlice);
+			ReleaseStick(timeSlice);
 		if (active || m_MouseMark)
 			UpdateMouseMark(active && simOwner && !IsAutopilotEngaged());
 		UpdateTrimSwitches(inputManager, active && simOwner, timeSlice);

@@ -26,6 +26,8 @@ class R3D_PilotGModel
 	static const float LONGEST_STEP = 0.1;		// s
 
 	protected float m_fProtection;	// g on top of the limits: an anti-G suit, a reclined seat
+	protected float m_fEarlier;		// g the fading of sight starts sooner; the g that takes all of it stays
+	protected float m_fSlower;		// times as long until sight is gone and until the person passes out
 	protected float m_fG = 1;
 	protected float m_fSight = 1;
 	protected float m_fBrain = 1;
@@ -34,9 +36,11 @@ class R3D_PilotGModel
 	protected float m_fOut;			// s left passed out
 	protected float m_fDazed;		// s left dazed
 
-	void R3D_PilotGModel(float protection)
+	void R3D_PilotGModel(float protection, float earlier = 0, float slower = 1)
 	{
 		m_fProtection = protection;
+		m_fEarlier = Math.Max(0, earlier);
+		m_fSlower = Math.Max(0.1, slower);
 	}
 
 	void Step(float g, float timeSlice)
@@ -69,14 +73,14 @@ class R3D_PilotGModel
 		}
 		m_fDazed = Math.Max(0, m_fDazed - dt);
 
-		float sight = Math.Clamp((SIGHT_GONE + limits - m_fG) / (SIGHT_GONE - FADE_START), 0, 1);
+		float sight = Math.Clamp((SIGHT_GONE + limits - m_fG) / (SIGHT_GONE - FADE_START + m_fEarlier), 0, 1);
 		if (m_fSight > sight)
-			m_fSight = Math.Max(sight, m_fSight - dt / EYE_RESERVE);
+			m_fSight = Math.Max(sight, m_fSight - dt / (EYE_RESERVE * m_fSlower));
 		else
 			m_fSight = Math.Min(sight, m_fSight + dt / EYE_BACK);
 
 		if (m_fG > PASS_OUT + limits)
-			m_fBrain -= dt / BRAIN_RESERVE;
+			m_fBrain -= dt / (BRAIN_RESERVE * m_fSlower);
 		else
 			m_fBrain = Math.Min(1, m_fBrain + dt / BRAIN_BACK);
 		if (m_fBrain <= 0)
