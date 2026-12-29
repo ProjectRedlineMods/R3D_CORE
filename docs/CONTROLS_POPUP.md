@@ -13,11 +13,11 @@ The aircraft needs the Core airplane controls (`ADM_AirplaneInput`, already in t
 | Setting | Meaning |
 |---|---|
 | `m_sTitle` | Name of the aircraft, the heading of the popup. Without it there is no popup. Aircraft with the same name count as one |
-| `m_bFlaps`, `m_bGear`, `m_bWheelBrakes` | List these controls (on) |
+| `m_bTrim`, `m_bFlaps`, `m_bGear`, `m_bWheelBrakes` | List these controls (on) |
 | `m_bAirBrake`, `m_bWeapons`, `m_bEject` | List these controls (off) |
 | `m_aExtraRows` | Rows of your own, below the others |
 
-Throttle, nose, roll and rudder are always listed.
+Throttle, nose, roll and rudder are always listed. The trim rows show the trim modifier with the stick keys, or the trim keys themselves once the player has set both directions.
 
 | `R3D_ControlsHintRow` | Meaning |
 |---|---|

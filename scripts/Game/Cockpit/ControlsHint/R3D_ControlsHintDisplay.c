@@ -256,6 +256,32 @@ class R3D_ControlsHintDisplay
 			}
 		}
 
+		if (row.m_aDirectKeys)
+		{
+			array<ref array<string>> direct = {};
+			foreach (R3D_ControlsHintKey directKey : row.m_aDirectKeys)
+			{
+				array<ref array<string>> found = FindKeys(directKey.m_sAction, directKey.m_sPreset, device);
+				if (!found.IsEmpty())
+					direct.Insert(found[0]);
+			}
+			if (!direct.IsEmpty() && direct.Count() == row.m_aDirectKeys.Count())
+			{
+				foreach (array<string> directCombo : direct)
+					AddCombo(parent, directCombo);
+				return true;
+			}
+		}
+
+		array<string> held;
+		if (row.m_Modifier)
+		{
+			array<ref array<string>> modifiers = FindKeys(row.m_Modifier.m_sAction, row.m_Modifier.m_sPreset, device);
+			if (modifiers.IsEmpty())
+				return false;	// the keys alone would not do it
+			held = modifiers[0];
+		}
+
 		bool mouse;
 		array<ref array<string>> shown = {};
 		foreach (R3D_ControlsHintKey key : row.m_aKeys)
@@ -265,13 +291,21 @@ class R3D_ControlsHintDisplay
 			array<string> pick;
 			foreach (array<string> combo : FindKeys(key.m_sAction, key.m_sPreset, device))
 			{
-				if (!row.m_sMouseAxis.IsEmpty() && combo.Count() == 1 && combo[0].StartsWith(row.m_sMouseAxis))
-					mouse = true;
+				if (combo.Count() == 1 && IsMouseMovement(combo[0]))
+				{
+					if (!row.m_sMouseAxis.IsEmpty() && combo[0].StartsWith(row.m_sMouseAxis))
+						mouse = true;
+				}
 				else if (!pick)
 					pick = combo;
 			}
 			if (pick)
 				shown.Insert(pick);
+		}
+		if (held && !shown.IsEmpty())
+		{
+			AddCombo(parent, held);
+			AddPlainText(parent, "+");
 		}
 		foreach (array<string> bound : shown)
 			AddCombo(parent, bound);
@@ -282,6 +316,13 @@ class R3D_ControlsHintDisplay
 			AddKey(parent, row.m_sMouseAxis);
 		}
 		return mouse || !shown.IsEmpty();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Moving the mouse, not a button or the wheel. It has a sign of its own at the end of a row, never a key's place.
+	protected bool IsMouseMovement(string key)
+	{
+		return key.StartsWith("mouse:x_") || key.StartsWith("mouse:y_");
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -320,6 +361,8 @@ class R3D_ControlsHintDisplay
 		TextWidget label = TextWidget.Cast(root.FindAnyWidget("Text"));
 
 		string text = GetJoystickText(key);
+		if (text.IsEmpty())
+			text = GetBracketText(key);
 		BaseContainer data;
 		if (text.IsEmpty())
 			data = FindButton(key);
@@ -360,6 +403,17 @@ class R3D_ControlsHintDisplay
 			return "AXIS " + part.Substring(4, part.Length() - 4);
 		if (part.StartsWith("button"))
 			return "BUTTON " + part.Substring(6, part.Length() - 6);
+		return "";
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! The game's own names for the square bracket keys are round ones
+	protected string GetBracketText(string key)
+	{
+		if (key == "keyboard:KC_LBRACKET")
+			return "[";
+		if (key == "keyboard:KC_RBRACKET")
+			return "]";
 		return "";
 	}
 

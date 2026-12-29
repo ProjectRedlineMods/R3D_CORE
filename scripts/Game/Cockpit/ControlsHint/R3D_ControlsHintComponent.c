@@ -34,6 +34,12 @@ class R3D_ControlsHintRow
 	//! Joystick only: one binding that stands for the whole row when the player has set it (a throttle lever)
 	ref R3D_ControlsHintKey m_Lever;
 
+	//! Held together with the keys of the row
+	ref R3D_ControlsHintKey m_Modifier;
+
+	//! Bindings shown instead of the row's own when the player has set all of them (trim switches)
+	ref array<ref R3D_ControlsHintKey> m_aDirectKeys;
+
 	static R3D_ControlsHintRow Create(string label, string action, string preset, string oppositePreset = "", string mouseAxis = "")
 	{
 		R3D_ControlsHintRow row = new R3D_ControlsHintRow();
@@ -65,6 +71,9 @@ class R3D_ControlsHintComponent : ScriptComponent
 
 	[Attribute("1", desc: "List the landing gear")]
 	protected bool m_bGear;
+
+	[Attribute("1", desc: "List the trim")]
+	protected bool m_bTrim;
 
 	[Attribute("0", desc: "List the air brake")]
 	protected bool m_bAirBrake;
@@ -99,6 +108,8 @@ class R3D_ControlsHintComponent : ScriptComponent
 		rows.Insert(R3D_ControlsHintRow.Create("Nose up / down", "R3D_AirplaneElevators", "back", "forward", "mouse:y_rel"));
 		rows.Insert(R3D_ControlsHintRow.Create("Roll left / right", "R3D_AirplaneAilerons", "left", "right", "mouse:x_rel"));
 		rows.Insert(R3D_ControlsHintRow.Create("Rudder left / right", "R3D_AirplaneRudder", "rudderLeft", "rudderRight"));
+		if (m_bTrim)
+			AddTrimRows(rows);
 		if (m_bFlaps)
 			rows.Insert(R3D_ControlsHintRow.Create("Flaps up / down", "R3D_AirplaneFlaps", "flapsUp", "flapsDown"));
 		if (m_bGear)
@@ -118,6 +129,27 @@ class R3D_ControlsHintComponent : ScriptComponent
 			if (row && row.m_aKeys)
 				rows.Insert(row);
 		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Trimming is the trim modifier held while moving the stick or pedals; keys of its own are not set until the player
+	//! does. The rudder is trimmed the same way, which the popup leaves out to stay short.
+	protected void AddTrimRows(notnull array<ref R3D_ControlsHintRow> rows)
+	{
+		R3D_ControlsHintKey modifier = R3D_ControlsHintKey.Create("R3D_AirplaneTrimModifierNew", "trimModifier");
+		R3D_ControlsHintRow nose = R3D_ControlsHintRow.Create("Trim nose up / down", "R3D_AirplaneElevators", "back", "forward");
+		nose.m_Modifier = modifier;
+		nose.m_aDirectKeys = {};
+		nose.m_aDirectKeys.Insert(R3D_ControlsHintKey.Create("R3D_AirplaneTrimPitch", "trimNoseUp"));
+		nose.m_aDirectKeys.Insert(R3D_ControlsHintKey.Create("R3D_AirplaneTrimPitch", "trimNoseDown"));
+		rows.Insert(nose);
+		R3D_ControlsHintRow roll = R3D_ControlsHintRow.Create("Trim roll left / right", "R3D_AirplaneAilerons", "left", "right");
+		roll.m_Modifier = modifier;
+		roll.m_aDirectKeys = {};
+		roll.m_aDirectKeys.Insert(R3D_ControlsHintKey.Create("R3D_AirplaneTrimRoll", "trimRollLeft"));
+		roll.m_aDirectKeys.Insert(R3D_ControlsHintKey.Create("R3D_AirplaneTrimRoll", "trimRollRight"));
+		rows.Insert(roll);
+		rows.Insert(R3D_ControlsHintRow.Create("Reset trim", "R3D_AirplaneTrimReset", "resetTrim"));
 	}
 
 	//------------------------------------------------------------------------------------------------
