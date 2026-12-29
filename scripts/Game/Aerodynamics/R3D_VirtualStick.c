@@ -87,6 +87,9 @@ class R3D_StallGuard
 {
 	static const float PER_DEGREE = 0.05;	// stick per degree
 	static const float PER_RATE = 0.025;	// stick per degree a second it changes
+	static const float FAST = 20;			// degrees a second: closing in on the stall faster than this counts extra,
+	static const float PER_FAST = 0.04;		// stick per degree a second beyond it
+	static const float PUSH = -0.7;			// how far it may push against a nose that swings up too fast by itself
 	static const float LEARN = 0.1;			// stick per second and degree
 	static const float SLOPE_TIME = 0.08;	// s, smoothing of how fast it changes
 	protected float m_fReach = -1;
@@ -111,14 +114,17 @@ class R3D_StallGuard
 			m_fSlope += (Math.Clamp((spare - m_fLastSpare) / timeSlice, -120, 120) - m_fSlope) * Math.Min(timeSlice / SLOPE_TIME, 1);
 		m_fLastSpare = spare;
 		float pull = stick * pullSign;
-		float limit = Math.Clamp(m_fReach + spare * PER_DEGREE + Math.Clamp(m_fSlope, -60, 60) * PER_RATE, 0, 1);
+		// going from push to pull, trim and stability swing the nose up with the stick already in the middle: that needs a push
+		float fast = Math.Clamp(m_fSlope + FAST, -70, 0) * PER_FAST;
+		float limit = Math.Clamp(m_fReach + spare * PER_DEGREE + Math.Clamp(m_fSlope, -60, 60) * PER_RATE + fast, PUSH, 1);
 		if (pull <= limit)
 		{
 			if (spare < 0 && pull > 0)
 				m_fReach = Math.Max(m_fReach + spare * LEARN * timeSlice, 0.1);
 			return stick;
 		}
-		m_fReach = Math.Clamp(m_fReach + Math.Clamp(spare * LEARN, -0.6, 0.25) * timeSlice, 0.1, 1);
+		if (pull > 0)
+			m_fReach = Math.Clamp(m_fReach + Math.Clamp(spare * LEARN, -0.6, 0.25) * timeSlice, 0.1, 1);
 		return limit * pullSign;
 	}
 }
