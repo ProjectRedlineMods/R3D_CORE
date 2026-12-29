@@ -100,6 +100,21 @@ The example above only loads. Before somebody can fly it, it also needs these. M
    controls, so an aircraft with passengers must fill it in.
    `m_vCabinMin` and `m_vCabinMax` are the space people can stand in: they count as crew there, and as inside when the aircraft sinks.
 
+### Keys, mouse and the stall warning
+
+Keys push the stick over gradually and it eases back when they are let go (`R3D_VirtualStick`). A gamepad or a joystick is followed as it is. The mouse moves the stick only with the game's own setting for mouse control in aircraft; it then stays where it was put, a small mark shows where, and a key on that axis takes over.
+
+Add `R3D_StallWarningComponent` to the aircraft. Its values belong to the aircraft:
+
+| Value | Meaning |
+|---|---|
+| `m_fShakeMargin`, `m_fShake` | The cockpit shakes with this many degrees left before the stall, and how strongly |
+| `m_fToneMargin`, `m_sToneSound`, `m_fToneRepeat` | The beep. `Sounds/Vehicles/_SharedData/Warnings/R3D_RadarWarning.acp` must be in the aircraft's sound component |
+| `m_fGuardMargin` | With keys or the mouse the stick stops this many degrees before the stall. It also stops at 95 % of `m_fGLimit` of `R3D_AircraftOverstressComponent` |
+| `m_fGuardReach` | About how far back the stick gets there in cruise (0.6 A-10, 0.8 Su-25, 0.3 transports). The guard learns the rest in flight |
+
+Players switch the guard off on the Gameplay page of the game's settings. Without the component there is no warning and no guard. Keep `m_fToneMargin` below `m_fGuardMargin`, or it beeps through every hard turn.
+
 ## 3. Join the shared systems
 
 Each is a modded class in your mod that calls `super`, so the lists of several mods add up.

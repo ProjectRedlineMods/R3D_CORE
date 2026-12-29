@@ -275,7 +275,8 @@ class R3D_ControlsHintDisplay
 			held = modifiers[0];
 		}
 
-		bool mouse;
+		// the mouse moves the stick only with the game's setting "mouse control in aircraft" (its own actions)
+		bool mouse = device == EInputDeviceType.KEYBOARD && !row.m_sMouseAxis.IsEmpty() && CharacterControllerComponent.GetMouseControlAircraft();
 		array<ref array<string>> shown = {};
 		foreach (R3D_ControlsHintKey key : row.m_aKeys)
 		{
