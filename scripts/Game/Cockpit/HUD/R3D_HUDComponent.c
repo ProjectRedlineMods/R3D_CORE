@@ -383,8 +383,13 @@ class R3D_HUDComponent : ScriptComponent
 		d.m_vRight = (right - d.m_vBore).Normalized();
 		d.m_vUp = (up - d.m_vBore).Normalized();
 
-		float alpha = m_Color.A() * m_fBrightness * m_fFade;
-		d.m_iColor = ARGBF(alpha, m_Color.R(), m_Color.G(), m_Color.B());
+		// this canvas lies on top of the dark of high g and is not reached by its loss of colour: the symbols follow both
+		float width, height;
+		d.m_Workspace.GetScreenSize(width, height);
+		float alpha = m_Color.A() * m_fBrightness * m_fFade * R3D_PilotGView.GetLightAt(d.m_vBore[0] / width, d.m_vBore[1] / height);
+		float color = R3D_PilotGView.GetSaturation();
+		float gray = (m_Color.R() * 0.299 + m_Color.G() * 0.587 + m_Color.B() * 0.114) * (1 - color);
+		d.m_iColor = ARGBF(alpha, m_Color.R() * color + gray, m_Color.G() * color + gray, m_Color.B() * color + gray);
 		d.m_fLineWidth = m_fLineWidth * GetGame().GetWorkspace().DPIScale(1) / d.m_fPPU;
 
 		// visible window: the combiner as seen from the eye, inside the total field of view

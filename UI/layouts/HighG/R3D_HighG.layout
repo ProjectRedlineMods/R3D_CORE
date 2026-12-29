@@ -30,7 +30,29 @@ FrameWidgetClass {
    Image ""
    Size 1920 1080
    Mask "{8C1E5A7D30B64F21}UI/Textures/HighG/R3D_HighG_Mask.edds"
-   "Transition width" 0.65
+   "Transition width" 0.8
+   Progress 0
+   "Shadow Color" 0 0 0 1
+  }
+  ImageWidgetClass "{8C1E5A7D30B65201}" {
+   Name "Dark2"
+   Slot FrameWidgetSlot "{8C1E5A7D30B65202}" {
+    Anchor 0 0 1 1
+    PositionX 0
+    OffsetLeft 0
+    PositionY 0
+    OffsetTop 0
+    SizeX 0
+    OffsetRight 0
+    SizeY 0
+    OffsetBottom 0
+   }
+   Opacity 0
+   Color 0 0 0 1
+   Image ""
+   Size 1920 1080
+   Mask "{8C1E5A7D30B64F21}UI/Textures/HighG/R3D_HighG_Mask.edds"
+   "Transition width" 0.8
    Progress 0
    "Shadow Color" 0 0 0 1
   }
