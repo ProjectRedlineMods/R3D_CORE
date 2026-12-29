@@ -380,6 +380,42 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! Lift pressure of the main wing on one side (0: -x, 1: +x) in the last step, Pa: dynamic pressure times lift
+	//! coefficient, the mean over its sections by area. Worked out on every machine, on onlookers' too (where
+	//! GetLoadFactor stays 1), from the first call on: 0 until the next step.
+	float GetWingLiftPressure(int side)
+	{
+		m_bKeepLiftPressure = true;
+		if (m_bIsDestroyed || side < 0 || side > 1)
+			return 0;
+		return m_fLiftPressure[side];
+	}
+	protected bool m_bKeepLiftPressure;	// somebody reads it
+	protected float m_fLiftPressure[2];	// Pa
+	protected float m_fLiftPressureSum[2];	// this step's lift, N, and
+	protected float m_fLiftPressureArea[2];	// the area it acts on, m2
+
+	//! One main wing section's share of GetWingLiftPressure. surfaceCL: what its control surfaces add
+	protected void NoteLiftPressure(ADM_WingSection s, float angleOfAttack, float surfaceCL, float q, float aspectRatio)
+	{
+		int side = s.m_vAerodynamicCenter[0] > 0;
+		m_fLiftPressureSum[side] = m_fLiftPressureSum[side] + (surfaceCL + s.LiftWithLag(angleOfAttack, m_fStallLag)) * aspectRatio / (aspectRatio + 2) * q * s.m_fSurfaceArea;
+		m_fLiftPressureArea[side] = m_fLiftPressureArea[side] + s.m_fSurfaceArea;
+	}
+
+	protected void EndLiftPressure()
+	{
+		for (int side = 0; side < 2; side++)
+		{
+			m_fLiftPressure[side] = 0;
+			if (m_fLiftPressureArea[side] > 0)
+				m_fLiftPressure[side] = m_fLiftPressureSum[side] / m_fLiftPressureArea[side];
+			m_fLiftPressureSum[side] = 0;
+			m_fLiftPressureArea[side] = 0;
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! m_bSlipstreamFlow: the section's flow with the slipstream's axial speed-up blended in by the blown share. The
 	//! slipstream's extra dynamic pressure p (already faded) speeds the axial flow from u to sqrt(u^2 + 2 p / rho).
 	protected void BlowFlow(IEntity owner, float share, float p, float density, inout vector flow, inout vector flowLocal)
@@ -966,6 +1002,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			}
 		}
 
+		if (m_bKeepLiftPressure)
+			EndLiftPressure();
 		m_fStallMargin = f.m_fStallMargin;
 		m_iStallSection = f.m_iStallSection;
 		m_fWingStallMargin = f.m_fWingStallMargin;
@@ -1062,6 +1100,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		if (m_fStallLag > 0)
 			curSection.UpdateSeparation(angleOfAttack, sectionFlowVelocity.Length(), timeSlice, m_fStallLag);
 		NoteStall(owner, physics, f, i, j, curSection, angleOfAttack, timeSlice);
+		if (m_bKeepLiftPressure && IsMainLevel(i, curSection))
+			NoteLiftPressure(curSection, angleOfAttack, CL, sectionDynamicPressure, aspectRatio);
 		if (f.m_bLight)
 			return;
 
