@@ -69,6 +69,29 @@ AudioClass {
    outState 38923
    outStatePort 70663
   }
+  SoundClass {
+   id 11273
+   name "SOUND_R3D_VOICE_ALTITUDE"
+   version 5
+   tl -554 -1400
+   ins {
+    ConnectionsClass connections {
+     id 64
+     links {
+      ConnectionClass connection {
+       id 92178
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    1 0
+   }
+   volume_dB -2
+   outState 38923
+   outStatePort 70663
+  }
  }
  mixers {
   MixerClass {
@@ -91,6 +114,10 @@ AudioClass {
       }
       ConnectionClass connection {
        id 10249
+       port 65
+      }
+      ConnectionClass connection {
+       id 11273
        port 65
       }
      }
@@ -193,6 +220,35 @@ AudioClass {
     7 0
    }
   }
+  ShaderClass {
+   id 92178
+   name "Altitude Shader"
+   version 5
+   tl -796 -1152
+   ins {
+    ConnectionsClass connections {
+     id 1
+     links {
+      ConnectionClass connection {
+       id 237587
+       port 65
+      }
+     }
+    }
+    ConnectionsClass connections {
+     id 64
+     links {
+      ConnectionClass connection {
+       id 244740
+       port 65
+      }
+     }
+    }
+   }
+   pi {
+    7 0
+   }
+  }
  }
  amplitudes {
   AmplitudeClass {
@@ -258,6 +314,18 @@ AudioClass {
    Samples {
     AudioBankSampleClass Sample {
      Filename "{6A7D30A1C1E5D303}Sounds/Vehicles/_SharedData/Warnings/Voice/R3D_Voice_Fire.wav"
+    }
+   }
+  }
+  BankLocalClass {
+   id 244740
+   name "Altitude"
+   version 7
+   tl -1071 -1117
+   Volume 0
+   Samples {
+    AudioBankSampleClass Sample {
+     Filename "{6A7D30A1C1E5D304}Sounds/Vehicles/_SharedData/Warnings/Voice/R3D_Voice_Altitude.wav"
     }
    }
   }

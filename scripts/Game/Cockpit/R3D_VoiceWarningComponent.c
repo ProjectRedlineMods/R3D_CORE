@@ -7,11 +7,15 @@ class R3D_VoiceWarningComponentClass : ScriptComponentClass
 //! (R3D_TerrainAwarenessComponent), "Stall" from the stall warning (R3D_StallWarningComponent), "Fire" from the engine
 //! fires (R3D_EngineFireComponent) or, on an aircraft without that, once the airframe burns. One at a time, the most
 //! urgent first, and only with electrical power. An aircraft without one of these systems does not get its word.
+//! "Altitude" for the terrain caution before "Pull up" is off unless the aircraft names its event.
 //! The sound events are in Sounds/Vehicles/_SharedData/Warnings/R3D_VoiceWarning.acp.
 class R3D_VoiceWarningComponent : ScriptComponent
 {
 	[Attribute("SOUND_R3D_VOICE_PULLUP", UIWidgets.EditBox, "Sound event of \"Pull up\"; empty: not said")]
 	protected string m_sPullUp;
+
+	[Attribute("", UIWidgets.EditBox, "Sound event of the terrain caution that comes before \"Pull up\" (SOUND_R3D_VOICE_ALTITUDE); empty: not said")]
+	protected string m_sAltitude;
 
 	[Attribute("SOUND_R3D_VOICE_STALL", UIWidgets.EditBox, "Sound event of \"Stall\"; empty: not said")]
 	protected string m_sStall;
@@ -22,7 +26,7 @@ class R3D_VoiceWarningComponent : ScriptComponent
 	[Attribute("1", UIWidgets.EditBox, "\"Stall\" with this many degrees left before the stall")]
 	protected float m_fStallMargin;
 
-	[Attribute("1.6", UIWidgets.EditBox, "Seconds between two words")]
+	[Attribute("1.8", UIWidgets.EditBox, "Seconds from one warning to the next")]
 	protected float m_fRepeat;
 
 	[Attribute("2", UIWidgets.EditBox, "How often \"Fire\" is said when a fire starts")]
@@ -90,6 +94,8 @@ class R3D_VoiceWarningComponent : ScriptComponent
 			return m_sStall;
 		if (fires > 0 && !m_sFire.IsEmpty() && now >= m_fNextFire)
 			return m_sFire;
+		if (m_Terrain && !m_sAltitude.IsEmpty() && (m_Terrain.GetState() == R3D_ETAWSState.TERRAIN || m_Terrain.GetState() == R3D_ETAWSState.SINK_RATE))
+			return m_sAltitude;
 		return "";
 	}
 
