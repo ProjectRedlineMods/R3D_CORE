@@ -1,0 +1,138 @@
+//! What load factor does to a person's sight and consciousness (Arma Reforger). Numbers only, no engine calls: the same
+//! steps run offline in a test. Averages for a relaxed person sitting upright without an anti-G suit, UK CAA report
+//! CAP1963 (2020): outer sight gone at 4.1 g, all sight at 4.7 to 4.8 g, consciousness at 5.4 g. An eye without blood
+//! flow is blind after 4 to 6 s. Holding g for 6 to 12 s raises the limits, a push just before a pull lowers them.
+class R3D_PilotGModel
+{
+	static const float FADE_START = 3.4;		// g where sight starts to go, so that half is left at 4.1 g
+	static const float SIGHT_GONE = 4.8;		// g where none is left
+	static const float PASS_OUT = 5.4;			// g the brain is not supplied above
+	static const float EYE_RESERVE = 5;			// s from full sight to none without supply
+	static const float EYE_BACK = 2.5;			// s from none to full
+	static const float BRAIN_RESERVE = 7.5;		// s above PASS_OUT until the person passes out
+	static const float BRAIN_BACK = 6;			// s to fill it again
+	static const float OUT_TIME = 12;			// s passed out
+	static const float DAZED_TIME = 15;			// s until sight is quite clear after that
+	static const float ADAPT_GAIN = 0.7;		// g the limits rise when g is held
+	static const float ADAPT_FROM = 2;			// g that counts as held
+	static const float ADAPT_DELAY = 6;			// s until it begins
+	static const float ADAPT_RISE = 4;			// s, time constant
+	static const float ADAPT_FADE = 15;			// s, time constant, once the pull is over
+	static const float PUSH_BELOW = 0.5;		// g that counts as a push; full effect 1.5 g lower
+	static const float PUSH_LOSS = 0.5;			// g the limits fall
+	static const float PUSH_IN = 5;				// s, time constant
+	static const float PUSH_FADE = 8;			// s, time constant
+	static const float SMOOTH = 0.2;			// s, time constant on the load factor
+	static const float LONGEST_STEP = 0.1;		// s
+
+	protected float m_fProtection;	// g on top of the limits: an anti-G suit, a reclined seat
+	protected float m_fG = 1;
+	protected float m_fSight = 1;
+	protected float m_fBrain = 1;
+	protected float m_fAdapt;		// g the limits have moved
+	protected float m_fHeld;		// s of g held
+	protected float m_fOut;			// s left passed out
+	protected float m_fDazed;		// s left dazed
+
+	void R3D_PilotGModel(float protection)
+	{
+		m_fProtection = protection;
+	}
+
+	void Step(float g, float timeSlice)
+	{
+		while (timeSlice > LONGEST_STEP)
+		{
+			SmallStep(g, LONGEST_STEP);
+			timeSlice -= LONGEST_STEP;
+		}
+		SmallStep(g, timeSlice);
+	}
+
+	protected void SmallStep(float g, float dt)
+	{
+		m_fG += (Math.Clamp(g, -5, 12) - m_fG) * Math.Min(1, dt / SMOOTH);
+		Adapt(dt);
+		float limits = m_fProtection + m_fAdapt;
+
+		if (m_fOut > 0)
+		{
+			m_fSight = 0;
+			m_fOut -= dt;
+			if (m_fOut <= 0)
+			{
+				m_fOut = 0;
+				m_fBrain = 0.5;
+				m_fDazed = DAZED_TIME;
+			}
+			return;
+		}
+		m_fDazed = Math.Max(0, m_fDazed - dt);
+
+		float sight = Math.Clamp((SIGHT_GONE + limits - m_fG) / (SIGHT_GONE - FADE_START), 0, 1);
+		if (m_fSight > sight)
+			m_fSight = Math.Max(sight, m_fSight - dt / EYE_RESERVE);
+		else
+			m_fSight = Math.Min(sight, m_fSight + dt / EYE_BACK);
+
+		if (m_fG > PASS_OUT + limits)
+			m_fBrain -= dt / BRAIN_RESERVE;
+		else
+			m_fBrain = Math.Min(1, m_fBrain + dt / BRAIN_BACK);
+		if (m_fBrain <= 0)
+			m_fOut = OUT_TIME;
+	}
+
+	//! The body's own answer moves the limits: up when g is held, down after a push
+	protected void Adapt(float dt)
+	{
+		float target = 0;
+		float time = ADAPT_FADE;
+		if (m_fG < PUSH_BELOW)
+		{
+			m_fHeld = 0;
+			target = -PUSH_LOSS * Math.Min(1, (PUSH_BELOW - m_fG) / 1.5);
+			time = PUSH_IN;
+		}
+		else if (m_fG > ADAPT_FROM)
+		{
+			m_fHeld = Math.Min(ADAPT_DELAY, m_fHeld + dt);
+			if (m_fHeld < ADAPT_DELAY)
+				return;		// too early: it stays as it is
+			target = ADAPT_GAIN;
+			time = ADAPT_RISE;
+		}
+		else
+		{
+			m_fHeld = Math.Max(0, m_fHeld - dt * 0.4);
+			if (m_fAdapt < 0)
+				time = PUSH_FADE;
+		}
+		m_fAdapt += (target - m_fAdapt) * Math.Min(1, dt / time);
+	}
+
+	//! 1 full sight, about 0.5 the outer field gone, 0 none
+	float GetSight()
+	{
+		return m_fSight;
+	}
+
+	//! 0 just come round after passing out, 1 clear
+	float GetClear()
+	{
+		if (m_fOut > 0)
+			return 0;
+		return 1 - m_fDazed / DAZED_TIME;
+	}
+
+	bool IsPassedOut()
+	{
+		return m_fOut > 0;
+	}
+
+	//! Nothing left to show or to remember
+	bool IsRested()
+	{
+		return m_fSight >= 1 && m_fDazed <= 0 && m_fOut <= 0 && m_fBrain >= 1 && Math.AbsFloat(m_fAdapt) < 0.02;
+	}
+}
