@@ -28,7 +28,7 @@ standard values (100 %, 0 %, not inverted) instead of the preset's own.
   Picking it from the list in the advanced window can set the inversion the wrong way for roll, rudder and steering: if the
   aircraft turns the wrong way, switch *Invert input* on both rows. For the throttle lever pick the axis without + or -.
 - **Trim** has its own rows (nose up and down, roll, yaw) for a hat or switch. Stick movements count from the trimmed
-  position. On the mouse, hold left Alt and turn the wheel: forward trims the nose down, back trims it up. Its rows
+  position. On the mouse, hold left Alt and turn the wheel: forward trims the nose down, back trims it up; pressing the wheel with Alt held resets the trim. Its rows
   (*step*) move the trim by a small step per press on other devices.
 
 ## For aircraft mods
