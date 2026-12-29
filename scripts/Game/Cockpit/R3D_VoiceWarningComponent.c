@@ -36,6 +36,7 @@ class R3D_VoiceWarningComponent : ScriptComponent
 	protected float m_fFireAgain;
 
 	protected static const float STEP = 0.1;
+	protected static const float STALL_HOLD = 0.3;	// seconds the margin must stay too small
 
 	protected R3D_TerrainAwarenessComponent m_Terrain;
 	protected R3D_StallWarningComponent m_Stall;
@@ -44,7 +45,10 @@ class R3D_VoiceWarningComponent : ScriptComponent
 	protected SoundComponent m_Sound;
 	protected float m_fNextStep;
 	protected float m_fNextWord;
+	protected string m_sLast;
+	protected AudioHandle m_Playing;
 	protected float m_fNextFire;
+	protected float m_fStallSince;
 	protected int m_iFireSaid;
 	protected int m_iFireCount;	// fires at the last look: one more starts the calls again
 
@@ -73,7 +77,8 @@ class R3D_VoiceWarningComponent : ScriptComponent
 		if (!player || CompartmentAccessComponent.GetVehicleIn(player) != owner || !m_Controller || !m_Controller.GetPowerStatus())
 			return;
 		string word = FindWord(owner, now);
-		if (!word.IsEmpty() && now >= m_fNextWord)
+		// "Pull up" does not wait for the end of another word
+		if (!word.IsEmpty() && (now >= m_fNextWord || (word == m_sPullUp && m_sLast != m_sPullUp)))
 			Say(word, now);
 	}
 
@@ -88,9 +93,13 @@ class R3D_VoiceWarningComponent : ScriptComponent
 		}
 		m_iFireCount = fires;
 
+		// a gust or the first moment of a spawn in the air is no stall
+		if (!m_Stall || m_Stall.GetMargin() >= m_fStallMargin)
+			m_fStallSince = now;
+
 		if (m_Terrain && !m_sPullUp.IsEmpty() && (m_Terrain.GetState() == R3D_ETAWSState.PULL_UP || m_Terrain.GetState() == R3D_ETAWSState.FLY_UP))
 			return m_sPullUp;
-		if (m_Stall && !m_sStall.IsEmpty() && m_Stall.GetMargin() < m_fStallMargin)
+		if (!m_sStall.IsEmpty() && now - m_fStallSince >= STALL_HOLD)
 			return m_sStall;
 		if (fires > 0 && !m_sFire.IsEmpty() && now >= m_fNextFire)
 			return m_sFire;
@@ -101,7 +110,6 @@ class R3D_VoiceWarningComponent : ScriptComponent
 
 	protected void Say(string word, float now)
 	{
-		m_fNextWord = now + m_fRepeat;
 		if (word == m_sFire)
 		{
 			m_iFireSaid++;
@@ -114,7 +122,13 @@ class R3D_VoiceWarningComponent : ScriptComponent
 			}
 		}
 		if (m_Sound)
-			m_Sound.SoundEvent(word);
+		{
+			if (now < m_fNextWord)
+				AudioSystem.TerminateSound(m_Playing);
+			m_Playing = m_Sound.SoundEvent(word);
+		}
+		m_sLast = word;
+		m_fNextWord = now + m_fRepeat;
 	}
 
 	protected int CountFires(IEntity owner)
