@@ -1,4 +1,5 @@
 Unreleased (Arma Reforger 1.9.0.42 compatibility)
+Added: Flare key, left Ctrl + left mouse button with the decoy mode on manual, for every aircraft with decoy flares; it never fires the weapon and a short Ctrl does not move the throttle. In the key binding menu and the controls popup, see docs/COCKPIT_SYSTEMS.md
 Added: Vehicles are shown from 3000 m instead of about 1.2 km, on by default. Server settings in $profile:R3D/ViewRange.json (range, most vehicles per player), see docs/VIEW_RANGE.md
 Added: R3D_PilotGComponent: hard turns dim the player's sight from the edges inwards to a blackout; the pilot then passes out for 8 to 12 seconds with the stick at the trimmed position, see docs/AIRCRAFT_SETUP.md
 Added: Controls popup (R3D_ControlsHintComponent): the first time a player flies an aircraft after a server start, a panel lists the basic controls with their own keys for 20 seconds, see docs/CONTROLS_POPUP.md

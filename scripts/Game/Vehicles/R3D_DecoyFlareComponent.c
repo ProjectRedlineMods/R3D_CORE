@@ -149,6 +149,12 @@ class R3D_DecoyFlareComponent : R3D_MFDTextComponent
 		return Math.Max(m_iLoad - m_iUsed, 0);
 	}
 
+	//! Whether this aircraft can release flares at all
+	bool HasLaunchers()
+	{
+		return m_aLaunchers && !m_aLaunchers.IsEmpty();
+	}
+
 	R3D_EDecoyMode GetMode()
 	{
 		if (!m_Controller || !m_Controller.GetPowerStatus())
@@ -207,6 +213,33 @@ class R3D_DecoyFlareComponent : R3D_MFDTextComponent
 		m_iLeftInProgram = m_iProgram;
 		if (GetMode() == R3D_EDecoyMode.BYPASS)
 			m_iLeftInProgram = 1;
+	}
+
+	//! From the machine of the player who flies: a program with the key (R3D_DecoyTrigger), in MANUAL only
+	void RequestRelease()
+	{
+		RplComponent rpl = RplComponent.Cast(GetOwner().FindComponent(RplComponent));
+		if (rpl && rpl.IsProxy())
+			Rpc(RpcAsk_Release);
+		else
+			RpcAsk_Release();
+	}
+
+	protected ref R3D_CallLimit m_KeyLimit = new R3D_CallLimit(10, 4);	// presses taken from a pilot
+
+	//! Only the pilot flying gets a call through to the server, and the server looks for itself whether that pilot can
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_Release()
+	{
+		if (!m_KeyLimit.TakeNow() || GetMode() != R3D_EDecoyMode.MANUAL)
+			return;
+		Vehicle vehicle = Vehicle.Cast(GetOwner());
+		if (!vehicle || !R3D_CrewAccess.IsFit(vehicle.GetPilot()))
+			return;
+		SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.Cast(vehicle.FindComponent(SCR_DamageManagerComponent));
+		if (damage && damage.IsDestroyed())
+			return;
+		Release();
 	}
 
 	//! Server: everything, whatever the mode

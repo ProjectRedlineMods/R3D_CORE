@@ -477,6 +477,8 @@ class ADM_AirplaneInput : ScriptComponent
 	void ThrustInput(float thrust = 0.0, EActionTrigger reason = 0) 
 	{ 
 		if (!IsControlActive()) return;
+		if (m_DecoyTrigger && m_DecoyTrigger.KeepsThrottle(thrust, m_fThrustInput, IsAutopilotEngaged()))
+			return;	// the key is held for the flares
 		if (AutopilotHolds(3, thrust))
 			return;
 		
@@ -810,7 +812,25 @@ class ADM_AirplaneInput : ScriptComponent
 		UpdateSharedButton();
 		if (m_bSharedHeld && !m_bSharedFires)
 			return;	// this press is the wheel brake
+		UpdateDecoyTrigger();
+		if (m_DecoyTrigger && m_DecoyTrigger.BlocksFire())
+			return;	// this press releases flares
 		m_fLastFireInputTime = GetGame().GetWorld().GetWorldTime() / 1000.0;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The key for the decoy flares
+	protected ref R3D_DecoyTrigger m_DecoyTrigger;
+
+	protected void UpdateDecoyTrigger()
+	{
+		if (!m_DecoyTrigger)
+			return;
+		float lever;
+		if (!m_DecoyTrigger.Update(lever) || IsAutopilotEngaged())
+			return;
+		m_fThrustInput = lever;	// the throttle key was only touched for the flares
+		m_fIdleGateStart = -1;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -1110,6 +1130,7 @@ class ADM_AirplaneInput : ScriptComponent
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
 		m_WheeledSim = VehicleWheeledSimulation.Cast(owner.FindComponent(VehicleWheeledSimulation));
 		m_StoresFire = new R3D_StoresFire(owner, this);
+		m_DecoyTrigger = new R3D_DecoyTrigger(owner);
 
 		InputManager inputManager = GetGame().GetInputManager();
         inputManager.AddActionListener("R3D_AirplaneAilerons", 			EActionTrigger.VALUE,  AileronInput);
@@ -1247,6 +1268,7 @@ class ADM_AirplaneInput : ScriptComponent
 		{
 			UpdateWheelContact();
 			UpdateSharedButton();
+			UpdateDecoyTrigger();
 		}
 		UpdateWeaponFire();
 
@@ -1450,6 +1472,8 @@ class ADM_AirplaneInput : ScriptComponent
 			m_fFlapInput = 0;	// a held flap switch: the flaps stop where they are
 		m_fIdleGateStart = -1;
 		m_ThrottleLever.Reset();
+		if (m_DecoyTrigger)
+			m_DecoyTrigger.Reset();
 	}
 
 	//------------------------------------------------------------------------------------------------

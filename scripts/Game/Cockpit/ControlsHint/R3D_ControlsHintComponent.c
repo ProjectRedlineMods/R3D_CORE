@@ -121,6 +121,9 @@ class R3D_ControlsHintComponent : ScriptComponent
 			rows.Insert(R3D_ControlsHintRow.Create("Wheel brakes", "R3D_AirplaneWheelBrake", "wheelBrake"));
 		if (m_bWeapons)
 			rows.Insert(R3D_ControlsHintRow.Create("Fire weapon", "R3D_VehicleFire", "fire"));
+		R3D_DecoyFlareComponent decoys = R3D_DecoyFlareComponent.Cast(GetOwner().FindComponent(R3D_DecoyFlareComponent));
+		if (decoys && decoys.HasLaunchers())
+			rows.Insert(R3D_ControlsHintRow.Create("Flares (manual mode)", R3D_DecoyTrigger.ACTION, "releaseDecoys"));
 		if (m_bEject)
 			rows.Insert(R3D_ControlsHintRow.Create("Eject (hold)", "R3D_AirplaneEject", "eject"));
 		if (!m_aExtraRows)
