@@ -1,0 +1,8 @@
+Vehicle {
+ ID "BBCBA43A9778AE21"
+ components {
+  MeshObject "{51DAA09FEFBFC0E7}" {
+   PixelSizeScale 10
+  }
+ }
+}

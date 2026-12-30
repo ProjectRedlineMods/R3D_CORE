@@ -16,6 +16,7 @@ Start with [docs/AIRCRAFT_SETUP.md](docs/AIRCRAFT_SETUP.md): the base prefabs, w
 One prompt per cockpit panel, with a close-up of its switches: [docs/CONTROL_PANELS.md](docs/CONTROL_PANELS.md).
 Airfields of your own map for AI aircraft: [docs/AIRFIELDS.md](docs/AIRFIELDS.md).
 Ground radar, and warning aircraft of your own system: [docs/RADAR.md](docs/RADAR.md).
+How far away vehicles are shown, and the server settings for it: [docs/VIEW_RANGE.md](docs/VIEW_RANGE.md).
 
 ### Walking inside an aircraft (cargo bays, ramps)
 
