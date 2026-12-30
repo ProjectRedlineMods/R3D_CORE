@@ -35,6 +35,8 @@ Fields: `{FIRE}`, `{FIRE_n}`, `{BOTTLES}`. Local signal for the handles: `FireTu
 
 Needs `R3D_RadarWarningReceiverComponent`, which finds guided projectiles from any mod by how they fly. The mode knob is the signal `DecoyMode`: 0 standby, 1 manual, 2 semi (the display of the pilot flying asks for a release), 3 auto, 4 one pair at a time. `DecoyMaster` is the master switch; leave `m_sMasterSignal` empty for none. `R3D_DecoyAction` releases a program, or everything with `m_bJettison`.
 
+With the knob on manual the pilot flying also releases a program with a key, left Ctrl + left mouse button by default (**Release Flares (manual mode)** in the Airplane key bindings, action `R3D_ReleaseDecoys`). Every aircraft with launchers has it, there is nothing to set up. Left Ctrl is also throttle down and the button is the trigger, so in manual mode a Ctrl + click never fires the weapon, a trigger already held stays the trigger when Ctrl comes later, and the throttle goes back to where it was if Ctrl was held for less than half a second before the click (an engaged autopilot stays on). In the other modes Ctrl and the button do what they always do. See `R3D_DecoyTrigger`.
+
 Each release gives every guided projectile that sees the flares one chance (`m_fChance`) to follow a flare. The server then pushes it that way. Rounds with a `R3D_GuidedMissileComponent` ignore flares. Another mod can react in its own way:
 
     R3D_DecoyFlareComponent.GetOnDecoyed().Insert(OnDecoyed);	// (IEntity projectile, IEntity aircraft, vector flare), on the server

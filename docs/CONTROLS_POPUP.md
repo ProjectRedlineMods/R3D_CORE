@@ -17,7 +17,7 @@ The aircraft needs the Core airplane controls (`ADM_AirplaneInput`, already in t
 | `m_bAirBrake`, `m_bWeapons`, `m_bEject` | List these controls (off) |
 | `m_aExtraRows` | Rows of your own, below the others |
 
-Throttle, nose, roll and rudder are always listed. The nose trim row shows left Alt and the mouse wheel, the roll trim row the trim modifier with the stick keys. Either shows the trim keys themselves once the player has set both directions.
+Throttle, nose, roll and rudder are always listed, and the flare key in every aircraft with decoy flare launchers. The nose trim row shows left Alt and the mouse wheel, the roll trim row the trim modifier with the stick keys. Either shows the trim keys themselves once the player has set both directions.
 
 | `R3D_ControlsHintRow` | Meaning |
 |---|---|
