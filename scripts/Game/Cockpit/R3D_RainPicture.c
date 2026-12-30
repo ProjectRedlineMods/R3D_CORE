@@ -35,6 +35,7 @@ class R3D_RainPicture
 	protected float m_fDrawn = -100;			// when it was last asked for, s
 	protected float m_fBuilt = -100;
 	protected float m_fBuiltHeading;
+	protected int m_iSpare;
 	protected float m_fAntenna;					// compass direction the antenna had, degrees
 	protected ref array<float> m_aLimits = {};	// pattern value from which each colour shows
 
@@ -71,7 +72,8 @@ class R3D_RainPicture
 	{
 		if (rain < LEAST)
 		{
-			Forget();
+			if (m_fBuilt != NEVER)
+				Forget();
 			return;
 		}
 		if (now != m_fDrawn)	// the other screens with this range get the same
@@ -102,7 +104,7 @@ class R3D_RainPicture
 	{
 		for (int i = 0; i < RAYS; i++)
 			m_aSeen[i] = NEVER;
-		m_fBuilt = -100;
+		m_fBuilt = NEVER;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -151,9 +153,14 @@ class R3D_RainPicture
 		}
 
 		int left = Math.Max(NEW_RAYS - passed, 1);
-		for (float a = -side; a < side - 0.01 && left > 0; a += width)
+		int first = Math.Floor((heading - side) / width);
+		int count = Math.Min(Math.Ceil((heading + side) / width) - first, RAYS);	// all with a part in the search area
+		for (int tried = 0; tried < count && left > 0; tried++)
 		{
-			int ray = RayAt(heading + a);
+			m_iSpare = (m_iSpare + 1) % count;	// goes on where it stopped, so that every ray gets its turn
+			int ray = (first + m_iSpare) % RAYS;
+			if (ray < 0)
+				ray += RAYS;
 			if (m_aSeen[ray] > old)
 				continue;
 			LookAlong(ray, at, sizes, shares);

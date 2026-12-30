@@ -84,7 +84,7 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	protected static vector s_vRainSpeed;
 	protected static WorldTimestamp s_RainAt;
 	protected static const float WIND_ALOFT = 3;	// wind up where the rain is, times that near the ground
-	protected static const float WIND_CHANGE = 3;	// m/s up there
+	protected static const float WIND_CHANGE = 1;	// m/s up there
 	protected static const float WIND_EVERY = 10;	// seconds between changes at most
 
 	//------------------------------------------------------------------------------------------------
