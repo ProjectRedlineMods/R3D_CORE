@@ -72,15 +72,20 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	protected float m_fReceived;
 	protected float m_fTrackReceived;
 
-	//! How far the wind has carried the rain of the weather page, metres. Kept by the server, so that everyone sees the same rain
-	[RplProp(onRplName: "OnRainDrift")]
-	protected vector m_vRainDrift;
-	protected float m_fRainDriftAt;
-	protected float m_fNextDrift;
-	protected static vector s_vRainDrift;			// server: the same for all aircraft
-	protected static float s_fRainDriftAt;
+	//! Where the wind has carried the rain of the weather page at m_RainAt, metres, and where it goes, m/s. Set by the server and
+	//! only when the wind changes, so that everyone sees the same rain at any time
+	[RplProp()]
+	protected vector m_vRain;
+	[RplProp()]
+	protected vector m_vRainSpeed;
+	[RplProp()]
+	protected WorldTimestamp m_RainAt;
+	protected static vector s_vRain;				// server: the same for all aircraft
+	protected static vector s_vRainSpeed;
+	protected static WorldTimestamp s_RainAt;
 	protected static const float WIND_ALOFT = 3;	// wind up where the rain is, times that near the ground
-	protected static const float DRIFT_EVERY = 30;
+	protected static const float WIND_CHANGE = 3;	// m/s up there
+	protected static const float WIND_EVERY = 10;	// seconds between changes at most
 
 	//------------------------------------------------------------------------------------------------
 	static R3D_AirRadarComponent Of(IEntity aircraft)
@@ -120,40 +125,53 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	//! On every machine
 	vector GetRainDrift()
 	{
-		if (m_fRainDriftAt <= 0)
-			return m_vRainDrift;	// joined a moment ago
-		return m_vRainDrift + RainWind() * Math.Max(Now() - m_fRainDriftAt, 0);
+		return m_vRain + m_vRainSpeed * ServerTime().DiffSeconds(m_RainAt);
 	}
 
-	protected void OnRainDrift()
+	protected static WorldTimestamp ServerTime()
 	{
-		m_fRainDriftAt = Now();
+		return ChimeraWorld.CastFrom(GetGame().GetWorld()).GetServerTimestamp();
 	}
 
-	protected static vector RainWind()
+	//! Degrees from the nose; to one side and back, once across for each scan. The same on every machine
+	float GetSweep()
 	{
-		ChimeraWorld world = ChimeraWorld.CastFrom(GetGame().GetWorld());
-		if (!world || !world.GetTimeAndWeatherManager())
-			return vector.Zero;
-		TimeAndWeatherManagerEntity weather = world.GetTimeAndWeatherManager();
-		float from = weather.GetWindDirection() * Math.DEG2RAD;
-		return Vector(-Math.Sin(from), 0, -Math.Cos(from)) * (weather.GetWindSpeed() * WIND_ALOFT);
+		WorldTimestamp start;
+		float side = Math.Min(m_fSide, 180);
+		float across = Math.Repeat(ServerTime().DiffSeconds(start) / Math.Max(m_fScanTime, 0.5), 2);
+		if (across > 1)
+			across = 2 - across;
+		return Math.Lerp(-side, side, across);
 	}
 
+	//! Server
 	protected void MoveRain()
 	{
-		if (Now() < m_fNextDrift)
-			return;
-		m_fNextDrift = Now() + DRIFT_EVERY;
-		if (Now() < s_fRainDriftAt)		// another world
+		WorldTimestamp now = ServerTime();
+		if (now.Less(s_RainAt))		// another world
 		{
-			s_vRainDrift = vector.Zero;
-			s_fRainDriftAt = 0;
+			s_vRain = vector.Zero;
+			s_vRainSpeed = vector.Zero;
+			s_RainAt = now;
 		}
-		s_vRainDrift = s_vRainDrift + RainWind() * (Now() - s_fRainDriftAt);
-		s_fRainDriftAt = Now();
-		m_vRainDrift = s_vRainDrift;
-		OnRainDrift();
+		float passed = now.DiffSeconds(s_RainAt);
+		TimeAndWeatherManagerEntity weather = ChimeraWorld.CastFrom(GetGame().GetWorld()).GetTimeAndWeatherManager();
+		if (weather && passed > WIND_EVERY)
+		{
+			float from = weather.GetWindDirection() * Math.DEG2RAD;
+			vector speed = Vector(-Math.Sin(from), 0, -Math.Cos(from)) * (weather.GetWindSpeed() * WIND_ALOFT);
+			if (vector.Distance(speed, s_vRainSpeed) > WIND_CHANGE)
+			{
+				s_vRain = s_vRain + s_vRainSpeed * passed;
+				s_vRainSpeed = speed;
+				s_RainAt = now;
+			}
+		}
+		if (m_RainAt.Equals(s_RainAt))
+			return;
+		m_vRain = s_vRain;
+		m_vRainSpeed = s_vRainSpeed;
+		m_RainAt = s_RainAt;
 		Replication.BumpMe();
 	}
 
@@ -265,6 +283,8 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	override void SetOn(bool on)
 	{
 		bool was = IsOn();
+		if (on && Replication.IsServer())
+			MoveRain();	// before the first picture
 		super.SetOn(on);
 		if (was == IsOn() || !Replication.IsServer())
 			return;

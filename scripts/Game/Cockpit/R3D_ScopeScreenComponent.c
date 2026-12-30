@@ -39,6 +39,7 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 	protected array<ref CanvasWidgetCommand> m_aCommands;	// of the picture being drawn
 	protected float m_fTime;
 	protected float m_fNext;
+	protected bool m_bWasDrawing;
 	protected float m_fSize;		// of the canvas in pixels
 	protected float m_fReach;		// pixels from the aircraft to full range
 	protected float m_fMidX;
@@ -60,8 +61,9 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 	{
 		m_fTime += timeSlice;
 		bool drawing = m_MFD.IsDrawing();
-		if (m_fTime < m_fNext && !(drawing && IsPageNew()))
+		if (m_fTime < m_fNext && drawing == m_bWasDrawing && !(drawing && IsPageNew()))
 			return;
+		m_bWasDrawing = drawing;
 		m_fNext = m_fTime + STEP;
 		if (!drawing)
 		{
@@ -196,7 +198,11 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 			Ray(a, 1, 1.05, color);
 			string text = R3D_AircraftFlightData.Pad(mark / 10, 2);
 			float r = m_fReach * 1.1;
-			Text(text, m_fMidX + Math.Sin(a * Math.DEG2RAD) * r - m_fSize * LETTERS * 0.55, m_fMidY - Math.Cos(a * Math.DEG2RAD) * r - m_fSize * LETTERS * 0.6, color);
+			float x = m_fMidX + Math.Sin(a * Math.DEG2RAD) * r;
+			float half = m_fSize * LETTERS * 0.55;
+			if (x < half || x > m_fSize - half)
+				continue;	// no room for it at the edge
+			Text(text, x - half, m_fMidY - Math.Cos(a * Math.DEG2RAD) * r - m_fSize * LETTERS * 0.6, color);
 		}
 		array<float> nose = {m_fMidX, m_fMidY - m_fReach, m_fMidX - m_fSize * 0.018, m_fMidY - m_fReach - m_fSize * 0.035, m_fMidX + m_fSize * 0.018, m_fMidY - m_fReach - m_fSize * 0.035};
 		Fill(nose, WHITE);

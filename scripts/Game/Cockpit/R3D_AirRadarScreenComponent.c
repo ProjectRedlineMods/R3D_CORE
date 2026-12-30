@@ -38,9 +38,9 @@ class R3D_AirRadarScreenComponent : R3D_ScopeScreenComponent
 		PlaceFan(side);
 		vector nose = owner.VectorToParent(vector.Forward);
 		float heading = Math.Atan2(nose[0], nose[2]) * Math.RAD2DEG;
-		float sweep = GetSweep(side);
+		float sweep = m_Radar.GetSweep();
 		if (weather && m_Radar.IsWorking())
-			RainAt(range).Draw(m_aCommands, m_fTime, GetRain(), owner.GetOrigin() - m_Radar.GetRainDrift(), heading, heading + sweep, side, m_fMidX, m_fMidY, m_fReach);
+			RainAt(range).Draw(m_aCommands, m_fTime, GetRain(), owner.GetOrigin() - m_Radar.GetRainDrift(), heading, heading + sweep, side, m_Radar.GetScanTime(), m_fMidX, m_fMidY, m_fReach);
 		DrawFan(side, range);
 		HeadingMarks(side, heading);
 		if (!m_Radar.IsWorking())
@@ -105,15 +105,6 @@ class R3D_AirRadarScreenComponent : R3D_ScopeScreenComponent
 			return;
 		m_fBlipsAt = now;
 		m_Radar.GetBlips(m_aBlips);
-	}
-
-	//! The antenna goes to one side and back, once across for each scan
-	protected float GetSweep(float side)
-	{
-		float across = Math.Repeat(m_fTime / Math.Max(m_Radar.GetScanTime(), 0.5), 2);
-		if (across > 1)
-			across = 2 - across;
-		return Math.Lerp(-side, side, across);
 	}
 
 	protected void DrawBlip(R3D_AirRadarBlip blip, float x, float y, float heading, int color)

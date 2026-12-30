@@ -13,7 +13,8 @@ class R3D_RainPicture
 	protected static const float REBUILD = 0.2;	// seconds between pictures
 	protected static const float PEAK = 4;		// the strongest return, times the game's rain
 	protected static const int SHADOW = 6;		// colour behind rain so heavy that nothing comes back
-	protected static const float SHADOW_AFTER = 6;	// strongest returns in a row to get there; the next weaker colour counts a third
+	protected static const float SHADOW_AFTER = 9000;	// metres of the strongest rain in a row to get there; the next weaker counts a third
+	protected static const float SHADOW_LENGTH = 25000;	// metres, then returns show again so that far ranges stay readable
 
 	protected static const int CELLS = 1024;
 	protected static const int NEXT_X = 37;		// from one place in the pattern to the next one east
@@ -25,12 +26,15 @@ class R3D_RainPicture
 	protected static ref array<float> s_aFrom = {0.5, 1.5, 4, 12, 50};				// mm an hour for each colour
 	protected static ref array<int> s_aColors = {0xFF00601C, 0xFF00B030, 0xFFE0D000, 0xFFE01010, 0xFFE010D0, 0xFF1030C0};
 
+	protected static const float NEVER = -1000000;
+
 	float m_fRange;
 	protected ref array<int> m_aLevels = {};	// RAYS * GATES, 0 for nothing, else colour + 1
-	protected ref array<bool> m_aDone = {};		// ray has been worked out
+	protected ref array<float> m_aSeen = {};	// when each ray was worked out, s; NEVER for not yet
 	protected ref array<ref TriMeshDrawCommand> m_aMeshes = {};
 	protected float m_fDrawn = -100;			// when it was last asked for, s
 	protected float m_fBuilt = -100;
+	protected float m_fBuiltHeading;
 	protected float m_fAntenna;					// compass direction the antenna had, degrees
 	protected ref array<float> m_aLimits = {};	// pattern value from which each colour shows
 
@@ -38,7 +42,8 @@ class R3D_RainPicture
 	{
 		m_fRange = range;
 		m_aLevels.Resize(RAYS * GATES);
-		m_aDone.Resize(RAYS);
+		m_aSeen.Resize(RAYS);
+		Forget();
 		foreach (int color : s_aColors)
 		{
 			TriMeshDrawCommand mesh = new TriMeshDrawCommand();
@@ -61,8 +66,8 @@ class R3D_RainPicture
 	}
 
 	//! Adds the returns to a picture. rain: mm an hour, at: the aircraft less the way the pattern has drifted, heading and antenna:
-	//! compass degrees, side: of the search area, x, y, reach: of the fan in pixels
-	void Draw(notnull array<ref CanvasWidgetCommand> commands, float now, float rain, vector at, float heading, float antenna, float side, float x, float y, float reach)
+	//! compass degrees, side: of the search area, scanTime: once across it, x, y, reach: of the fan in pixels
+	void Draw(notnull array<ref CanvasWidgetCommand> commands, float now, float rain, vector at, float heading, float antenna, float side, float scanTime, float x, float y, float reach)
 	{
 		if (rain < LEAST)
 		{
@@ -77,9 +82,11 @@ class R3D_RainPicture
 				m_fAntenna = antenna;
 			}
 			m_fDrawn = now;
-			Look(rain, at, heading, antenna, side);
-			if (now - m_fBuilt >= REBUILD || now < m_fBuilt)
+			Look(rain, at, heading, antenna, side, now - scanTime * 2.5 - 1);
+			float turned = Math.Repeat(heading - m_fBuiltHeading + 180, 360) - 180;
+			if (now - m_fBuilt >= REBUILD || now < m_fBuilt || Math.AbsFloat(turned) > 0.3)
 			{
+				m_fBuiltHeading = heading;
 				m_fBuilt = now;
 				Build(heading, side, x, y, reach);
 			}
@@ -94,13 +101,13 @@ class R3D_RainPicture
 	protected void Forget()
 	{
 		for (int i = 0; i < RAYS; i++)
-			m_aDone[i] = false;
+			m_aSeen[i] = NEVER;
 		m_fBuilt = -100;
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! The rays the antenna has passed since last time, and a few of those not seen yet
-	protected void Look(float rain, vector at, float heading, float antenna, float side)
+	//! The rays the antenna has passed since last time, and a few of those not seen since old
+	protected void Look(float rain, vector at, float heading, float antenna, float side, float old)
 	{
 		SetLimits(rain);
 		array<float> sizes = {};
@@ -143,11 +150,11 @@ class R3D_RainPicture
 			LookAlong(RayAt(m_fAntenna), at, sizes, shares);
 		}
 
-		int left = NEW_RAYS - passed;
-		for (float a = -side; a <= side && left > 0; a += width)
+		int left = Math.Max(NEW_RAYS - passed, 1);
+		for (float a = -side; a < side - 0.01 && left > 0; a += width)
 		{
 			int ray = RayAt(heading + a);
-			if (m_aDone[ray])
+			if (m_aSeen[ray] > old)
 				continue;
 			LookAlong(ray, at, sizes, shares);
 			left--;
@@ -179,14 +186,17 @@ class R3D_RainPicture
 		float direction = (ray + 0.5) * 360 / RAYS * Math.DEG2RAD;
 		float east = Math.Sin(direction) * m_fRange / GATES;
 		float north = Math.Cos(direction) * m_fRange / GATES;
-		float shadow = 0;
+		float gate = m_fRange / GATES;
+		float shadow = 0;	// metres of heavy rain so far
+		float dark = 0;		// metres of shadow left
 		int first = ray * GATES;
 		for (int g = 0; g < GATES; g++)
 		{
 			int level = 0;
-			if (shadow > SHADOW_AFTER)
+			if (dark > 0)
 			{
 				level = SHADOW;
+				dark -= gate;
 			}
 			else
 			{
@@ -198,13 +208,20 @@ class R3D_RainPicture
 				while (level < 5 && value > m_aLimits[level])
 					level++;
 				if (level == 5)
-					shadow += 1;
+					shadow += gate;
 				else if (level == 4)
-					shadow += 0.34;
+					shadow += gate * 0.34;
+				else
+					shadow = 0;
+				if (shadow > SHADOW_AFTER)
+				{
+					shadow = 0;
+					dark = SHADOW_LENGTH;
+				}
 			}
 			m_aLevels[first + g] = level;
 		}
-		m_aDone[ray] = true;
+		m_aSeen[ray] = m_fDrawn;
 	}
 
 	//! 0 to 1, smooth from one whole number to the next
@@ -237,14 +254,18 @@ class R3D_RainPicture
 		float step = reach / GATES;
 		for (int ray = 0; ray < RAYS; ray++)
 		{
-			if (!m_aDone[ray])
+			if (m_aSeen[ray] == NEVER)
 				continue;
 			float from = Math.Repeat(ray * width - heading + 180, 360) - 180;
-			float to = Math.Min(from + width, side);
-			from = Math.Max(from, -side);
+			float to = from + width;
+			if (side < 180)
+			{
+				to = Math.Min(to, side);
+				from = Math.Max(from, -side);
+			}
 			if (to <= from)
 			{
-				m_aDone[ray] = false;	// out of the search area: old when it comes back
+				m_aSeen[ray] = NEVER;	// out of the search area: old when it comes back
 				continue;
 			}
 			float sinA = Math.Sin(from * Math.DEG2RAD) * step;
