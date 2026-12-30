@@ -72,6 +72,16 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	protected float m_fReceived;
 	protected float m_fTrackReceived;
 
+	//! How far the wind has carried the rain of the weather page, metres. Kept by the server, so that everyone sees the same rain
+	[RplProp(onRplName: "OnRainDrift")]
+	protected vector m_vRainDrift;
+	protected float m_fRainDriftAt;
+	protected float m_fNextDrift;
+	protected static vector s_vRainDrift;			// server: the same for all aircraft
+	protected static float s_fRainDriftAt;
+	protected static const float WIND_ALOFT = 3;	// wind up where the rain is, times that near the ground
+	protected static const float DRIFT_EVERY = 30;
+
 	//------------------------------------------------------------------------------------------------
 	static R3D_AirRadarComponent Of(IEntity aircraft)
 	{
@@ -105,6 +115,46 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	float GetScanTime()
 	{
 		return m_fScanTime;
+	}
+
+	//! On every machine
+	vector GetRainDrift()
+	{
+		if (m_fRainDriftAt <= 0)
+			return m_vRainDrift;	// joined a moment ago
+		return m_vRainDrift + RainWind() * Math.Max(Now() - m_fRainDriftAt, 0);
+	}
+
+	protected void OnRainDrift()
+	{
+		m_fRainDriftAt = Now();
+	}
+
+	protected static vector RainWind()
+	{
+		ChimeraWorld world = ChimeraWorld.CastFrom(GetGame().GetWorld());
+		if (!world || !world.GetTimeAndWeatherManager())
+			return vector.Zero;
+		TimeAndWeatherManagerEntity weather = world.GetTimeAndWeatherManager();
+		float from = weather.GetWindDirection() * Math.DEG2RAD;
+		return Vector(-Math.Sin(from), 0, -Math.Cos(from)) * (weather.GetWindSpeed() * WIND_ALOFT);
+	}
+
+	protected void MoveRain()
+	{
+		if (Now() < m_fNextDrift)
+			return;
+		m_fNextDrift = Now() + DRIFT_EVERY;
+		if (Now() < s_fRainDriftAt)		// another world
+		{
+			s_vRainDrift = vector.Zero;
+			s_fRainDriftAt = 0;
+		}
+		s_vRainDrift = s_vRainDrift + RainWind() * (Now() - s_fRainDriftAt);
+		s_fRainDriftAt = Now();
+		m_vRainDrift = s_vRainDrift;
+		OnRainDrift();
+		Replication.BumpMe();
 	}
 
 	//! Server: track the next contact, the nearest first, then farther out, then the nearest again
@@ -225,6 +275,7 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 
 	override protected void OnStep(bool scan)
 	{
+		MoveRain();
 		array<int> pilots = {};
 		R3D_CrewAccess.GetPilotPlayers(GetOwner(), pilots);
 		bool isNew;

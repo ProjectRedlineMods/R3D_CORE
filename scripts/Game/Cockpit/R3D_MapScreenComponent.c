@@ -4,7 +4,7 @@ modded class SCR_MapEntity
 {
 	protected static const ResourceName R3D_CONFIG = "{A786DD4868598F15}Configs/Map/MapPlain.conf";
 
-	protected static const float R3D_NAME_SCALE = 0.55;
+	protected static const float R3D_NAME_SCALE = 0.8;
 
 	protected ref MapConfiguration m_R3DConfig;
 	protected bool m_bR3DCockpit;

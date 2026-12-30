@@ -107,7 +107,9 @@ server decides what it finds. Core has no aircraft with one; each aircraft's own
    Pages with the same `m_sRangeKey` share theirs.
 
 The page named in `m_sWeatherPage` (`WEATHER`) shows rain instead of aircraft: black, green, yellow, red, magenta by its strength, and blue
-where heavy rain hides what is behind it. The game has the same weather everywhere on the map, so the whole fan has one colour.
+where heavy rain hides what is behind it. The game has one amount of rain for the whole map: it sets how strong the returns are and how much
+they cover, and nothing shows in dry weather. Where they lie comes from a pattern over the world that drifts with the wind
+(`R3D_RainPicture`), the same on every machine, so it does not match what falls on the aircraft at that place.
 
 ## Moving map
 

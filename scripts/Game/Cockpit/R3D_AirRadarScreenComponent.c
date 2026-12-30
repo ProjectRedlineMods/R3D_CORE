@@ -7,8 +7,9 @@ class R3D_AirRadarScreenComponentClass : R3D_ScopeScreenComponentClass
 //! for the page (R3D_MFDPage, Ranges).
 //! Other aircraft, on every page of the canvas except m_sWeatherPage: a square is a contact, a circle a friend, with a line
 //! the way it flies. A diamond is the tracked one, filled when locked.
-//! Weather: the rain in the search area by its strength, black, green, yellow, red, magenta. The game has the same weather
-//! everywhere on the map, so the whole fan has one colour. Heavy rain hides what is behind it: blue.
+//! Weather: rain in the search area by its strength, black, green, yellow, red, magenta, and blue where heavy rain hides what
+//! is behind it. The game has one amount of rain for the whole map; R3D_RainPicture spreads it over an uneven pattern.
+//! Nothing shows while it does not rain.
 //! Text fields: {RADARMODE} OFF, STBY, SEARCH, TRACK, LOCK; {RADARCOUNT}; {RADARRAIN} mm an hour; and for the tracked one
 //! {RADARTGTBRG} degrees, {RADARTGTRNG} nautical miles, {RADARTGTALT} ft, {RADARTGTSPD} kt.
 class R3D_AirRadarScreenComponent : R3D_ScopeScreenComponent
@@ -24,6 +25,7 @@ class R3D_AirRadarScreenComponent : R3D_ScopeScreenComponent
 	protected R3D_AirRadarComponent m_Radar;
 	protected ref array<ref R3D_AirRadarBlip> m_aBlips = {};
 	protected float m_fBlipsAt = -1;	// world time of m_aBlips, s
+	protected ref array<ref R3D_RainPicture> m_aRain = {};	// one for each range in use
 
 	//------------------------------------------------------------------------------------------------
 	override protected void DrawPicture(IEntity owner, string slot, string page)
@@ -34,13 +36,17 @@ class R3D_AirRadarScreenComponent : R3D_ScopeScreenComponent
 			range = 10 * R3D_MFDPage.NAUTICAL_MILE;
 		bool weather = page == m_sWeatherPage;
 		PlaceFan(side);
+		vector nose = owner.VectorToParent(vector.Forward);
+		float heading = Math.Atan2(nose[0], nose[2]) * Math.RAD2DEG;
+		float sweep = GetSweep(side);
 		if (weather && m_Radar.IsWorking())
-			DrawRain(side, range);
+			RainAt(range).Draw(m_aCommands, m_fTime, GetRain(), owner.GetOrigin() - m_Radar.GetRainDrift(), heading, heading + sweep, side, m_fMidX, m_fMidY, m_fReach);
 		DrawFan(side, range);
+		HeadingMarks(side, heading);
 		if (!m_Radar.IsWorking())
 			return;
 		if (side < 180)
-			Ray(GetSweep(side), 0.05, 1, m_ScaleColor.PackToInt());
+			Ray(sweep, 0.05, 1, m_ScaleColor.PackToInt());
 		if (!weather)
 			DrawBlips(owner, range);
 	}
@@ -56,31 +62,16 @@ class R3D_AirRadarScreenComponent : R3D_ScopeScreenComponent
 		return rain * rain * MOST_RAIN;
 	}
 
-	//! 0: none worth showing
-	protected static int RainColor(float rain)
+	protected R3D_RainPicture RainAt(float range)
 	{
-		if (rain < 1)
-			return 0;
-		if (rain < 4)
-			return 0xFF00B030;
-		if (rain < 12)
-			return 0xFFE0D000;
-		if (rain < 50)
-			return 0xFFE01010;
-		return 0xFFE010D0;
-	}
-
-	protected void DrawRain(float side, float range)
-	{
-		float rain = GetRain();
-		int color = RainColor(rain);
-		if (color == 0)
-			return;
-		// what is left of the signal after so much rain: 20 nautical miles into heavy rain, 5 into the heaviest
-		float seen = Math.Clamp(240 / rain * R3D_MFDPage.NAUTICAL_MILE / range, 0, 1);
-		Sector(side, 0, seen, color);
-		if (seen < 1)
-			Sector(side, seen, 1, 0xFF1030C0);
+		foreach (R3D_RainPicture picture : m_aRain)
+		{
+			if (picture.m_fRange == range)
+				return picture;
+		}
+		R3D_RainPicture made = new R3D_RainPicture(range);
+		m_aRain.Insert(made);
+		return made;
 	}
 
 	//------------------------------------------------------------------------------------------------

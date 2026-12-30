@@ -32,6 +32,7 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 
 	protected static const float STEP = 0.1;	// seconds between pictures
 	protected static const int WHITE = 0xFFFFFFFF;
+	protected static const float LETTERS = 0.045;	// height as a part of the canvas
 
 	protected R3D_MFDComponent m_MFD;
 	protected ref array<ref R3D_ScopeScreen> m_aScopes = {};
@@ -146,22 +147,21 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 		}
 		else if (side > 30)
 		{
-			m_fReach = Math.Min(m_fReach, m_fSize * 0.46 / Math.Sin(side * Math.DEG2RAD));
+			m_fReach = Math.Min(m_fReach, m_fSize * 0.47 / Math.Sin(side * Math.DEG2RAD));
 		}
 	}
 
-	//! The search area as a fan, with dashed rings at half and full range and their distance in nautical miles
+	//! The search area as a fan, with four dashed rings and their distance in nautical miles
 	protected void DrawFan(float side, float range)
 	{
 		int color = m_ScaleColor.PackToInt();
-		Ring(1, side, range, color);
-		Ring(0.5, side, range, color);
+		for (int i = 1; i <= 4; i++)
+			Ring(i * 0.25, side, range, color);
 		if (side < 180)
 		{
 			Ray(-side, 0.05, 1, color);
 			Ray(side, 0.05, 1, color);
 		}
-		Ray(0, 0.97, 1.03, color);
 		Aircraft(m_fMidX, m_fMidY, 0, WHITE);
 	}
 
@@ -173,7 +173,33 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 		for (float a = -side; a < side; a += step * 2)
 			Arc(r, a, Math.Min(a + step, side), color);
 		float at = Math.Min(side, 150) * Math.DEG2RAD;
-		Text(RangeText(range * part), m_fMidX + Math.Sin(at) * r + m_fSize * 0.01, m_fMidY - Math.Cos(at) * r, color);
+		string text = RangeText(range * part);
+		// under the right edge of the fan, clear of it
+		float x = Math.Min(m_fMidX + Math.Sin(at) * r, m_fSize - text.Length() * LETTERS * 0.55 * m_fSize);
+		Text(text, x, m_fMidY - Math.Cos(at) * r + m_fSize * 0.02, color);
+	}
+
+	//! Compass marks outside the outer ring: every 10 degrees, the numbers of every 30 in tens, and a mark for the nose
+	protected void HeadingMarks(float side, float heading)
+	{
+		int color = m_ScaleColor.PackToInt();
+		for (int mark = 0; mark < 360; mark += 10)
+		{
+			float a = Math.Repeat(mark - heading + 180, 360) - 180;
+			if (Math.AbsFloat(a) > side)
+				continue;
+			if (mark % 30 != 0)
+			{
+				Ray(a, 1, 1.025, color);
+				continue;
+			}
+			Ray(a, 1, 1.05, color);
+			string text = R3D_AircraftFlightData.Pad(mark / 10, 2);
+			float r = m_fReach * 1.1;
+			Text(text, m_fMidX + Math.Sin(a * Math.DEG2RAD) * r - m_fSize * LETTERS * 0.55, m_fMidY - Math.Cos(a * Math.DEG2RAD) * r - m_fSize * LETTERS * 0.6, color);
+		}
+		array<float> nose = {m_fMidX, m_fMidY - m_fReach, m_fMidX - m_fSize * 0.018, m_fMidY - m_fReach - m_fSize * 0.035, m_fMidX + m_fSize * 0.018, m_fMidY - m_fReach - m_fSize * 0.035};
+		Fill(nose, WHITE);
 	}
 
 	//! In nautical miles, with a decimal only when it needs one
@@ -249,32 +275,6 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 		Line(v, 2, color, false);
 	}
 
-	//! Fills the area to each side of the nose between two parts of full range
-	protected void Sector(float side, float from, float to, int color)
-	{
-		// in slices, so that each is convex
-		float slices = Math.Max(Math.Ceil(side / 15), 1);
-		for (int i = 0; i < slices; i++)
-		{
-			float a = Math.Lerp(-side, side, i / slices);
-			float b = Math.Lerp(-side, side, (i + 1) / slices);
-			array<float> v = {};
-			ArcPoints(v, m_fReach * to, a, b);
-			if (from > 0)
-			{
-				array<float> inner = {};
-				ArcPoints(inner, m_fReach * from, b, a);
-				v.InsertAll(inner);
-			}
-			else
-			{
-				v.Insert(m_fMidX);
-				v.Insert(m_fMidY);
-			}
-			Fill(v, color);
-		}
-	}
-
 	//! A line away from the aircraft, from and to: parts of full range
 	protected void Ray(float angle, float from, float to, int color)
 	{
@@ -309,7 +309,7 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 		command.m_iColor = color;
 		command.m_Position = Vector(x, y, 0);
 		command.m_sText = text;
-		command.m_fSize = m_fSize * 0.045;
+		command.m_fSize = m_fSize * LETTERS;
 		command.m_iFontPropertiesId = 0;
 		m_aCommands.Insert(command);
 	}
