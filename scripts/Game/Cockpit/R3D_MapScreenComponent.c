@@ -162,6 +162,12 @@ class R3D_MapScreenComponent : R3D_ScopeScreenComponent
 	[Attribute("MapHolder", UIWidgets.EditBox, "Name of the FrameWidget the map goes into")]
 	protected string m_sHolder;
 
+	[Attribute("MapWash", UIWidgets.EditBox, "Name of a plain ImageWidget over the map that takes strength out of its colours. Leave out of the layout for none")]
+	protected string m_sWash;
+
+	[Attribute("0.25", UIWidgets.Slider, "How much of the map that image covers", "0 1 0.05")]
+	protected float m_fWash;
+
 	protected static const ResourceName LAYOUT = "{0651202E9F2646DE}UI/layouts/Map/Map.layout";
 
 	protected static const int BLACK = 0xFF000000;
@@ -197,6 +203,9 @@ class R3D_MapScreenComponent : R3D_ScopeScreenComponent
 			return;
 		}
 		m_bOpen = true;
+		Widget wash = m_MFD.GetScreenWidget(slot, m_sWash);
+		if (wash)
+			wash.SetOpacity(m_fWash);
 		atlas.R3D_ShowCockpit(view, owner.GetOrigin(), range * 2);
 		int color = m_ScaleColor.PackToInt();
 		Line(Corners(m_fMidX, m_fMidY, m_fReach * 0.5, 48, 0), 5, BLACK, true);
@@ -218,6 +227,12 @@ class R3D_MapScreenComponent : R3D_ScopeScreenComponent
 			return true;
 		ADM_AirplaneControllerComponent controller = R3D_CrewAccess.ControllerOf(owner);
 		return controller && controller.IsInCabin(player);	// on their feet
+	}
+
+	//! 0: the map as it is, 1: only the plain image
+	void SetWash(float part)
+	{
+		m_fWash = part;
 	}
 
 	//! The map widget of this screen, made the first time its page is up
