@@ -92,6 +92,7 @@ class R3D_AircraftCargoComponent : ScriptComponent
 		if (!slot || slot.GetAttachedEntity())
 			return false;
 		slot.AttachEntity(cargo);
+		HoldStill(cargo, true);
 		m_CargoId = RplComponent.Cast(cargo.FindComponent(RplComponent)).Id();
 		Replication.BumpMe();
 		Watch();
@@ -113,7 +114,8 @@ class R3D_AircraftCargoComponent : ScriptComponent
 		if (cargo)
 		{
 			slot.DetachEntity(true);
-			//GetGame().GetCallqueue().CallLater(FileResources, 200, false, cargo);
+			HoldStill(cargo, false);
+			GetGame().GetCallqueue().CallLater(FileResources, 200, false, cargo);
 		}
 		if (m_CargoId.IsValid())
 		{
@@ -124,9 +126,22 @@ class R3D_AircraftCargoComponent : ScriptComponent
 		return cargo;
 	}
 
-	//! Server: supplies are found by where the game has them on file, and it files a load that stands fast in a hold as
-	//! one that never moves. Out of the hold it is filed again, and followed from then on.
-	protected static void FileResources(IEntity cargo)
+	//! Every machine: the load's own body rests while the slot carries it. Left on, it goes on falling by itself between
+	//! two frames, ever faster, and meets the ground below at that speed.
+	protected static void HoldStill(IEntity cargo, bool still)
+	{
+		if (!cargo || !cargo.GetPhysics())
+			return;
+		Physics ph = cargo.GetPhysics();
+		if (still)
+			ph.ChangeSimulationState(SimulationState.COLLISION);
+		else
+			ph.ChangeSimulationState(SimulationState.SIMULATION);
+	}
+
+	//! Server: arsenals and trucks find supplies by where the game has them on file, and the file does not follow a load
+	//! out of a hold and down on a canopy. Called when it is let go and when it has landed.
+	static void FileResources(IEntity cargo)
 	{
 		SCR_ResourceGrid grid = GetGame().GetResourceGrid();
 		if (!cargo || !grid)
@@ -297,9 +312,13 @@ class R3D_AircraftCargoComponent : ScriptComponent
 		{
 			SlideBack();
 			slot.DetachEntity(true);
+			HoldStill(have, false);
 		}
 		if (want)
+		{
 			slot.AttachEntity(want);
+			HoldStill(want, true);
+		}
 		CargoChanged();
 	}
 

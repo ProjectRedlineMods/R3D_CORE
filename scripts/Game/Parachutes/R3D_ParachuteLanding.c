@@ -346,6 +346,8 @@ class R3D_ParachuteLanding : R3D_ParachuteBoarding
 		R3D_CargoRiggingComponent rig = CargoRig();
 		if (rig)
 			rig.SetRig(R3D_ECargoRig.LANDED);
+		if (!m_bJumper && GetLoad())
+			GetGame().GetCallqueue().CallLater(R3D_AircraftCargoComponent.FileResources, 1000, false, GetLoad());
 		// cleaned up shortly after the collapse has finished
 		GetGame().GetCallqueue().Remove(RemoveCanopy);
 		GetGame().GetCallqueue().CallLater(RemoveCanopy, (Math.Max(m_fCollapseTime, 0) + m_fRemoveDelay) * 1000);

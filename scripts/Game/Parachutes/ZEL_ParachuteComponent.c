@@ -407,9 +407,9 @@ class ZEL_ParachuteComponent : R3D_ParachuteLanding
 
 		// landed: near the ground, or (a roof, a mast) not coming down any more
 		bool low = HeightAboveGround() < m_fLandHeight;
-		// cargo comes down up to 15 m/s: within the next step or two counts as down
+		// cargo comes down up to 15 m/s: within the next frame or two counts as down, or it hits the ground at full speed at a low frame rate
 		if (!m_bJumper && v[1] < 0)
-			low = HeightAboveGround() < Math.Max(m_fLandHeight, -v[1] * 0.03);
+			low = HeightAboveGround() < Math.Max(m_fLandHeight, -v[1] * Math.Clamp(timeSlice * 2, 0.03, 0.3));
 		// launched: not down before the push has begun, nor while going up (a parked aircraft's seat is near the ground);
 		// launched downwards out of an inverted aircraft, the ground counts at once
 		if (m_fLaunchTime > 0 && !m_bLaunchStarted)
