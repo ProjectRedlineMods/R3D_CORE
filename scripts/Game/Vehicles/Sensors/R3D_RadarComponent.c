@@ -215,14 +215,6 @@ class R3D_RadarComponent : ScriptComponent
 
 	protected void Scan(float now)
 	{
-		for (int i = m_aContacts.Count() - 1; i >= 0; i--)
-		{
-			// the tracked one stays known as long as it is tracked
-			if (m_aContacts[i] == m_Tracked && R3D_RadarTargets.IsThere(m_Tracked.m_Target))
-				continue;
-			if (!R3D_RadarTargets.IsThere(m_aContacts[i].m_Target) || now - m_aContacts[i].m_fLastSeen > m_fMemory)
-				m_aContacts.RemoveOrdered(i);
-		}
 		float strength;
 		foreach (IEntity target : R3D_RadarTargets.GetAll())
 		{
@@ -231,6 +223,15 @@ class R3D_RadarComponent : ScriptComponent
 				R3D_RadarWarning.Report(target, GetOwner(), R3D_ERadarWarning.SEARCH, strength, m_fScanTime + 1);
 			if (found)
 				Found(target, now);
+		}
+		// after the search, so that one found again stays the same contact
+		for (int i = m_aContacts.Count() - 1; i >= 0; i--)
+		{
+			// the tracked one stays known as long as it is tracked
+			if (m_aContacts[i] == m_Tracked && R3D_RadarTargets.IsThere(m_Tracked.m_Target))
+				continue;
+			if (!R3D_RadarTargets.IsThere(m_aContacts[i].m_Target) || now - m_aContacts[i].m_fLastSeen > m_fMemory)
+				m_aContacts.RemoveOrdered(i);
 		}
 	}
 
