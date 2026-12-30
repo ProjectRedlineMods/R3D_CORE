@@ -125,6 +125,17 @@ The three voice clips are generated with [Piper](https://github.com/OHF-Voice/pi
 
 `R3D_CondensationComponent` shows vapour over the wings and trails off the wingtips when the main wing lifts hard, more of it in rain, fog and cloud. Each player's machine works it out from its own copy of the flight, so nothing is sent. List the places in `m_aSources`: usually `R3D_Vapour_Wing.ptc` over each wing and `R3D_Vapour_Tip.ptc` at each tip (both in `Particles/Vehicle/`), each with its position in model space, the wing's tilt (`m_fRoll`) and the lift pressure in kPa where the vapour starts (`m_fStart`) and is strongest (`m_fFull`). `-r3dDamp 1` on the command line makes the air fully damp for a test.
 
+### Blackout in hard turns
+
+`R3D_PilotGComponent` dims the sight of the player aboard from the edges inwards as the load factor rises. When all sight is gone the pilot passes out: the screen is dark and stick and pedals go back to the trimmed position, until the pilot comes round after a time drawn anew each time. The numbers behind it are in `R3D_PilotGModel`. It runs on that player's own machine, nothing is sent, and AI pilots are not affected. Its values belong to the aircraft:
+
+| Value | What it does |
+|---|---|
+| `m_fProtection` | g added to every limit: 0 for a relaxed person sitting upright, up to 1 for an anti-G suit, 3 to 4 for a trained pilot |
+| `m_fEarlier` | Sight starts to fade this many g sooner; the g that takes all of it stays the same |
+| `m_fSlower` | Times as long until sight is gone |
+| `m_fOutShortest`, `m_fOutLongest` | Seconds passed out, 8 and 12 by default |
+
 ## 3. Join the shared systems
 
 Each is a modded class in your mod that calls `super`, so the lists of several mods add up.
