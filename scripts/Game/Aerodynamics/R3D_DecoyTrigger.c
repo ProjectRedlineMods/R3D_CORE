@@ -34,23 +34,31 @@ class R3D_DecoyTrigger
 	}
 
 	//------------------------------------------------------------------------------------------------
+	protected float Read(string action)
+	{
+		InputManager input = GetGame().GetInputManager();
+		if (!input)
+			return 0;
+		return input.GetActionValue(action);
+	}
+
+	//------------------------------------------------------------------------------------------------
 	//! Each frame while the player flies, and before every use of the trigger. firing: the player's trigger is held already.
 	//! True once per press when the throttle has to go back to lever.
 	bool Update(bool firing, out float lever)
 	{
-		InputManager input = GetGame().GetInputManager();
-		if (!m_Decoys || !input)
+		if (!m_Decoys)
 			return false;
 		float now = Now();
 		if (m_bBlocksFire)
 		{
-			if (input.GetActionValue(ACTION_FIRE) > 0.5)
+			if (Read(ACTION_FIRE) > 0.5)
 				m_fFireLast = now;
 			else if (now - m_fFireLast > GAP)
 				m_bBlocksFire = false;
 		}
 
-		bool pressed = input.GetActionValue(ACTION) > 0.5;
+		bool pressed = Read(ACTION) > 0.5;
 		bool begins = pressed && !m_bPressed;
 		m_bPressed = pressed;
 		if (!begins || m_Decoys.GetMode() != R3D_EDecoyMode.MANUAL || IsMenuOpen())
