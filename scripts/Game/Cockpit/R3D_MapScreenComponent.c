@@ -4,6 +4,8 @@ modded class SCR_MapEntity
 {
 	protected static const ResourceName R3D_CONFIG = "{A786DD4868598F15}Configs/Map/MapPlain.conf";
 
+	protected static const float R3D_NAME_SCALE = 0.55;
+
 	protected ref MapConfiguration m_R3DConfig;
 	protected bool m_bR3DCockpit;
 	protected IEntity m_R3DUser;	// aircraft it is shown in
@@ -27,6 +29,7 @@ modded class SCR_MapEntity
 				return false;
 			MapConfiguration config = new MapConfiguration();
 			SetupLayersAndProps(config, source);
+			R3D_ScaleNames(config);
 			m_R3DConfig = config;
 		}
 		R3D_SetIcons(m_R3DConfig);
@@ -36,6 +39,22 @@ modded class SCR_MapEntity
 		m_bR3DCockpit = true;
 		m_bR3DUsed = true;
 		return true;
+	}
+
+	//! Names in a size for a small screen. The configuration is this map's own copy.
+	protected void R3D_ScaleNames(MapConfiguration config)
+	{
+		if (!config.DescriptorDefsConfig || !config.DescriptorDefsConfig.m_aDescriptorDefaults)
+			return;
+		foreach (SCR_DescriptorDefaultsBase defaults : config.DescriptorDefsConfig.m_aDescriptorDefaults)
+		{
+			SCR_DescriptorDefText name = SCR_DescriptorDefText.Cast(defaults);
+			if (name)
+				name.m_fTextSize = name.m_fTextSize * R3D_NAME_SCALE;
+			SCR_DescriptorDefIconText icon = SCR_DescriptorDefIconText.Cast(defaults);
+			if (icon)
+				icon.m_fTextSize = icon.m_fTextSize * R3D_NAME_SCALE;
+		}
 	}
 
 	//! Icons and their sizes are the same for every map in the game, and the game sets them only when it loads a configuration
@@ -129,6 +148,8 @@ class R3D_MapScreenComponent : R3D_ScopeScreenComponent
 
 	protected static const ResourceName LAYOUT = "{0651202E9F2646DE}UI/layouts/Map/Map.layout";
 
+	protected static const int BLACK = 0xFF000000;
+
 	protected ref map<string, CanvasWidget> m_mMaps = new map<string, CanvasWidget>();	// by slot; null when it did not load
 	protected bool m_bOpen;
 
@@ -142,6 +163,13 @@ class R3D_MapScreenComponent : R3D_ScopeScreenComponent
 		m_fMidY = m_fSize * 0.5;
 		m_fReach = m_fSize * 0.5;
 		CanvasWidget view = GetMap(slot);
+		if (!IsInside(owner))
+		{
+			if (view)
+				view.SetVisible(false);
+			OnNothingShown();
+			return;
+		}
 		SCR_MapEntity atlas = SCR_MapEntity.GetMapInstance();
 		bool open = view && atlas && atlas.R3D_OpenCockpit(owner);
 		if (view)
@@ -154,17 +182,25 @@ class R3D_MapScreenComponent : R3D_ScopeScreenComponent
 		m_bOpen = true;
 		atlas.R3D_ShowCockpit(view, owner.GetOrigin(), range * 2);
 		int color = m_ScaleColor.PackToInt();
+		Line(Corners(m_fMidX, m_fMidY, m_fReach * 0.5, 48, 0), 5, BLACK, true);
 		Line(Corners(m_fMidX, m_fMidY, m_fReach * 0.5, 48, 0), 2, color, true);
-		Text(RangeText(range * 0.5), m_fMidX + m_fReach * 0.37, m_fMidY - m_fReach * 0.42, color);
+		Text(RangeText(range * 0.5), m_fMidX + m_fReach * 0.37, m_fMidY - m_fReach * 0.42, BLACK);
 		vector nose = owner.VectorToParent(vector.Forward);
-		Aircraft(m_fMidX, m_fMidY, Math.Atan2(nose[0], nose[2]) * Math.RAD2DEG, color);
+		float turn = Math.Atan2(nose[0], nose[2]) * Math.RAD2DEG;
+		Aircraft(m_fMidX, m_fMidY, turn, BLACK, 0.047, 12);
+		Aircraft(m_fMidX, m_fMidY, turn, WHITE, 0.04, 6);
 	}
 
-	//! Only for a player inside: two aircraft side by side can't show different places
-	override protected bool IsMyPage(string page)
+	//! The map is only for a player in a seat or standing inside: two aircraft side by side can't show different places
+	protected bool IsInside(IEntity owner)
 	{
 		IEntity player = SCR_PlayerController.GetLocalControlledEntity();
-		return player && player.GetRootParent() == GetOwner().GetRootParent();
+		if (!player)
+			return false;
+		if (player.GetRootParent() == owner.GetRootParent())
+			return true;
+		ADM_AirplaneControllerComponent controller = R3D_CrewAccess.ControllerOf(owner);
+		return controller && controller.IsInCabin(player);	// on their feet
 	}
 
 	//! The map widget of this screen, made the first time its page is up

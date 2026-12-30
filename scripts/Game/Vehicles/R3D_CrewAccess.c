@@ -178,7 +178,7 @@ class R3D_CrewAccess
 			role = R3D_ECrewRole.ABOARD;
 		}
 		BaseCompartmentSlot seat = SeatIn(aircraft, user);
-		if (PilotCompartmentSlot.Cast(seat))
+		if (IsPilot(aircraft, user))
 			return "";
 		if (role == R3D_ECrewRole.PILOT)
 			return "#R3D-UI_PilotsOnly";
@@ -189,7 +189,9 @@ class R3D_CrewAccess
 				return "";
 			return "#R3D-UI_OnlyFromInsideTheAircraft";
 		}
-		if (role == R3D_ECrewRole.ABOARD || !controller || controller.IsCrewSeat(seat))
+		if (role == R3D_ECrewRole.ABOARD)
+			return "";
+		if (!IsCargo(seat.GetOwner()) && (!controller || controller.IsCrewSeat(seat)))
 			return "";
 		return "#R3D-UI_CrewOnly";
 	}

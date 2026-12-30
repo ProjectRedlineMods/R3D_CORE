@@ -223,6 +223,8 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 		{
 			foreach (R3D_MFDScreen s : m_aScreens)
 			{
+				if (s.m_wRT && s.m_Screen && m_bAttached && m_bDrawing)
+					s.m_wRT.RemoveRenderTarget(s.m_Screen);
 				if (s.m_wRoot)
 					s.m_wRoot.RemoveFromHierarchy();
 				s.m_wRoot = null;

@@ -58,10 +58,11 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
 		m_fTime += timeSlice;
-		if (m_fTime < m_fNext && !IsPageNew())
+		bool drawing = m_MFD.IsDrawing();
+		if (m_fTime < m_fNext && !(drawing && IsPageNew()))
 			return;
 		m_fNext = m_fTime + STEP;
-		if (!m_MFD.IsDrawing())
+		if (!drawing)
 		{
 			OnNothingShown();
 			return;
@@ -73,8 +74,18 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 			scope.m_iPage = m_MFD.GetShownPage(scope.m_sSlot);
 			if (!scope.m_wCanvas)
 				scope.m_wCanvas = CanvasWidget.Cast(m_MFD.GetScreenWidget(scope.m_sSlot, m_sCanvas));	// null until the screens are set up
-			if (!scope.m_wCanvas || !scope.m_wCanvas.IsVisibleInHierarchy())
+			if (!scope.m_wCanvas)
 				continue;
+			if (!scope.m_wCanvas.IsVisibleInHierarchy())
+			{
+				// another page, or no power: nothing old may show when it comes back
+				if (!scope.m_aCommands.IsEmpty())
+				{
+					scope.m_aCommands.Clear();
+					scope.m_wCanvas.SetDrawCommands(scope.m_aCommands);
+				}
+				continue;
+			}
 			string page = m_MFD.GetPageName(scope.m_sSlot, scope.m_iPage);
 			if (!IsMyPage(page))
 				continue;
@@ -171,16 +182,16 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 		return miles.ToString(-1, decimals);
 	}
 
-	//! The aircraft seen from above. turn: degrees to the right
-	protected void Aircraft(float x, float y, float turn, int color)
+	//! The aircraft seen from above. turn: degrees to the right, size: half its length as a part of the canvas, width: of the lines
+	protected void Aircraft(float x, float y, float turn, int color, float size = 0.028, float width = 4)
 	{
-		float s = m_fSize * 0.028;
+		float s = m_fSize * size;
 		array<float> body = {0, -1, 0, 0.9};
 		array<float> wing = {-0.9, -0.1, 0.9, -0.1};
 		array<float> tail = {-0.4, 0.8, 0.4, 0.8};
-		Line(Turned(body, x, y, s, turn), 4, color, false);
-		Line(Turned(wing, x, y, s, turn), 4, color, false);
-		Line(Turned(tail, x, y, s, turn), 4, color, false);
+		Line(Turned(body, x, y, s, turn), width, color, false);
+		Line(Turned(wing, x, y, s, turn), width, color, false);
+		Line(Turned(tail, x, y, s, turn), width, color, false);
 	}
 
 	protected array<float> Turned(array<float> shape, float x, float y, float size, float turn)
