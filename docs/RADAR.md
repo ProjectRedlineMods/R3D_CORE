@@ -1,4 +1,4 @@
-# Ground radar and radar warning (Arma Reforger, Enfusion)
+# Radar and radar warning (Arma Reforger, Enfusion)
 
 A radar searches for aircraft, can track one and lock on to it. An aircraft with a warning receiver tells its pilot that this
 is happening. The server decides everything. Contacts and locks stay on the server: a player's game only gets what the receiver
@@ -87,3 +87,42 @@ the nearer the middle.
 
 For anything else, the signals `RadarWarning` (level), `RadarWarningSide` (degrees from the nose, right positive) and
 `RadarWarningStrength` follow the most urgent source on the pilot's machine, and `GetSigns()` lists the eight most urgent.
+
+## Radar carried by an aircraft
+
+`R3D_AirRadarComponent` is the same radar for an aircraft: it finds other aircraft ahead, and their warning receivers hear it. The
+server decides what it finds. Core has no aircraft with one; each aircraft's own mod adds it with its own values.
+
+1. `R3D_AirRadarComponent`: range for a target of size 1, search area to each side and up and down, seconds between scans. It works
+   with electrical power only. **Level** keeps the search area on the horizon in a bank. **Look Down** is the part of its range left
+   for a target with ground behind it. Lock Time 0 makes it search only; above 0 the crew can track and lock one contact.
+2. `R3D_AirRadarAction`, one in each action context: on and off, next target, drop target.
+   With `m_sSlot` set, the switch works only while that screen shows one of the pages in `m_sPage`.
+3. `R3D_AirRadarScreenComponent`: draws on a page of `R3D_MFDComponent` screens. Put a square `CanvasWidget` named `RadarScope`,
+   not visible, in the screen's layout and list it in `m_sShow` of the radar page. Text fields for the page: `{RADARMODE}`,
+   `{RADARCOUNT}`, `{RADARRAIN}` mm an hour, and for the tracked contact `{RADARTGTBRG}`, `{RADARTGTRNG}` nautical miles, `{RADARTGTALT}` ft, `{RADARTGTSPD}` kt.
+
+4. Ranges: list them in nautical miles in `m_sRanges` of the page (`"5 10 20"`) and add `R3D_MFDRangeAction` for longer (`m_iStep` 1) and
+   shorter (-1), with the slot of the screen. Every screen keeps its own range for each page, the same for every player who looks at it.
+   Pages with the same `m_sRangeKey` share theirs.
+
+The page named in `m_sWeatherPage` (`WEATHER`) shows rain instead of aircraft: black, green, yellow, red, magenta by its strength, and blue
+where heavy rain hides what is behind it. The game has one amount of rain for the whole map: it sets how strong the returns are and how much
+they cover, and nothing shows in dry weather. Where they lie comes from a pattern over the world that drifts with the wind
+(`R3D_RainPicture`), the same on every machine, so it does not match what falls on the aircraft at that place.
+
+## Moving map
+
+`R3D_MapScreenComponent` shows the game's own map on a page, north up, with the aircraft in the middle. In the screen's layout it needs a
+`FrameWidget` named `MapHolder` and over it a square `CanvasWidget` (`m_sCanvas`) with the same middle, both not visible and listed in `m_sShow`
+of the page. The game has one map with one part of it in view: give the map pages of all screens the same `m_sRangeKey`. While
+the player has the normal map open, the page shows NO MAP. Only players inside the aircraft see the map. A plain
+`ImageWidget` named `MapWash` over the map, listed in `m_sShow` too, takes strength out of its colours by `m_fWash`. For another picture on the same kind of screen, extend `R3D_ScopeScreenComponent`.
+
+On the radar page: a square is a contact, a ring one that answered as a friend (**Asks Friends**), the line shows where it flies, a diamond
+is the tracked one, filled when locked.
+
+Only the machines of the players in its pilot seats get the contacts, so both pilots see the same picture: at most 16, 8 bytes each, after
+a scan that changed something, and the tracked one twice a second. Everything goes again every 12 s, for a machine that missed it. The places are rounded to 32 m, heights to 25 m.
+
+By script on the server: `SetOn()`, `ChooseNext()`, `DropChosen()`, `GetContacts()`, `GetTracked()`, `GetLocked()`.
