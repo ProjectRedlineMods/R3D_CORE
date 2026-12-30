@@ -402,6 +402,42 @@ class ADM_AirplaneInput : ScriptComponent
 		m_MouseMark.Show(Vector(m_RollStick.m_fMouse, m_PitchStick.m_fMouse, 0), pullSign);
 	}
 
+	static const float RELEASE_TIME = 0.5;	// s from the stick let go to its trimmed position, and back to the pilot's hand
+	protected float m_fGrip = 1;			// 1 the pilot holds the stick, 0 let go
+	protected R3D_PilotGComponent m_PilotG;
+
+	//! A blacked out pilot lets go of stick and pedals: they return to the trimmed position until the pilot comes round
+	protected void ReleaseStick(float timeSlice)
+	{
+		if (!m_PilotG)
+			m_PilotG = R3D_PilotGComponent.Cast(GetOwner().FindComponent(R3D_PilotGComponent));
+		if (!m_PilotG)
+			return;
+		if (m_PilotG.IsBlackedOut())
+			m_fGrip = Math.Max(0, m_fGrip - timeSlice / RELEASE_TIME);
+		else if (m_PitchStick.m_bAnalog)
+			m_fGrip = Math.Min(1, m_fGrip + timeSlice / RELEASE_TIME);
+		else
+			m_fGrip = 1;	// keys move the stick gradually themselves, and the stall limit needs its stick unchanged
+		if (m_fGrip >= 1 || IsAutopilotEngaged())
+			return;
+		if (m_fGrip <= 0)
+		{
+			// a pilot who comes round starts with the stick in the middle, also with a key still held, and the stall limit
+			// has not taken the pull nobody made for a margin
+			m_PitchStick.Reset();
+			m_RollStick.Reset();
+			m_StallGuard.Reset();
+			m_fAileronInput = 0;
+			m_fElevatorInput = 0;
+			m_fRudderInput = 0;
+			return;
+		}
+		m_fAileronInput *= m_fGrip;
+		m_fElevatorInput *= m_fGrip;
+		m_fRudderInput *= m_fGrip;
+	}
+
 	//! Each frame a player flies: the stick from what they press
 	protected void UpdateStick(InputManager inputManager, float timeSlice)
 	{
@@ -1255,7 +1291,11 @@ class ADM_AirplaneInput : ScriptComponent
 		if (simOwner)
 			HandOverTrim(inputManager, active, gained);
 		if (inputManager && active && simOwner)
-			UpdateStick(inputManager, timeSlice);
+		{
+			if (m_fGrip > 0)
+				UpdateStick(inputManager, timeSlice);
+			ReleaseStick(timeSlice);
+		}
 		if (active || m_MouseMark)
 			UpdateMouseMark(active && simOwner && !IsAutopilotEngaged());
 		UpdateTrimSwitches(inputManager, active && simOwner, timeSlice);
