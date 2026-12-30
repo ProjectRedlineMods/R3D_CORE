@@ -497,7 +497,18 @@ class R3D_AutopilotTakeoff : R3D_AutopilotRoute
 		if (kmh > 60)
 			steerLim = 0.25;
 		float steer = Math.Clamp(e * 0.05, -steerLim, steerLim) * m_iYawRightSign;
-		float rudder = Math.Clamp(e * 0.08, -1, 1) * m_iYawRightSign;
+		float rudderBefore = m_fRudderNow;
+		// the steady swing the propellers give is learnt on the run and carried on into the climb, instead of waiting for
+		// the aircraft to drift far enough off the centreline
+		if (m_eTakeoffPhase == R3D_ETakeoffPhase.LINEUP || m_eTakeoffPhase == R3D_ETakeoffPhase.RUNUP || m_eTakeoffPhase == R3D_ETakeoffPhase.REJECTED)
+			m_fRudderTrim = 0;
+		else if (kmh > 60 && m_eTakeoffPhase != R3D_ETakeoffPhase.CLIMB)
+			UpdateRudderTrim(e, m_fRudderNow, timeSlice);
+		m_fRudderNow = Math.Clamp(e * 0.08 + m_fRudderTrim, -1, 1);
+		float wantBank = 0;
+		if (m_fRudderTrimRate > 0 && m_eTakeoffPhase == R3D_ETakeoffPhase.CLIMB)
+			wantBank = ClimbOutLine(owner, vel, roll, e, rudderBefore, timeSlice);
+		float rudder = m_fRudderNow * m_iYawRightSign;
 
 		float throttleTarget = 1;
 		float brake = 0;
@@ -599,10 +610,10 @@ class R3D_AutopilotTakeoff : R3D_AutopilotRoute
 
 		// the pull of an uneven load is learnt from lift-off on, and carried on into the flight code
 		if (m_eTakeoffPhase == R3D_ETakeoffPhase.CLIMB)
-			UpdateAileronTrim(-roll, TRIM_CLIMB_RATE, m_fWheelAGL > 0.3, timeSlice);	// (not while settled back on the wheels)
+			UpdateAileronTrim(wantBank - roll, TRIM_CLIMB_RATE, m_fWheelAGL > 0.3, timeSlice);	// (not while settled back on the wheels)
 		else
 			m_fAileronTrim = 0;
-		float aileron = Math.Clamp(-roll * m_fRollGain + m_fAileronTrim - m_fRollRate * m_fRollDamping, -m_fMaxAileron, m_fMaxAileron);
+		float aileron = Math.Clamp((wantBank - roll) * m_fRollGain + m_fAileronTrim - m_fRollRate * m_fRollDamping, -m_fMaxAileron, m_fMaxAileron);
 		float k = 1;
 		if (m_fStickSmoothing > 0)
 			k = Math.Clamp(timeSlice / m_fStickSmoothing, 0, 1);
@@ -622,6 +633,26 @@ class R3D_AutopilotTakeoff : R3D_AutopilotRoute
 		m_Input.SetPilotBrakes(brake, parking);
 		return true;
 	}
+
+	//! Initial climb with a learnt rudder: the pedals keep the nose into the airflow (in a crosswind it turns upwind by
+	//! itself), and a small bank brings the flight path back to the runway line. aimOff: the point on the line ahead is
+	//! this far right of the nose, degrees. Returns the bank, degrees, + right.
+	protected float ClimbOutLine(IEntity owner, vector vel, float roll, float aimOff, float rudderBefore, float timeSlice)
+	{
+		float swing = SwingNow(owner, vel, roll);
+		bool taws = m_Taws && m_Taws.OverridesInput(ADM_InputType.Elevator);
+		if (!taws && Math.AbsFloat(roll) < 45 && (!m_Sim || m_Sim.GetStallMargin() > 1.5))
+			UpdateRudderTrim(swing, rudderBefore, timeSlice);
+		m_fRudderNow = Slew(rudderBefore, Math.Clamp(m_fRudderTrim + swing * SLIP_RUDDER, -1, 1), timeSlice);
+		vector way = vel;
+		way[1] = 0;	// (only the direction along the ground counts, as for the aim point)
+		way = owner.VectorToLocal(way);
+		if (way[2] < 20)
+			return 0;
+		float pathOff = aimOff - Math.Atan2(way[0], way[2]) * Math.RAD2DEG;
+		return Math.Clamp(pathOff * 1.5, -CLIMB_OUT_BANK, CLIMB_OUT_BANK) * Math.Clamp((m_fWheelAGL - 3) / 7, 0, 1);
+	}
+	protected static const float CLIMB_OUT_BANK = 5;	// degrees, close to the ground
 
 	//! Rotation and initial climb: the nose moved toward the target pitch at a steady rate (at most ROTATE_RATE deg/s),
 	//! the elevator that holds it learnt as it goes (m_fInitialClimbTrim) and carried on from the rotation into the

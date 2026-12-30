@@ -733,6 +733,7 @@ class R3D_AutopilotLanding : R3D_AutopilotTaxi
 		m_fElevatorHand = Math.Clamp(m_fElevator + m_fPitchRate * m_fPitchDamping, -m_fMaxPush, 1);	// flight takes the damping off again
 		m_fAileronHand = Math.Clamp(m_fAileron + m_fRollRate * m_fRollDamping, -m_fMaxAileron, m_fMaxAileron);
 		m_fAileronTrim = 0;	// on the wheels: learnt afresh if it flies again
+		m_fRudderTrim = Slew(m_fRudderTrim, 0, 0.3 * timeSlice);	// let go gently, the power is off
 
 		// steer at a point on the centreline ahead
 		vector dir, right;
@@ -749,7 +750,7 @@ class R3D_AutopilotLanding : R3D_AutopilotTaxi
 		// full nose wheel up to 60 km/h, less and less to a quarter at 200
 		float steerLim = Math.Clamp(1 - (kmh - 60) / 140 * 0.75, 0.25, 1);
 		float steer = Math.Clamp(e * 0.05 + m_fRolloutSteerTrim - m_fTurnRate * m_fRolloutSteerDamping, -steerLim, steerLim) * m_iYawRightSign;
-		float rudder = Math.Clamp(e * m_fRolloutRudderGain + m_fRolloutSteerTrim * 2 - m_fTurnRate * m_fYawDamping, -1, 1) * m_iYawRightSign;
+		float rudder = Math.Clamp(e * m_fRolloutRudderGain + m_fRolloutSteerTrim * 2 + m_fRudderTrim - m_fTurnRate * m_fYawDamping, -1, 1) * m_iYawRightSign;
 
 		// idle on touchdown, reverse once the nose is down, idle again when slow; brakes after the nose is down
 		float throttleTarget = 0;
@@ -777,6 +778,12 @@ class R3D_AutopilotLanding : R3D_AutopilotTaxi
 			spool = 2;
 		m_fThrottle = Slew(m_fThrottle, throttleTarget, spool * timeSlice);
 
+		if (m_fRudderTrimRate > 0)
+		{
+			// (carries on from the flare's pedals)
+			m_fRudderNow = Slew(m_fRudderNow, rudder * m_iYawRightSign, 2 * timeSlice);
+			rudder = m_fRudderNow * m_iYawRightSign;
+		}
 		m_Input.SetPilotControls(m_fAileron * m_iRollRightSign, m_fElevator * m_iPullSign, rudder);
 		m_Input.SetPilotThrust(m_fThrottle);
 		m_Input.SetPilotSteer(steer);

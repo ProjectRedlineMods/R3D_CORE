@@ -588,9 +588,9 @@ class ADM_AirplaneInput : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	protected bool m_bAutopilotFlew;
 
-	//! Each frame where the aircraft is simulated. The autopilot steers without the trim and holds the elevator and the
-	//! ailerons itself. When a player takes over in the air, what it held in straight flight becomes the trim: the nose
-	//! would drop (or rise) if the stick simply went back to neutral.
+	//! Each frame where the aircraft is simulated. The autopilot steers without the trim and holds the elevator, the
+	//! ailerons and (m_fRudderTrimRate) the rudder itself. When a player takes over in the air, what
+	//! it held in straight flight becomes the trim: the nose would drop (or rise) if the stick simply went back to neutral.
 	protected void HandOverTrim(InputManager inputManager, bool playerFlies, bool gained)
 	{
 		bool engaged = IsAutopilotEngaged();
@@ -601,8 +601,23 @@ class ADM_AirplaneInput : ScriptComponent
 		GetControlSurfaces(surfaces);
 		foreach (ADM_ControlSurface surface : surfaces)
 			surface.m_bAutopilot = engaged;
-		float elevator, aileron;
-		if (engaged || gained || !playerFlies || !inputManager || !IsClearOfGround() || !m_Autopilot.GetHeldTrim(elevator, aileron))
+		if (engaged || gained || !playerFlies || !inputManager)
+			return;
+		float elevator, aileron, rudder;
+		bool holdsRudder = m_Autopilot.GetHeldRudder(rudder);
+		if (holdsRudder)
+			m_fRudderInput = Math.Clamp(inputManager.GetActionValue("R3D_AirplaneRudder"), -1, 1);
+		if (!IsClearOfGround())
+			return;
+		if (holdsRudder)
+		{
+			foreach (ADM_ControlSurface pedals : surfaces)
+			{
+				if (pedals.m_Type == ADM_InputType.Rudder)
+					pedals.SetTrim(rudder);
+			}
+		}
+		if (!m_Autopilot.GetHeldTrim(elevator, aileron))
 			return;
 		foreach (ADM_ControlSurface trimmed : surfaces)
 		{
@@ -644,6 +659,31 @@ class ADM_AirplaneInput : ScriptComponent
 			if (surface.m_Type == type)
 				surface.MoveTrim(step, ADM_ControlSurface.TRIM_SWITCH_TIME);
 		}
+	}
+
+	//! Rudder angle now, trim and pedals, as a share of the limit on its side, -1..1 in the direction of the pedals' input
+	float GetRudderShare()
+	{
+		if (!IsClearOfGround())
+			return 0;
+		array<ADM_ControlSurface> surfaces = {};
+		GetControlSurfaces(surfaces);
+		foreach (ADM_ControlSurface surface : surfaces)
+		{
+			if (surface.m_Type != ADM_InputType.Rudder)
+				continue;
+			float angle = surface.GetAngle();
+			float limit = surface.m_fMaxAngle;
+			if (angle < 0)
+				limit = surface.m_fMinAngle;
+			if (limit == 0)
+				return 0;
+			float share = Math.AbsFloat(angle / limit);
+			if ((angle < 0) != surface.m_bInvertInput)
+				share = -share;
+			return share;
+		}
+		return 0;
 	}
 
 	//! Trimmed angle now as a share of the limit on its side, -1..1 (0: neutral or no such surface). Where the aircraft is

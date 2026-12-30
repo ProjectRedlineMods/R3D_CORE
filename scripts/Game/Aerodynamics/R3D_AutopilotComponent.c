@@ -90,7 +90,7 @@ class R3D_AutopilotComponent : R3D_AutopilotLanding
 	[Attribute("0.3", UIWidgets.EditBox, "Fastest throttle movement, full travel a second", category: "Smoothing")]
 	protected float m_fThrottleSlew;
 
-	[Attribute("0", desc: "AIM dive: rudder (0..1) per degree of sideslip, to fly the nose along the flight path (no crab onto the target). 0: no rudder", category: "Aim")]
+	[Attribute("0", desc: "AIM dive: rudder (0..1) per degree of sideslip, to fly the nose along the flight path (no crab onto the target). 0: no rudder for this", category: "Aim")]
 	protected float m_fAimRudderGain;
 
 	[Attribute("3", UIWidgets.EditBox, "Fastest drop of the terrain floor once past high ground, m/s", category: "Terrain")]
@@ -254,6 +254,9 @@ class R3D_AutopilotComponent : R3D_AutopilotLanding
 
 		if (!m_bFlying)
 			StartFlying(owner, f);
+		else if (owner.GetWorld().GetWorldTime() - m_fFlownAt > 2000)
+			SeedRudder();	// (another machine flew it meanwhile and this one had no frames)
+		m_fFlownAt = owner.GetWorld().GetWorldTime();
 		m_bFlying = true;
 
 		MeasureRates(owner, f, timeSlice);
@@ -336,6 +339,16 @@ class R3D_AutopilotComponent : R3D_AutopilotLanding
 		m_bFlying = false;
 	}
 
+	//! The rudder starts from the pedals as they are now: a pilot's rudder trim, or what the last machine to fly it had learnt
+	protected void SeedRudder()
+	{
+		m_fRudderTrim = 0;
+		if (m_fRudderTrimRate > 0)
+			m_fRudderTrim = Math.Clamp(m_Input.GetRudderShare() * m_iYawRightSign, -RUDDER_TRIM_MAX, RUDDER_TRIM_MAX);
+		m_fRudderNow = m_fRudderTrim;
+	}
+	protected float m_fFlownAt;	// world time, ms
+
 	//! The first frame flown here: everything starts from how the aircraft moves now
 	protected void StartFlying(IEntity owner, R3D_AutopilotFrame f)
 	{
@@ -357,6 +370,7 @@ class R3D_AutopilotComponent : R3D_AutopilotLanding
 		m_fElevatorHand = 0;
 		m_fAileronHand = 0;
 		m_fAileronTrim = 0;
+		SeedRudder();
 		m_fHeldFor = 0;
 		m_fRawFloor = 0;
 		m_fTerrainFloor = 0;
@@ -745,6 +759,13 @@ class R3D_AutopilotComponent : R3D_AutopilotLanding
 		return true;
 	}
 
+	//! The rudder it learnt, for the pilot taking over. False when it flies without one: the pilot's own trim stays.
+	bool GetHeldRudder(out float rudder)
+	{
+		rudder = m_fRudderTrim * m_iYawRightSign;
+		return m_fRudderTrimRate > 0;
+	}
+
 	//! Each frame it flies. Not steady (a turn, a flare, close to the stall): the last steady values stay
 	protected void NoteHeldTrim(bool steady, float timeSlice)
 	{
@@ -799,17 +820,31 @@ class R3D_AutopilotComponent : R3D_AutopilotLanding
 		m_fThrottle = Slew(m_fThrottle, throttleTarget, m_fThrottleSlew * timeSlice);
 	}
 
+	//! Rudder for the nose into the airflow, the steady part learnt. Not learnt in the flare, where the nose is swung on
+	//! purpose, in a dive, which learns its own (m_fAimRudderTrim), nor in a recovery from the ground, a stall or an upset.
+	protected float SlipRudder(IEntity owner, R3D_AutopilotFrame f, float timeSlice)
+	{
+		if (f.m_bFlare || m_eMode == R3D_EAutopilotMode.AIM)
+			return m_fRudderTrim * m_iYawRightSign;
+		float swing = SwingNow(owner, f.m_vVel, f.m_fRoll);
+		if (!f.m_bTawsHasStick && f.m_fStallEase >= 1 && !m_bUpset)
+			UpdateRudderTrim(swing, m_fRudderNow, timeSlice);
+		return Math.Clamp(m_fRudderTrim + swing * SLIP_RUDDER, -1, 1) * m_iYawRightSign;
+	}
+
 	//! Rudder and speed brakes; then all controls go to the aircraft
 	protected void MovePedalsAndSend(IEntity owner, Physics ph, R3D_AutopilotFrame f, float timeSlice)
 	{
 		// crosswind: just before the wheels touch, the nose onto the runway heading (m_fDecrabHeight, per aircraft)
 		float rudder = 0;
+		if (m_fRudderTrimRate > 0)
+			rudder = SlipRudder(owner, f, timeSlice);
 		if (f.m_bFlare && m_fDecrabHeight > 0 && m_fWheelAGL < m_fDecrabHeight)
 		{
 			float rh = m_fRwyHeading * Math.DEG2RAD;
 			vector rwyLocal = owner.VectorToLocal(Vector(Math.Sin(rh), 0, Math.Cos(rh)));
 			float noseOff = Math.Atan2(rwyLocal[0], rwyLocal[2]) * Math.RAD2DEG;	// runway right of the nose: positive
-			rudder = Math.Clamp(noseOff * m_fDecrabGain - m_fTurnRate * m_fYawDamping, -1, 1) * m_iYawRightSign;
+			rudder = Math.Clamp(noseOff * m_fDecrabGain + m_fRudderTrim - m_fTurnRate * m_fYawDamping, -1, 1) * m_iYawRightSign;
 		}
 		// AIM dive: the nose along the flight path (rudder against the sideslip), and the speed brakes for the speed
 		// (not while the TAWS fly-up or the stall protection has it: both want the energy the brakes would take)
@@ -829,6 +864,12 @@ class R3D_AutopilotComponent : R3D_AutopilotLanding
 			m_fAimRudderTrim = 0;
 		UpdateAimBrakes(aimDive, f.m_fKmh, f.m_fWantKmh, timeSlice);
 		PitchProbe(owner, ph, f.m_bLanding, timeSlice);
+		if (m_fRudderTrimRate > 0)
+		{
+			// no jumps between takeoff, flight and flare
+			m_fRudderNow = Slew(m_fRudderNow, rudder * m_iYawRightSign, timeSlice);
+			rudder = m_fRudderNow * m_iYawRightSign;
+		}
 		m_Input.SetPilotControls(m_fAileron * m_iRollRightSign, m_fElevator * m_iPullSign, rudder);
 		m_Input.SetPilotThrust(m_fThrottle);
 		m_Input.SetPilotSteer(0);
