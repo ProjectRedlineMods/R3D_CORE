@@ -20,9 +20,8 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 	[RplProp()] 
 	protected bool m_bGearDeployed = true; // true = deployed, false = retracted
 
-	//! Signals set through Rpc_Server_SetSignalValue (cockpit toggles: canopy, HUD stow), replicated by name. A signal the
-	//! vehicle's anim graph binds (AnimVariables) already exists as a local signal, for which AddOrFindMPSignal returns -1:
-	//! it was neither set nor replicated. Every machine now applies these values to its own signal.
+	//! Signals set through Rpc_Server_SetSignalValue (cockpit toggles: canopy, HUD stow, ramp), replicated by name: every
+	//! machine applies these values to its own local signal.
 	protected static const int MAX_SET_SIGNALS = 256;	// every one of them goes to every player with each switch thrown
 	[RplProp(onRplName: "OnSetSignalsReplicated")]
 	protected ref array<string> m_aSetSignalNames = {};
@@ -350,9 +349,9 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
 		if (!sigs)
 			return;
-		int sig_idx = sigs.AddOrFindMPSignal(name, 0, 30, 0, SignalCompressionFunc.None);
-		if (sig_idx < 0)
-			sig_idx = sigs.FindSignal(name);	// a local signal of that name exists (bound by the anim graph)
+		// A local signal on purpose. The game draws a multiplayer signal towards the value the owner's machine sent for it,
+		// and it sends none for these: with a player flying, the server's copy fell to 0 and its ramp opened on the runway
+		int sig_idx = sigs.AddOrFindSignal(name);
 		if (sig_idx >= 0)
 			sigs.SetSignalValue(sig_idx, value);
 		int i = m_aSetSignalNames.Find(name);
@@ -370,8 +369,8 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 
 	//------------------------------------------------------------------------------------------------
 	//! The value last set through Rpc_Server_SetSignalValue, the same on every machine; otherwise when it was never set.
-	//! Decide the next position of a switch from this, not from the signal: while a player flies the aircraft, the game puts
-	//! the server's own copy of a signal back to 0, so a server that reads it repeats the first step for ever.
+	//! Decide the next position of a switch from this, not from the signal: it is what was asked for, also on a machine that
+	//! has not applied it to its signal yet.
 	float GetSetSignal(string name, float otherwise)
 	{
 		int i = m_aSetSignalNames.Find(name);
