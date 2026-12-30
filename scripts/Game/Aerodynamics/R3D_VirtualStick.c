@@ -82,41 +82,53 @@ class R3D_VirtualStick
 }
 
 //! Keeps the pull of a stick short of the wing's stall and of the g limit. How far back the stick may go is learned in flight (m_fReach) and
-//! moved from there by the degrees left and by how fast they change, so a fast pull is caught before it gets there.
+//! moved from there by the degrees left and by how fast they go, so a fast pull is caught before it gets there. How fast they go comes from
+//! the turn rate of the aircraft: taken from the degrees themselves it is late and jumps with each roll key, and at high speed the stick
+//! then swings between the ends with the key held.
 class R3D_StallGuard
 {
-	static const float PER_DEGREE = 0.05;	// stick per degree
-	static const float PER_RATE = 0.025;	// stick per degree a second it changes
-	static const float FAST = 20;			// degrees a second: closing in on the stall faster than this counts extra,
-	static const float PER_FAST = 0.04;		// stick per degree a second beyond it
+	static const float PER_DEGREE = 0.03;	// stick per degree
+	static const float PER_RATE = 0.022;	// stick per degree a second
+	static const float FAST = 25;			// degrees a second: turning towards the stall faster than this counts extra,
+	static const float FAST_WING = 20;		// the same for the wing that goes down in a roll, from the degrees left
+	static const float PER_FAST = 0.04;		// stick per degree a second beyond either
+	static const float AHEAD = 0.3;			// s: where the wing will be this much later; past the limit there,
+	static const float PER_PAST = 0.05;		// stick per degree past it, and again for each degree past it now
 	static const float PUSH = -0.7;			// how far it may push against a nose that swings up too fast by itself
-	static const float LEARN = 0.1;			// stick per second and degree
-	static const float SLOPE_TIME = 0.08;	// s, smoothing of how fast it changes
+	static const float LEARN = 0.12;		// stick per second and degree
+	static const float RATE_TIME = 0.04;	// s, smoothing of the turn rate
+	static const float WING_TIME = 0.08;	// s, smoothing of how fast the degrees left change
 	protected float m_fReach = -1;
 	protected float m_fLastSpare = 1000;
-	protected float m_fSlope;
+	protected float m_fRate;
+	protected float m_fWingRate;
 
 	//! Not limiting now; what it learned stays
 	void Reset()
 	{
 		m_fLastSpare = 1000;
-		m_fSlope = 0;
+		m_fRate = 0;
+		m_fWingRate = 0;
 	}
 
-	//! stick -1..1, pullSign: its sign for nose up, spare: degrees it can still be pulled, startReach: first guess of the stick for that
-	float Limit(float stick, int pullSign, float spare, float startReach, float timeSlice)
+	//! stick -1..1, pullSign: its sign for nose up, spare: degrees it can still be pulled, spareRate: how fast the turn of the aircraft
+	//! changes them, degrees a second, startReach: first guess of the stick for the limit
+	float Limit(float stick, int pullSign, float spare, float spareRate, float startReach, float timeSlice)
 	{
 		if (timeSlice <= 0)
 			return stick;
 		if (m_fReach < 0)
 			m_fReach = startReach;
+		m_fRate += (Math.Clamp(spareRate, -120, 120) - m_fRate) * Math.Min(timeSlice / RATE_TIME, 1);
 		if (m_fLastSpare < 999)
-			m_fSlope += (Math.Clamp((spare - m_fLastSpare) / timeSlice, -120, 120) - m_fSlope) * Math.Min(timeSlice / SLOPE_TIME, 1);
+			m_fWingRate += (Math.Clamp((spare - m_fLastSpare) / timeSlice, -120, 120) - m_fWingRate) * Math.Min(timeSlice / WING_TIME, 1);
 		m_fLastSpare = spare;
 		float pull = stick * pullSign;
+		float limit = m_fReach + spare * PER_DEGREE + Math.Clamp(m_fRate, -60, 60) * PER_RATE;
 		// going from push to pull, trim and stability swing the nose up with the stick already in the middle: that needs a push
-		float fast = Math.Clamp(m_fSlope + FAST, -70, 0) * PER_FAST;
-		float limit = Math.Clamp(m_fReach + spare * PER_DEGREE + Math.Clamp(m_fSlope, -60, 60) * PER_RATE + fast, PUSH, 1);
+		limit += (Math.Clamp(m_fRate + FAST, -70, 0) + Math.Clamp(m_fWingRate + FAST_WING, -70, 0)) * PER_FAST;
+		limit += (Math.Min(spare + Math.Min(m_fRate, 0) * AHEAD, 0) + Math.Min(spare, 0)) * PER_PAST;
+		limit = Math.Clamp(limit, PUSH, 1);
 		if (pull <= limit)
 		{
 			if (spare < 0 && pull > 0)
