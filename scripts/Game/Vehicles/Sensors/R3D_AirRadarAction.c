@@ -13,11 +13,19 @@ class R3D_AirRadarAction : ScriptedUserAction
 	[Attribute("0", UIWidgets.ComboBox, "What it does", enums: ParamEnumArray.FromEnum(R3D_EAirRadarControl))]
 	protected R3D_EAirRadarControl m_eControl;
 
+	[Attribute("", UIWidgets.EditBox, "Only while a page is up: slot of its screen (R3D_MFDScreen); empty for always")]
+	protected string m_sSlot;
+
+	[Attribute("RADAR", UIWidgets.EditBox, "Name of that page (R3D_MFDPage)")]
+	protected string m_sPage;
+
 	protected R3D_AirRadarComponent m_Radar;
+	protected R3D_MFDComponent m_MFD;
 
 	override void Init(IEntity pOwnerEntity, GenericComponent pManagerComponent)
 	{
 		m_Radar = R3D_AirRadarComponent.Of(pOwnerEntity);
+		m_MFD = R3D_MFDComponent.Cast(pOwnerEntity.FindComponent(R3D_MFDComponent));
 	}
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
@@ -48,6 +56,8 @@ class R3D_AirRadarAction : ScriptedUserAction
 	{
 		if (!m_Radar)
 			return false;
+		if (!m_sSlot.IsEmpty() && (!m_MFD || m_MFD.GetPageName(m_sSlot, m_MFD.GetSetPage(m_sSlot)) != m_sPage))
+			return false;
 		if (m_eControl == R3D_EAirRadarControl.POWER)
 			return true;
 		if (m_eControl >= R3D_EAirRadarControl.NEXT_TARGET && !m_Radar.CanTrack())
@@ -59,7 +69,7 @@ class R3D_AirRadarAction : ScriptedUserAction
 	override bool CanBePerformedScript(IEntity user)
 	{
 		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.CREW);
-		if (why.IsEmpty() && (!m_Radar || m_Radar.IsDestroyed()))
+		if (why.IsEmpty() && (!m_Radar || m_Radar.IsDestroyed() || !CanBeShownScript(user)))
 			why = "#R3D-UI_NotAvailable";
 		if (why.IsEmpty() && m_eControl == R3D_EAirRadarControl.RANGE_UP && !m_Radar.CanStepScale(1))
 			why = "#R3D-UI_NotAvailable";
