@@ -415,15 +415,23 @@ class ADM_AirplaneInput : ScriptComponent
 			return;
 		if (m_PilotG.IsBlackedOut())
 			m_fGrip = Math.Max(0, m_fGrip - timeSlice / RELEASE_TIME);
-		else
+		else if (m_PitchStick.m_bAnalog)
 			m_fGrip = Math.Min(1, m_fGrip + timeSlice / RELEASE_TIME);
+		else
+			m_fGrip = 1;	// keys move the stick gradually themselves, and the stall limit needs its stick unchanged
 		if (m_fGrip >= 1 || IsAutopilotEngaged())
 			return;
 		if (m_fGrip <= 0)
 		{
-			// where the mouse held it is forgotten
-			m_PitchStick.m_fMouse = 0;
-			m_RollStick.m_fMouse = 0;
+			// a pilot who comes round starts with the stick in the middle, also with a key still held, and the stall limit
+			// has not taken the pull nobody made for a margin
+			m_PitchStick.Reset();
+			m_RollStick.Reset();
+			m_StallGuard.Reset();
+			m_fAileronInput = 0;
+			m_fElevatorInput = 0;
+			m_fRudderInput = 0;
+			return;
 		}
 		m_fAileronInput *= m_fGrip;
 		m_fElevatorInput *= m_fGrip;
@@ -1283,8 +1291,11 @@ class ADM_AirplaneInput : ScriptComponent
 		if (simOwner)
 			HandOverTrim(inputManager, active, gained);
 		if (inputManager && active && simOwner)
-			UpdateStick(inputManager, timeSlice);
+		{
+			if (m_fGrip > 0)
+				UpdateStick(inputManager, timeSlice);
 			ReleaseStick(timeSlice);
+		}
 		if (active || m_MouseMark)
 			UpdateMouseMark(active && simOwner && !IsAutopilotEngaged());
 		UpdateTrimSwitches(inputManager, active && simOwner, timeSlice);
