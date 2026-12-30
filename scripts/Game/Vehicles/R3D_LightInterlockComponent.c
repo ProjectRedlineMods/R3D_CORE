@@ -129,7 +129,7 @@ class R3D_LightInterlockComponent : ScriptComponent
 		{
 			if (on)
 			{
-				SetWanted(!m_bWanted);	// first the light that was on, then each time something switches it on
+				SetWanted(true);	// it was on, or a script switched it on meanwhile; the crew's switch goes through PressSwitch
 				m_Lights.SetLightsState(m_eLightType, false);
 			}
 			return;
@@ -138,7 +138,7 @@ class R3D_LightInterlockComponent : ScriptComponent
 		if (m_bWanted)
 		{
 			SetWanted(false);
-			m_Lights.SetLightsState(m_eLightType, !on);	// on already: switched on by something else since the last look
+			m_Lights.SetLightsState(m_eLightType, true);
 		}
 	}
 
