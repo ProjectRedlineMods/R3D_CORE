@@ -186,6 +186,7 @@ class R3D_MapScreenComponent : R3D_ScopeScreenComponent
 		m_fReach = m_fSize * 0.5;
 		if (!IsInside(owner))
 		{
+			CoverMap(slot, 0);
 			CanvasWidget unused = m_mMaps.Get(slot);
 			if (unused)
 				unused.SetVisible(false);
@@ -199,13 +200,12 @@ class R3D_MapScreenComponent : R3D_ScopeScreenComponent
 			view.SetVisible(open);
 		if (!open)
 		{
+			CoverMap(slot, 0);
 			Text("NO MAP", m_fSize * 0.42, m_fSize * 0.5, WHITE);
 			return;
 		}
 		m_bOpen = true;
-		Widget wash = m_MFD.GetScreenWidget(slot, m_sWash);
-		if (wash)
-			wash.SetOpacity(m_fWash);
+		CoverMap(slot, m_fWash);
 		atlas.R3D_ShowCockpit(view, owner.GetOrigin(), range * 2);
 		int color = m_ScaleColor.PackToInt();
 		Line(Corners(m_fMidX, m_fMidY, m_fReach * 0.5, 48, 0), 5, BLACK, true);
@@ -227,6 +227,13 @@ class R3D_MapScreenComponent : R3D_ScopeScreenComponent
 			return true;
 		ADM_AirplaneControllerComponent controller = R3D_CrewAccess.ControllerOf(owner);
 		return controller && controller.IsInCabin(player);	// on their feet
+	}
+
+	protected void CoverMap(string slot, float part)
+	{
+		Widget wash = m_MFD.GetScreenWidget(slot, m_sWash);
+		if (wash)
+			wash.SetOpacity(part);
 	}
 
 	//! 0: the map as it is, 1: only the plain image

@@ -160,7 +160,8 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 		{
 			float from = weather.GetWindDirection() * Math.DEG2RAD;
 			vector speed = Vector(-Math.Sin(from), 0, -Math.Cos(from)) * (weather.GetWindSpeed() * WIND_ALOFT);
-			if (vector.Distance(speed, s_vRainSpeed) > WIND_CHANGE)
+			bool calmer = speed == vector.Zero && s_vRainSpeed != vector.Zero;	// a small rest would move it for ever
+			if (calmer || vector.Distance(speed, s_vRainSpeed) > WIND_CHANGE)
 			{
 				s_vRain = s_vRain + s_vRainSpeed * passed;
 				s_vRainSpeed = speed;
