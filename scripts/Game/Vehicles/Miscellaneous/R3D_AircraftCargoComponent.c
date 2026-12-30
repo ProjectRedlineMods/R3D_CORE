@@ -135,7 +135,7 @@ class R3D_AircraftCargoComponent : ScriptComponent
 		Physics ph = cargo.GetPhysics();
 		if (still)
 			ph.ChangeSimulationState(SimulationState.COLLISION);
-		else
+		else if (!cargo.GetParent())	// (a vehicle may already ride on a platform again)
 			ph.ChangeSimulationState(SimulationState.SIMULATION);
 	}
 
@@ -249,7 +249,11 @@ class R3D_AircraftCargoComponent : ScriptComponent
 	{
 		ApplyCargo();
 		if (m_CargoId.IsValid())
+		{
 			Watch();
+			if (IsSliding() && !Replication.IsServer())
+				OnSlideChanged();	// received while it was already rolling out
+		}
 		else
 			CargoChanged();	// (deleted while loaded: there was nothing left to take out)
 	}
@@ -324,6 +328,13 @@ class R3D_AircraftCargoComponent : ScriptComponent
 
 	override void OnDelete(IEntity owner)
 	{
+		// a load that outlives the aircraft on a player's machine moves by itself again
+		if (!Replication.IsServer() && m_Slot && m_Slot.GetAttachedEntity())
+		{
+			IEntity left = m_Slot.GetAttachedEntity();
+			if (left.GetPhysics())
+				left.GetPhysics().ChangeSimulationState(SimulationState.SIMULATION);
+		}
 		if (GetGame() && GetGame().GetCallqueue())
 		{
 			GetGame().GetCallqueue().Remove(OnCargoChanged);

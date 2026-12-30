@@ -841,6 +841,8 @@ class R3D_AirDropFlight
 		if (!m_Pallet)
 		{
 			m_bLanded = true;
+			if (m_Panel)
+				m_Panel.DropDone();
 			return;
 		}
 		float v = 0;

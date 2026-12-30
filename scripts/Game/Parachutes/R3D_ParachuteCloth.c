@@ -613,7 +613,7 @@ class R3D_ParachuteCloth : R3D_ParachuteState
 		ShowAnimVariable(m_iVarOpen, open, m_fShownOpen);
 		ShowAnimVariable(m_iVarWind, m_fAnimWind, m_fShownWind);
 		ShowAnimVariable(m_iVarCollapse, collapse, m_fShownCollapse);
-		if (!m_aCluster && IsOpen() && !m_bJumper && m_bPlacedOnLoad)
+		if (!m_aCluster && !m_bCollapsed && IsOpen() && !m_bJumper && m_bPlacedOnLoad)
 			MakeCluster();
 		if (m_aCluster)
 		{
