@@ -1,0 +1,443 @@
+//! One thing on the radar screen, as the machine of the pilot flying gets it: rounded, never which entity it is
+class R3D_AirRadarBlip
+{
+	int m_iId;				//!< stays the same while the radar knows it
+	vector m_vPosition;		//!< world, where it was last seen
+	vector m_vVelocity;		//!< level, m/s
+	float m_fSeen;			//!< world time here when that arrived, s
+	bool m_bTracked;
+	bool m_bLocked;
+	bool m_bFriend;			//!< answered as a friend (m_bAsksFriends)
+
+	vector GetExpectedPosition(float now)
+	{
+		return m_vPosition + m_vVelocity * (now - m_fSeen);
+	}
+}
+
+[ComponentEditorProps(category: "R3D/Radar", description: "Radar carried by an aircraft: finds other aircraft, shows them to the pilot, can track and lock one. Off until the crew switches it on")]
+class R3D_AirRadarComponentClass : R3D_RadarComponentClass
+{
+}
+
+//! Radar of an aircraft. Base system: the aircraft's own mod adds it with its values, the switches (R3D_AirRadarAction) and
+//! a screen (R3D_AirRadarScreenComponent). It searches as R3D_RadarComponent does, on the server, and other aircraft hear it
+//! on their warning receivers. On top of that:
+//! - it works only with electrical power
+//! - the search area can stay level with the horizon while the aircraft banks and pitches
+//! - with ground behind a target it reaches less far (m_fLookDown)
+//! - the crew chooses what it tracks, unless m_bAutoTrack is set. Tracking needs Lock Time above 0
+//! The machine of the pilot flying gets the contacts after each scan and the tracked one twice a second, 8 bytes each and
+//! only when they changed. No other player's machine gets any.
+class R3D_AirRadarComponent : R3D_RadarComponent
+{
+	[Attribute("1", UIWidgets.CheckBox, "Works only while the aircraft has electrical power (ADM_AirplaneControllerComponent)")]
+	protected bool m_bNeedsPower;
+
+	[Attribute("1", UIWidgets.CheckBox, "The search area stays level while the aircraft banks and pitches")]
+	protected bool m_bLevel;
+
+	[Attribute("0.5", UIWidgets.Slider, "Part of its range left when it looks down at a target with ground behind it", "0 1 0.05")]
+	protected float m_fLookDown;
+
+	[Attribute("0", UIWidgets.CheckBox, "Tracks the nearest hostile aircraft by itself. Off: only what the crew chooses")]
+	protected bool m_bAutoTrack;
+
+	[Attribute("0", UIWidgets.CheckBox, "Marks aircraft of its own side as friends")]
+	protected bool m_bAsksFriends;
+
+	[Attribute("5 10 20 40", UIWidgets.EditBox, "Ranges the screen can show, km, space separated")]
+	protected string m_sScales;
+
+	[Attribute("1", UIWidgets.EditBox, "Which of them it shows at first, from 0", params: "0 inf")]
+	protected int m_iFirstScale;
+
+	static const int MOST_SENT = 16;
+	protected static const float DOWN = -1;			// degrees below the horizon from which it looks down
+	protected static const float BEHIND = 20000;	// metres past a target within which ground counts as behind it
+
+	// x and z in steps of 32 m, 11 bits each: -16 to 49 km covers every map
+	protected static const float PLACE_STEP = 32;
+	protected static const float PLACE_FIRST = -16384;
+	protected static const float HEIGHT_STEP = 25;
+	protected static const float SPEED_STEP = 10;
+
+	//! two numbers for each contact, see Pack
+	[RplProp(onRplName: "OnContactsReceived", condition: RplCondition.OwnerOnly)]
+	protected ref array<int> m_aSent = {};
+	//! the tracked contact in the same form, empty for none
+	[RplProp(onRplName: "OnTrackReceived", condition: RplCondition.OwnerOnly)]
+	protected ref array<int> m_aSentTrack = {};
+	//! another number after every change of pilot, so that the new pilot's machine gets the lists
+	[RplProp(condition: RplCondition.OwnerOnly)]
+	protected int m_iSeat;
+	[RplProp()]
+	protected int m_iScale;
+
+	protected ref array<float> m_aScales = {};		// metres
+	protected ADM_AirplaneControllerComponent m_Controller;
+	protected int m_iPilot;
+	protected int m_iChosen = -1;		// id of the contact the crew chose, -1 for none
+	protected float m_fReceived;
+	protected float m_fTrackReceived;
+
+	//------------------------------------------------------------------------------------------------
+	static R3D_AirRadarComponent Of(IEntity aircraft)
+	{
+		if (!aircraft)
+			return null;
+		return R3D_AirRadarComponent.Cast(aircraft.GetRootParent().FindComponent(R3D_AirRadarComponent));
+	}
+
+	bool HasPower()
+	{
+		return !m_bNeedsPower || (m_Controller && m_Controller.GetPowerStatus());
+	}
+
+	//! On every machine: switched on, with power
+	bool IsWorking()
+	{
+		return IsOn() && HasPower();
+	}
+
+	bool CanTrack()
+	{
+		return m_fLockTime > 0;
+	}
+
+	//! Search area to each side, degrees
+	float GetSide()
+	{
+		return m_fSide;
+	}
+
+	float GetScanTime()
+	{
+		return m_fScanTime;
+	}
+
+	//! Range the screen shows, metres; the same on every machine
+	float GetScale()
+	{
+		if (m_aScales.IsEmpty())
+			return m_fRange;
+		return m_aScales[Math.ClampInt(m_iScale, 0, m_aScales.Count() - 1)];
+	}
+
+	//! Server: the next longer (1) or shorter (-1) range on the screen
+	void StepScale(int by)
+	{
+		int scale = Math.ClampInt(m_iScale + by, 0, Math.Max(m_aScales.Count() - 1, 0));
+		if (scale == m_iScale || !Replication.IsServer())
+			return;
+		m_iScale = scale;
+		Replication.BumpMe();
+	}
+
+	bool CanStepScale(int by)
+	{
+		return m_aScales.IsIndexValid(m_iScale + by);
+	}
+
+	//! Server: track the next contact, the nearest first, then farther out, then the nearest again
+	void ChooseNext()
+	{
+		if (!CanTrack() || !IsWorking() || !Replication.IsServer())
+			return;
+		vector here = GetOwner().GetOrigin();
+		float past = -1;
+		R3D_RadarContact chosen = FindContact(m_iChosen);
+		if (chosen)
+			past = vector.DistanceSq(chosen.m_vPosition, here);
+		R3D_RadarContact next, nearest;
+		float nextDist, nearestDist;
+		foreach (R3D_RadarContact contact : m_aContacts)
+		{
+			if (contact == chosen || !R3D_RadarTargets.IsThere(contact.m_Target))
+				continue;
+			float dist = vector.DistanceSq(contact.m_vPosition, here);
+			if (!nearest || dist < nearestDist)
+			{
+				nearest = contact;
+				nearestDist = dist;
+			}
+			if (dist > past && (!next || dist < nextDist))
+			{
+				next = contact;
+				nextDist = dist;
+			}
+		}
+		if (!next)
+			next = nearest;
+		if (!next)
+			return;
+		DropTrack();
+		m_iChosen = next.m_iId;
+	}
+
+	//! Server: stop tracking
+	void DropChosen()
+	{
+		if (!Replication.IsServer())
+			return;
+		m_iChosen = -1;
+		DropTrack();
+	}
+
+	protected R3D_RadarContact FindContact(int id)
+	{
+		foreach (R3D_RadarContact contact : m_aContacts)
+		{
+			if (contact.m_iId == id)
+				return contact;
+		}
+		return null;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override protected bool CanWork()
+	{
+		return HasPower();
+	}
+
+	override protected vector GetLookAngles(vector dir)
+	{
+		if (!m_bLevel)
+			return super.GetLookAngles(dir);
+		vector nose = GetOwner().VectorToParent(vector.Forward);
+		vector angles = dir.VectorToAngles();
+		vector heading = nose.VectorToAngles();
+		angles[0] = angles[0] - heading[0];
+		return angles;
+	}
+
+	override protected float GetReach(vector from, vector at)
+	{
+		if (m_fLookDown >= 1)
+			return 1;
+		vector dir = vector.Direction(from, at).Normalized();
+		if (dir[1] > Math.Sin(DOWN * Math.DEG2RAD))
+			return 1;
+		// does the line meet the ground soon behind it? By the height there, without a trace
+		float height = at[1] - Math.Max(GetOwner().GetWorld().GetSurfaceY(at[0], at[2]), 0);
+		if (height > -dir[1] * BEHIND)
+			return 1;
+		return m_fLookDown;
+	}
+
+	//! With a crew that chooses, anything can be tracked: the radar does not know whose it is
+	override protected bool IsHostile(IEntity target)
+	{
+		if (m_bAutoTrack)
+			return super.IsHostile(target);
+		return R3D_RadarTargets.IsThere(target);
+	}
+
+	override protected R3D_RadarContact PickContact(notnull array<R3D_RadarContact> hidden)
+	{
+		R3D_RadarContact chosen = FindContact(m_iChosen);
+		if (chosen && !hidden.Contains(chosen))
+			return chosen;
+		if (!m_bAutoTrack || chosen)
+			return null;
+		return super.PickContact(hidden);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override void SetOn(bool on)
+	{
+		bool was = IsOn();
+		super.SetOn(on);
+		if (was == IsOn() || !Replication.IsServer())
+			return;
+		m_iChosen = -1;
+		Publish();
+	}
+
+	override protected void OnStep(bool scan)
+	{
+		if (m_iChosen != -1 && !FindContact(m_iChosen))
+			m_iChosen = -1;		// forgotten: its number may be given to another
+		int pilot = R3D_CrewAccess.GetPilotPlayer(GetOwner());
+		if (pilot != m_iPilot)
+		{
+			m_iPilot = pilot;
+			m_iSeat++;
+			Replication.BumpMe();
+			scan = true;
+		}
+		if (scan || !HasPower())
+			Publish();
+		else
+			PublishTrack();
+	}
+
+	//! Server: the nearest contacts for the pilot flying, nothing when no player does
+	protected void Publish()
+	{
+		array<int> list = {};
+		if (m_iPilot > 0 && IsWorking())
+		{
+			vector here = GetOwner().GetOrigin();
+			array<R3D_RadarContact> left = {};
+			foreach (R3D_RadarContact contact : m_aContacts)
+			{
+				if (R3D_RadarTargets.IsThere(contact.m_Target))
+					left.Insert(contact);
+			}
+			while (!left.IsEmpty() && list.Count() < MOST_SENT * 2)
+			{
+				int nearest;
+				float nearestDist = float.MAX;
+				foreach (int i, R3D_RadarContact one : left)
+				{
+					float dist = vector.DistanceSq(one.m_vPosition, here);
+					if (dist >= nearestDist)
+						continue;
+					nearest = i;
+					nearestDist = dist;
+				}
+				Pack(left[nearest], list);
+				left.Remove(nearest);
+			}
+		}
+		if (!IsSame(list, m_aSent))
+		{
+			m_aSent.Copy(list);
+			m_fReceived = Now();
+			Replication.BumpMe();
+		}
+		PublishTrack();
+	}
+
+	protected void PublishTrack()
+	{
+		array<int> list = {};
+		if (m_iPilot > 0 && IsWorking() && GetTracked())
+			Pack(m_Tracked, list);
+		if (IsSame(list, m_aSentTrack))
+			return;
+		m_aSentTrack.Copy(list);
+		m_fTrackReceived = Now();
+		Replication.BumpMe();
+	}
+
+	protected static bool IsSame(array<int> a, array<int> b)
+	{
+		if (a.Count() != b.Count())
+			return false;
+		foreach (int i, int value : a)
+		{
+			if (value != b[i])
+				return false;
+		}
+		return true;
+	}
+
+	//! first: id (8 bits), x (11), z (11). second: height (9), course (6), speed (6), tracked, locked, friend (1 each).
+	//! The position is where it is expected now: each machine counts on from when the list arrives
+	protected void Pack(R3D_RadarContact contact, array<int> list)
+	{
+		vector at = contact.GetExpectedPosition(Now());
+		int x = Math.ClampInt(Math.Round((at[0] - PLACE_FIRST) / PLACE_STEP), 0, 0x7FF);
+		int z = Math.ClampInt(Math.Round((at[2] - PLACE_FIRST) / PLACE_STEP), 0, 0x7FF);
+		list.Insert((contact.m_iId << 22) | (x << 11) | z);
+		vector v = contact.m_vVelocity;
+		int height = Math.ClampInt(Math.Round(at[1] / HEIGHT_STEP), 0, 0x1FF);
+		int course = Math.Round(Math.Repeat(Math.Atan2(v[0], v[2]) * Math.RAD2DEG, 360) / 360 * 64);
+		v[1] = 0;
+		int speed = Math.ClampInt(Math.Round(v.Length() / SPEED_STEP), 0, 0x3F);
+		int state;
+		if (contact == m_Tracked)
+			state = 4;
+		if (contact == m_Tracked && m_bLocked)
+			state |= 2;
+		if (m_bAsksFriends && IsFriend(contact.m_Target))
+			state |= 1;
+		list.Insert((height << 15) | ((course & 0x3F) << 9) | (speed << 3) | state);
+	}
+
+	protected R3D_AirRadarBlip Unpack(int first, int second, float seen)
+	{
+		R3D_AirRadarBlip blip = new R3D_AirRadarBlip();
+		blip.m_iId = (first >> 22) & 0xFF;
+		blip.m_vPosition[0] = ((first >> 11) & 0x7FF) * PLACE_STEP + PLACE_FIRST;
+		blip.m_vPosition[1] = ((second >> 15) & 0x1FF) * HEIGHT_STEP;
+		blip.m_vPosition[2] = (first & 0x7FF) * PLACE_STEP + PLACE_FIRST;
+		float course = ((second >> 9) & 0x3F) * Math.PI2 / 64;
+		float speed = ((second >> 3) & 0x3F) * SPEED_STEP;
+		blip.m_vVelocity = Vector(Math.Sin(course) * speed, 0, Math.Cos(course) * speed);
+		blip.m_bTracked = (second & 4) != 0;
+		blip.m_bLocked = (second & 2) != 0;
+		blip.m_bFriend = (second & 1) != 0;
+		blip.m_fSeen = seen;
+		return blip;
+	}
+
+	protected bool IsFriend(IEntity target)
+	{
+		Faction own = SCR_FactionManager.SGetFaction(GetOwner());
+		Faction other = SCR_FactionManager.SGetFaction(target);
+		return own && other && (own == other || own.IsFactionFriendly(other));
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void OnContactsReceived()
+	{
+		m_fReceived = Now();
+	}
+
+	protected void OnTrackReceived()
+	{
+		m_fTrackReceived = Now();
+	}
+
+	//! World time here of the last change in what the radar knows, s (for a screen: when to draw anew)
+	float GetReceived()
+	{
+		return Math.Max(m_fReceived, m_fTrackReceived);
+	}
+
+	//! On the machine of the pilot flying: everything on the screen, the nearest first. Empty on any other
+	void GetBlips(notnull array<ref R3D_AirRadarBlip> blips)
+	{
+		blips.Clear();
+		if (!IsWorking() || !R3D_RadarWarningReceiverComponent.IsLocalPlayerFlying(GetOwner()))
+			return;
+		R3D_AirRadarBlip tracked;
+		if (m_aSentTrack.Count() == 2)
+			tracked = Unpack(m_aSentTrack[0], m_aSentTrack[1], m_fTrackReceived);
+		for (int i = 0; i + 1 < m_aSent.Count(); i += 2)
+		{
+			R3D_AirRadarBlip blip = Unpack(m_aSent[i], m_aSent[i + 1], m_fReceived);
+			if (tracked && blip.m_iId == tracked.m_iId)
+			{
+				blip = tracked;
+				tracked = null;
+			}
+			else
+			{
+				blip.m_bTracked = false;	// the list may be older than the end of the track
+				blip.m_bLocked = false;
+			}
+			blips.Insert(blip);
+		}
+		if (tracked)
+			blips.Insert(tracked);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override void OnPostInit(IEntity owner)
+	{
+		super.OnPostInit(owner);
+		m_Controller = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
+		array<string> scales = {};
+		m_sScales.Split(" ", scales, true);
+		foreach (string scale : scales)
+		{
+			if (scale.ToFloat() > 0)
+				m_aScales.Insert(scale.ToFloat() * 1000);
+		}
+		m_iScale = Math.ClampInt(m_iFirstScale, 0, Math.Max(m_aScales.Count() - 1, 0));
+	}
+}

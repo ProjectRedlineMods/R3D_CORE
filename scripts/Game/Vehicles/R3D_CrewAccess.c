@@ -79,6 +79,17 @@ class R3D_CrewAccess
 		return PilotCompartmentSlot.Cast(SeatIn(aircraft, user)) != null;
 	}
 
+	//! Server: id of the player flying it, 0 for none
+	static int GetPilotPlayer(IEntity aircraft)
+	{
+		if (!aircraft)
+			return 0;
+		Vehicle vehicle = Vehicle.Cast(aircraft.GetRootParent());
+		if (!vehicle || !vehicle.GetPilot())
+			return 0;
+		return GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(vehicle.GetPilot());
+	}
+
 	static ADM_AirplaneControllerComponent ControllerOf(IEntity aircraft)
 	{
 		if (!aircraft)
