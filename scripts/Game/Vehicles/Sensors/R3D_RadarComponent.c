@@ -215,6 +215,11 @@ class R3D_RadarComponent : ScriptComponent
 
 	protected void Scan(float now)
 	{
+		for (int gone = m_aContacts.Count() - 1; gone >= 0; gone--)
+		{
+			if (!R3D_RadarTargets.IsThere(m_aContacts[gone].m_Target))
+				m_aContacts.RemoveOrdered(gone);
+		}
 		float strength;
 		foreach (IEntity target : R3D_RadarTargets.GetAll())
 		{
@@ -228,9 +233,7 @@ class R3D_RadarComponent : ScriptComponent
 		for (int i = m_aContacts.Count() - 1; i >= 0; i--)
 		{
 			// the tracked one stays known as long as it is tracked
-			if (m_aContacts[i] == m_Tracked && R3D_RadarTargets.IsThere(m_Tracked.m_Target))
-				continue;
-			if (!R3D_RadarTargets.IsThere(m_aContacts[i].m_Target) || now - m_aContacts[i].m_fLastSeen > m_fMemory)
+			if (m_aContacts[i] != m_Tracked && now - m_aContacts[i].m_fLastSeen > m_fMemory)
 				m_aContacts.RemoveOrdered(i);
 		}
 	}
@@ -252,9 +255,13 @@ class R3D_RadarComponent : ScriptComponent
 			contact = new R3D_RadarContact();
 			contact.m_Target = target;
 			contact.m_fFirstSeen = now;
+			contact.m_fLastSeen = now;
 			contact.m_iId = NewId();
 			m_aContacts.Insert(contact);
 		}
+		// missed for longer than it is kept: found anew
+		if (now - contact.m_fLastSeen > Math.Max(m_fMemory, m_fScanTime + STEP))
+			contact.m_iScans = 0;
 		contact.m_iScans++;
 		Seen(contact, now);
 	}

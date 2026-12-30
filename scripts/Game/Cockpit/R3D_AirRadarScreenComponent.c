@@ -137,12 +137,10 @@ class R3D_AirRadarScreenComponent : R3D_MFDTextComponent
 			if (part > 1)
 				continue;
 			float a = Math.Atan2(to[0], to[2]) - heading;
-			float off = Math.Repeat(a * Math.RAD2DEG + 180, 360) - 180;
-			if (side < 180 && Math.AbsFloat(off) > side)
-				continue;	// still known, but no longer on this part of the screen
 			float x = m_fMidX + Math.Sin(a) * part * m_fReach;
 			float y = m_fBottom - Math.Cos(a) * part * m_fReach;
-			DrawBlip(blip, x, y, heading, color);
+			if (IsOnCanvas(x, y))	// one still remembered can lie beside or behind
+				DrawBlip(blip, x, y, heading, color);
 		}
 	}
 
@@ -165,6 +163,11 @@ class R3D_AirRadarScreenComponent : R3D_MFDTextComponent
 		return Math.Lerp(-side, side, across);
 	}
 
+	protected bool IsOnCanvas(float x, float y)
+	{
+		return x >= 0 && y >= 0 && x <= m_fSize && y <= m_fSize;
+	}
+
 	protected void DrawBlip(R3D_AirRadarBlip blip, float x, float y, float heading, int color)
 	{
 		float s = m_fSize * 0.016;
@@ -173,7 +176,8 @@ class R3D_AirRadarScreenComponent : R3D_MFDTextComponent
 		{
 			float course = Math.Atan2(v[0], v[2]) - heading;
 			array<float> way = {x + Math.Sin(course) * s, y - Math.Cos(course) * s, x + Math.Sin(course) * s * 3, y - Math.Cos(course) * s * 3};
-			Line(way, 3, color, false);
+			if (IsOnCanvas(way[2], way[3]))
+				Line(way, 3, color, false);
 		}
 		if (blip.m_bLocked)
 			Fill(Corners(x, y, s * 1.7, 4, 0), color);

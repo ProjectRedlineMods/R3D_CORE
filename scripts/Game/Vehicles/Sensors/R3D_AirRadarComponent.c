@@ -147,10 +147,14 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 			return;
 		vector here = GetOwner().GetOrigin();
 		R3D_RadarContact chosen = GetChosen();
+		if (!chosen)
+			chosen = m_Tracked;
+		float now = Now();
 		R3D_RadarContact next, nearest;
 		foreach (R3D_RadarContact contact : m_aContacts)
 		{
-			if (contact == chosen || !R3D_RadarTargets.IsThere(contact.m_Target))
+			// only what the last scan found
+			if (contact == chosen || !R3D_RadarTargets.IsThere(contact.m_Target) || now - contact.m_fLastSeen > m_fScanTime + STEP)
 				continue;
 			if (!nearest || IsFarther(nearest, contact, here))
 				nearest = contact;
@@ -187,7 +191,7 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	//! The crew's choice while the radar still knows it
 	protected R3D_RadarContact GetChosen()
 	{
-		if (m_Chosen && !m_aContacts.Contains(m_Chosen))
+		if (m_Chosen && (!m_aContacts.Contains(m_Chosen) || !R3D_RadarTargets.IsThere(m_Chosen.m_Target)))
 			m_Chosen = null;
 		return m_Chosen;
 	}
