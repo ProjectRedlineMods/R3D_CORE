@@ -349,8 +349,8 @@ class ADM_AirplaneControllerComponent: CarControllerComponent
 		auto sigs = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
 		if (!sigs)
 			return;
-		// A local signal on purpose. The game draws a multiplayer signal towards the value the owner's machine sent for it,
-		// and it sends none for these: with a player flying, the server's copy fell to 0 and its ramp opened on the runway
+		// A local signal on purpose. As a multiplayer signal the server's copy fell to 0 within a second once a player's
+		// machine took over the aircraft, until it was set again: a closed ramp opened on the server and hit the runway
 		int sig_idx = sigs.AddOrFindSignal(name);
 		if (sig_idx >= 0)
 			sigs.SetSignalValue(sig_idx, value);
