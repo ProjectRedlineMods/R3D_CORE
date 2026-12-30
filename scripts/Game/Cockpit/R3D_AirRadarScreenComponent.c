@@ -29,7 +29,7 @@ class R3D_AirRadarScreenComponent : R3D_ScopeScreenComponent
 	override protected void DrawPicture(IEntity owner, string slot, string page)
 	{
 		float side = Math.Min(m_Radar.GetSide(), 180);
-		float range = m_MFD.GetRange(slot);
+		float range = m_MFD.GetRange(slot, m_MFD.GetShownPage(slot));
 		if (range <= 0)
 			range = 10 * R3D_MFDPage.NAUTICAL_MILE;
 		bool weather = page == m_sWeatherPage;

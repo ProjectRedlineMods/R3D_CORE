@@ -307,11 +307,21 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 		return m_aScreens[i].m_aPages[page].m_sName;
 	}
 
-	//! The page the crew chose for the screen in this slot, null for none
-	protected R3D_MFDPage FindSetPage(string slot)
+	//! The page this machine draws now: a moment behind the one the crew chose
+	int GetShownPage(string slot)
 	{
 		int i = FindScreen(slot);
-		int page = GetSetPage(slot);
+		if (i == -1)
+			return 0;
+		return m_aScreens[i].m_iPage;
+	}
+
+	//! A page of the screen in this slot, -1: the one the crew chose; null for none
+	protected R3D_MFDPage FindPage(string slot, int page)
+	{
+		int i = FindScreen(slot);
+		if (page == -1)
+			page = GetSetPage(slot);
 		if (i == -1 || !m_aScreens[i].m_aPages || !m_aScreens[i].m_aPages.IsIndexValid(page))
 			return null;
 		return m_aScreens[i].m_aPages[page];
@@ -321,7 +331,11 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 	//! without ranges
 	string RangeSignal(string slot)
 	{
-		R3D_MFDPage page = FindSetPage(slot);
+		return RangeSignalOf(slot, FindPage(slot, -1));
+	}
+
+	protected string RangeSignalOf(string slot, R3D_MFDPage page)
+	{
 		if (!page || page.GetRanges().IsEmpty())
 			return "";
 		if (page.m_sRangeKey.IsEmpty())
@@ -330,26 +344,26 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 	}
 
 	//! Which of its ranges the page in this slot shows after a step by more or less; -1 when there is none
-	int GetRangeIndex(string slot, int step = 0)
+	int GetRangeIndex(string slot, int step = 0, int pageIndex = -1)
 	{
-		R3D_MFDPage page = FindSetPage(slot);
+		R3D_MFDPage page = FindPage(slot, pageIndex);
 		ADM_AirplaneControllerComponent controller = R3D_CrewAccess.ControllerOf(GetOwner());
 		if (!page || !controller || page.GetRanges().IsEmpty())
 			return -1;
 		int last = page.GetRanges().Count() - 1;
-		int now = Math.ClampInt(Math.Round(controller.GetSetSignal(RangeSignal(slot), page.m_iFirstRange)), 0, last);
+		int now = Math.ClampInt(Math.Round(controller.GetSetSignal(RangeSignalOf(slot, page), page.m_iFirstRange)), 0, last);
 		if (now + step < 0 || now + step > last)
 			return -1;
 		return now + step;
 	}
 
-	//! The range the page in this slot shows, metres, the same on every machine; 0 for a page without ranges
-	float GetRange(string slot)
+	//! The range of a page in this slot (-1: the one the crew chose), metres, the same on every machine; 0 for a page without ranges
+	float GetRange(string slot, int page = -1)
 	{
-		int i = GetRangeIndex(slot);
+		int i = GetRangeIndex(slot, 0, page);
 		if (i == -1)
 			return 0;
-		return FindSetPage(slot).GetRanges()[i];
+		return FindPage(slot, page).GetRanges()[i];
 	}
 
 	//! A widget of the screen in this slot, null until the screen is set up. The caller may draw on it (e.g. a CanvasWidget)

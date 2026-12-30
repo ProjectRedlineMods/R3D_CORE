@@ -6,6 +6,7 @@ modded class SCR_MapEntity
 
 	protected ref MapConfiguration m_R3DConfig;
 	protected bool m_bR3DCockpit;
+	protected bool m_bR3DUsed;		// a cockpit map was up since the player's map was last open
 
 	//! False while another map is open
 	bool R3D_OpenCockpit()
@@ -31,6 +32,7 @@ modded class SCR_MapEntity
 		EnableGrid(true);
 		EnableVisualisation(true);
 		m_bR3DCockpit = true;
+		m_bR3DUsed = true;
 		return true;
 	}
 
@@ -40,11 +42,6 @@ modded class SCR_MapEntity
 			return;
 		m_bR3DCockpit = false;
 		EnableVisualisation(false);
-		if (!m_ActiveMapCfg)
-			return;
-		// the player's map keeps its settings between openings: give them back
-		SetupDescriptorTypes(m_ActiveMapCfg.DescriptorDefsConfig);
-		m_bDoUpdate = true;
 	}
 
 	//! middle: world, across: metres from the left edge to the right
@@ -82,6 +79,23 @@ modded class SCR_MapEntity
 		if (config)
 			R3D_CloseCockpit();
 		super.OpenMap(config);
+		if (config && m_bR3DUsed)
+			SetupDescriptorTypes(config.DescriptorDefsConfig);	// the game sets them only when it loads a configuration
+	}
+
+	//! The engine keeps one zoom and place for every map: give it those of the player's map before anything else moves it
+	override protected void OnMapOpen(MapConfiguration config)
+	{
+		if (m_bR3DUsed)
+		{
+			m_bR3DUsed = false;
+			m_MapWidget.SetSizeInUnits(R3D_GetMapSize());
+			float unit = m_MapWidget.PixelPerUnit();
+			if (unit > 0)
+				ZoomChange(m_fZoomPPU / unit);
+			PosChange(m_Workspace.DPIScale(m_iPanX), m_Workspace.DPIScale(m_iPanY));
+		}
+		super.OnMapOpen(config);
 	}
 }
 
@@ -108,7 +122,7 @@ class R3D_MapScreenComponent : R3D_ScopeScreenComponent
 	//------------------------------------------------------------------------------------------------
 	override protected void DrawPicture(IEntity owner, string slot, string page)
 	{
-		float range = m_MFD.GetRange(slot);
+		float range = m_MFD.GetRange(slot, m_MFD.GetShownPage(slot));
 		if (range <= 0)
 			range = 5 * R3D_MFDPage.NAUTICAL_MILE;
 		m_fMidX = m_fSize * 0.5;

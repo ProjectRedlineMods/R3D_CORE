@@ -120,6 +120,6 @@ On the radar page: a square is a contact, a ring one that answered as a friend (
 is the tracked one, filled when locked.
 
 Only the machines of the players in its pilot seats get the contacts, so both pilots see the same picture: at most 16, 8 bytes each, after
-a scan that changed something, and the tracked one twice a second. The places are rounded to 32 m, heights to 25 m.
+a scan that changed something, and the tracked one twice a second. Everything goes again every 12 s, for a machine that missed it. The places are rounded to 32 m, heights to 25 m.
 
 By script on the server: `SetOn()`, `ChooseNext()`, `DropChosen()`, `GetContacts()`, `GetTracked()`, `GetLocked()`.

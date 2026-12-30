@@ -63,6 +63,9 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 
 	protected ADM_AirplaneControllerComponent m_Controller;
 	protected ref array<int> m_aPilots = {};		// server: ids of the players in its pilot seats
+	protected float m_fScanned;						// server: time of the last scan
+	protected float m_fNextFull;
+	protected static const float FULL = 12;			// seconds after which everything is sent again, changed or not
 	protected bool m_bSendAgain;
 	protected ref R3D_RadarContact m_Chosen;		// what the crew chose, null for none
 	protected ref R3D_RadarContact m_SentTracked;	// tracked when the list was sent
@@ -113,12 +116,11 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 		R3D_RadarContact chosen = GetChosen();
 		if (!chosen)
 			chosen = m_Tracked;
-		float now = Now();
 		R3D_RadarContact next, nearest;
 		foreach (R3D_RadarContact contact : m_aContacts)
 		{
 			// only what the last scan found
-			if (contact == chosen || !R3D_RadarTargets.IsThere(contact.m_Target) || now - contact.m_fLastSeen > m_fScanTime + STEP)
+			if (contact == chosen || !R3D_RadarTargets.IsThere(contact.m_Target) || contact.m_fLastSeen < m_fScanned - 0.1)
 				continue;
 			if (!nearest || IsFarther(nearest, contact, here))
 				nearest = contact;
@@ -231,9 +233,21 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 			if (!m_aPilots.Contains(pilot))
 				isNew = true;
 		}
-		m_aPilots.Copy(pilots);
-		if (isNew || (scan && m_bSendAgain))
+		// who has left the seats keeps no old contacts for when they come back
+		array<int> none = {};
+		foreach (int gone : m_aPilots)
 		{
+			if (pilots.Contains(gone))
+				continue;
+			SendTo(gone, false, none);
+			SendTo(gone, true, none);
+		}
+		m_aPilots.Copy(pilots);
+		if (scan)
+			m_fScanned = Now();
+		if (isNew || (scan && (m_bSendAgain || Now() >= m_fNextFull)))
+		{
+			m_fNextFull = Now() + FULL;
 			// once more after the next scan: a player who has just joined may not have the aircraft yet
 			m_bSendAgain = isNew;
 			Publish(true);
@@ -298,16 +312,17 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	//! Server: to each pilot's machine and to no other
 	protected void Send(bool track, notnull array<int> list)
 	{
-		RplComponent rpl = RplComponent.Cast(GetOwner().FindComponent(RplComponent));
-		if (!rpl)
-			return;
 		foreach (int pilot : m_aPilots)
-		{
-			SCR_PlayerController controller = SCR_PlayerController.Cast(GetGame().GetPlayerManager().GetPlayerController(pilot));
-			// a player on the server itself reads the server's list
-			if (controller && pilot != SCR_PlayerController.GetLocalPlayerId())
-				controller.R3D_SendRadar(rpl.Id(), track, list);
-		}
+			SendTo(pilot, track, list);
+	}
+
+	protected void SendTo(int player, bool track, notnull array<int> list)
+	{
+		RplComponent rpl = RplComponent.Cast(GetOwner().FindComponent(RplComponent));
+		SCR_PlayerController controller = SCR_PlayerController.Cast(GetGame().GetPlayerManager().GetPlayerController(player));
+		// a player on the server itself reads the server's list
+		if (rpl && controller && player != SCR_PlayerController.GetLocalPlayerId())
+			controller.R3D_SendRadar(rpl.Id(), track, list);
 	}
 
 	protected static bool IsSame(array<int> a, array<int> b)

@@ -73,7 +73,7 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 				scope.m_wCanvas = CanvasWidget.Cast(m_MFD.GetScreenWidget(scope.m_sSlot, m_sCanvas));	// null until the screens are set up
 			if (!scope.m_wCanvas || !scope.m_wCanvas.IsVisibleInHierarchy())
 				continue;
-			string page = m_MFD.GetPageName(scope.m_sSlot, m_MFD.GetSetPage(scope.m_sSlot));
+			string page = m_MFD.GetPageName(scope.m_sSlot, m_MFD.GetShownPage(scope.m_sSlot));
 			if (!IsMyPage(page))
 				continue;
 			shown = true;
