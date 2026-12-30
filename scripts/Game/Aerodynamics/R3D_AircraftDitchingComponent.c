@@ -75,6 +75,14 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 	{
 		BaseWorld world = owner.GetWorld();
 		float now = world.GetWorldTime() / 1000.0;
+		bool mine = !m_Rpl || m_Rpl.IsOwner();
+		if (!mine)
+		{
+			// what was seen here before is out of date once the aircraft comes back
+			m_fSpeedPeak = 0;
+			m_fSinkPeak = 0;
+			m_bInWater = false;
+		}
 		if (now < m_fNextCheck)
 			return;
 		m_fNextCheck = now + m_fInterval;
@@ -84,14 +92,7 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 		// the machine that flies it says when the engines flood: elsewhere its place is partly a guess, which can dip
 		// into the water while the aircraft is pulling up
 		bool authority = !m_Rpl || !m_Rpl.IsProxy();
-		if (m_Rpl && !m_Rpl.IsOwner())
-		{
-			// what was seen here before is out of date once the aircraft comes back
-			m_fSpeedPeak = 0;
-			m_fSinkPeak = 0;
-			m_bInWater = false;
-		}
-		else if (m_fDepth > m_fFloodDepth && !m_bDitched)
+		if (mine && m_fDepth > m_fFloodDepth && !m_bDitched)
 		{
 			if (authority)
 				Ditch(owner, now);
