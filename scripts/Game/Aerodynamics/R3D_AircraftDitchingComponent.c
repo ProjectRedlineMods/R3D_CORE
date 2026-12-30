@@ -4,6 +4,7 @@ class R3D_AircraftDitchingComponentClass : ScriptComponentClass
 }
 
 //! What happens when an aircraft comes down in the sea.
+//!  - Struck: it meets the water going down at m_fWreckSinkRate or more, or at m_fWreckSpeed or more: lost at once.
 //!  - Ditched: once the water reaches m_fFloodDepth above the aircraft's origin (its lowest point on the wheels), every
 //!    ADM engine floods and stops for good, and the autopilot lets go.
 //!  - Sinking: the aircraft is pushed down (m_fSinkWeight of its weight) so it does not float about.
@@ -29,6 +30,12 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 	[Attribute("60", UIWidgets.EditBox, "After the aircraft is lost, keep drowning anyone in the wreck this long, seconds")]
 	protected float m_fWreckCheckTime;
 
+	[Attribute("12", UIWidgets.EditBox, "Meeting the water going down this fast (m/s) or faster destroys the aircraft; 0: never")]
+	protected float m_fWreckSinkRate;
+
+	[Attribute("90", UIWidgets.EditBox, "Meeting the water at this speed (m/s) or faster destroys the aircraft, however flat; 0: never")]
+	protected float m_fWreckSpeed;
+
 	[Attribute("0.25", UIWidgets.EditBox, "How often the water is checked, seconds")]
 	protected float m_fInterval;
 
@@ -43,6 +50,15 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 	protected bool m_bLost;
 	protected float m_fLostAt;
 	protected ref array<IEntity> m_aFound = {};
+
+	static const float LOW = 100;			// m above the sea: higher up there is nothing to check
+	static const float PEAK_FADE = 40;		// m/s per second: the nose is slowed by the water before the origin gets there
+	static const float LOW_SERVER = 500;	// m above the sea: the server does not believe a hit from higher up
+	static const float REACH = 0.02;		// s ahead: a fast dive is metres deep one step later
+	protected bool m_bInWater;
+	protected bool m_bStruck;
+	protected float m_fSpeedPeak;		// fastest of the last moments, m/s
+	protected float m_fSinkPeak;		// fastest way down of the last moments, m/s
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
@@ -87,6 +103,7 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 	//! Push the ditched aircraft under (where its physics runs)
 	override void EOnSimulate(IEntity owner, float timeSlice)
 	{
+		CheckImpact(owner, timeSlice);
 		if (m_fDepth <= 0 || !IsDitched())
 			return;
 		if (m_Rpl && !m_Rpl.IsOwner())
@@ -98,6 +115,65 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 		if (m_fDepth > m_fSubmergedDepth && ph.GetVelocity().LengthSq() < 0.0025)
 			return;
 		ph.ApplyImpulse(Physics.VGravity * ph.GetMass() * m_fSinkWeight * timeSlice);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Where the physics runs: does the aircraft meet the water too fast?
+	protected void CheckImpact(IEntity owner, float timeSlice)
+	{
+		if (m_bStruck || (m_Rpl && !m_Rpl.IsOwner()))
+			return;
+		BaseWorld world = owner.GetWorld();
+		Physics ph = owner.GetPhysics();
+		if (!world.IsOcean() || !ph || !ph.IsDynamic())
+			return;
+		vector pos = owner.GetOrigin();
+		if (pos[1] > world.GetOceanBaseHeight() + LOW)
+		{
+			m_fSpeedPeak = 0;
+			m_fSinkPeak = 0;
+			m_bInWater = false;
+			return;
+		}
+		vector v = ph.GetVelocity();
+		m_fSpeedPeak = Math.Max(v.Length(), m_fSpeedPeak - PEAK_FADE * timeSlice);
+		m_fSinkPeak = Math.Max(-v[1], m_fSinkPeak - PEAK_FADE * timeSlice);
+		float depth = world.GetOceanHeight(pos[0], pos[2]) - pos[1];
+		if (m_bInWater)
+		{
+			m_bInWater = depth > -1;	// out again, it may come down a second time
+			return;
+		}
+		if (depth + Math.Max(-v[1], 0) * REACH < 0)
+			return;
+		m_bInWater = true;
+		if ((m_fWreckSinkRate <= 0 || m_fSinkPeak < m_fWreckSinkRate) && (m_fWreckSpeed <= 0 || m_fSpeedPeak < m_fWreckSpeed))
+			return;
+		m_bStruck = true;
+		if (Replication.IsServer())
+			RpcAsk_Struck(m_fSpeedPeak, m_fSinkPeak);
+		else
+			Rpc(RpcAsk_Struck, m_fSpeedPeak, m_fSinkPeak);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Authority: the machine that simulates the aircraft saw it hit the water
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_Struck(float speed, float sink)
+	{
+		IEntity owner = GetOwner();
+		if (m_bLost || (m_Damage && m_Damage.GetState() == EDamageState.DESTROYED))
+			return;
+		// the place here may be some moments old, and a dive is fast
+		BaseWorld world = owner.GetWorld();
+		vector pos = owner.GetOrigin();
+		if (!world.IsOcean() || pos[1] > world.GetOceanHeight(pos[0], pos[2]) + LOW_SERVER)
+			return;
+		m_fDepth = world.GetOceanHeight(pos[0], pos[2]) - pos[1];
+		Print(string.Format("R3D_AircraftDitchingComponent: %1 hit the water at %2 m/s, going down %3 m/s", owner, Math.Round(speed), Math.Round(sink)), LogLevel.NORMAL);
+		if (!m_bDitched)
+			Ditch(owner, world.GetWorldTime() / 1000.0);
+		Lose(owner);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -130,7 +206,7 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 		m_fLostAt = owner.GetWorld().GetWorldTime() / 1000.0;
 		if (m_Damage && m_Damage.GetState() != EDamageState.DESTROYED)
 			m_Damage.Kill(Instigator.CreateInstigator(null));
-		Print(string.Format("R3D_AircraftDitchingComponent: %1 sank, water %2 m above the origin", owner, m_fDepth), LogLevel.NORMAL);
+		Print(string.Format("R3D_AircraftDitchingComponent: %1 lost, water %2 m above the origin", owner, m_fDepth), LogLevel.NORMAL);
 	}
 
 	//------------------------------------------------------------------------------------------------
