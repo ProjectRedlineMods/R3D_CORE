@@ -11,14 +11,17 @@ GenericEntity {
   }
   ZEL_ParachuteComponent "{892F17A53BF0AC3C}" {
    m_fDragCoefficient 0.8
-   m_fArea 44.5
-   m_fMaxLoad 500
+   m_fArea 89
+   m_fMaxLoad 1000
    m_vCanopyCentre 0 14 0
    m_fOpenTime 4.5
    m_fCollapseTime 3
    m_fRemoveDelay 2
    m_fCollapseGround 0
-   m_fLandHeight 0.5
+   m_sClusterCanopy "{E26619372A1BA66D}Prefabs/R3D_Parachutes/R3D_Parachute_PGS500_Cluster.et"
+   m_iClusterMost 4
+   m_fClusterSpread 28
+   m_fLandHeight 0.15
    m_fStartArea 0.02
    m_fPackedArea 3
   }

@@ -22,6 +22,10 @@ GenericEntity {
    m_fStreamRange 0
   }
   ZEL_ParachuteComponent "{3FA480A5D312A63C}" {
+   m_sHarness "{41B69FFD81E0A8FB}Assets/R3D_Parachutes/R3D_JumperHarness/R3D_JumperHarness_D1.xob"
+   m_sPack "{15A948681F69AAC9}Prefabs/R3D_Parachutes/R3D_ParachutePack_D1.et"
+   m_sRucksackStraps "{24B8B492A2266DF8}Assets/R3D_Parachutes/R3D_JumperHarness/R3D_JumperRuckStraps_D1.xob"
+   m_sRadioCase "{CEFAFE350FAB6EE5}Assets/R3D_Parachutes/R3D_JumperHarness/R3D_RadioCase_USSR.xob"
    m_fDragCoefficient 0.9
    m_fArea 82.5
    m_fMaxLoad 120
@@ -29,7 +33,6 @@ GenericEntity {
    m_fOpenTime 3.4
    m_fCollapseTime 3
    m_fRemoveDelay 2
-   m_fCollapseGround 0.9
   }
   ControllersManagerComponent "{DB60445208FD1922}" {
   }

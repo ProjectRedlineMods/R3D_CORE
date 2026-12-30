@@ -41,6 +41,8 @@ class R3D_Preload
 		{
 			if (!faction.m_sPallet.IsEmpty() && !prefabs.Contains(faction.m_sPallet))
 				prefabs.Insert(faction.m_sPallet);
+			if (!faction.m_sArms.IsEmpty() && !prefabs.Contains(faction.m_sArms))
+				prefabs.Insert(faction.m_sArms);
 		}
 	}
 

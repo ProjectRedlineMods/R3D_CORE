@@ -9,7 +9,8 @@
 enum R3D_EAirDropKind
 {
 	SUPPLY,
-	PARA
+	PARA,
+	ARMS	//!< a supply drop with weapons and ammunition on the pallet: the same flight and the same waiting time
 }
 
 //! Server settings. Defaults here; a server owner overrides any of them in $profile:R3D/AirDrop.json, e.g.
@@ -174,6 +175,8 @@ class R3D_AirDropSystem : GameSystem
 	{
 		if (kind == R3D_EAirDropKind.PARA)
 			return "paradrop";
+		if (kind == R3D_EAirDropKind.ARMS)
+			return "weapons drop";
 		return "supply drop";
 	}
 
@@ -316,11 +319,16 @@ class R3D_AirDropSystem : GameSystem
 			return why;
 		Faction faction = SCR_FactionManager.SGetFaction(character);
 		string fk = faction.GetFactionKey();
+		string name = KindName(kind);
+		bool arms = kind == R3D_EAirDropKind.ARMS;
+		if (arms)
+			kind = R3D_EAirDropKind.SUPPLY;
 		why = FactionBlocked(fk, kind);
 		if (!why.IsEmpty())
 			return why;
 		R3D_AirResupplyAircraft def = PickAircraft(fk, kind);
 		R3D_AirDropFlight f = new R3D_AirDropFlight();
+		f.m_bArms = arms;
 		string err = f.Start(this, playerId, fk, kind, panel, def);
 		if (!err.IsEmpty())
 		{
@@ -336,9 +344,9 @@ class R3D_AirDropSystem : GameSystem
 			if (p)
 				p.ServerRefresh(this);
 		}
-		string message = string.Format("%1 inbound: %2 to %3's VF-17 panel at %4", KindName(kind), def.m_sDisplayName, GetGame().GetPlayerManager().GetPlayerName(playerId), Grid(panel.GetOwner().GetOrigin()));
+		string message = string.Format("%1 inbound: %2 to %3's VF-17 panel at %4", name, def.m_sDisplayName, GetGame().GetPlayerManager().GetPlayerName(playerId), Grid(panel.GetOwner().GetOrigin()));
 		if (!NotifyFaction(faction, message, playerId))
-			R3D_AirResupplySystem.NotifyPlayer(playerId, string.Format("%1 requested", KindName(kind)));
+			R3D_AirResupplySystem.NotifyPlayer(playerId, string.Format("%1 requested", name));
 		return "";
 	}
 
@@ -392,7 +400,8 @@ enum R3D_EAirDropPhase
 class R3D_AirDropFlight
 {
 	string m_sFaction;
-	R3D_EAirDropKind m_eKind;
+	R3D_EAirDropKind m_eKind;	// SUPPLY or PARA
+	bool m_bArms;				// a supply flight with the weapons and ammunition pallet
 	int m_iPlayerId;
 	R3D_EAirDropPhase m_ePhase;
 
@@ -425,6 +434,13 @@ class R3D_AirDropFlight
 	R3D_VF17PanelComponent GetPanel()
 	{
 		return m_Panel;
+	}
+
+	string GetName()
+	{
+		if (m_bArms)
+			return R3D_AirDropSystem.KindName(R3D_EAirDropKind.ARMS);
+		return R3D_AirDropSystem.KindName(m_eKind);
 	}
 
 	IEntity GetAircraft()
@@ -548,7 +564,7 @@ class R3D_AirDropFlight
 		R3D_AircraftCargoComponent cargo = R3D_AircraftCargoComponent.Find(m_Aircraft);
 		if (!cargo)
 			return "The drop aircraft has no cargo hold";
-		Resource res = Resource.Load(R3D_AirDropCatalog.PalletFor(m_sFaction));
+		Resource res = Resource.Load(R3D_AirDropCatalog.PalletFor(m_sFaction, m_bArms));
 		if (!res || !res.IsValid())
 			return "Cannot load the supply pallet";
 		EntitySpawnParams sp = new EntitySpawnParams();
@@ -634,14 +650,14 @@ class R3D_AirDropFlight
 		if (!m_Aircraft || !m_AP)
 		{
 			if (!m_bReleased && !m_Wreck)
-				sys.NotifyFaction(GetFaction(), string.Format("The %1 was lost", R3D_AirDropSystem.KindName(m_eKind)));
+				sys.NotifyFaction(GetFaction(), string.Format("The %1 was lost", GetName()));
 			return m_bReleased && !m_bLanded && now - m_fReleaseAt < 180;
 		}
 		SCR_DamageManagerComponent dmg = SCR_DamageManagerComponent.Cast(m_Aircraft.FindComponent(SCR_DamageManagerComponent));
 		if (dmg && dmg.GetState() == EDamageState.DESTROYED)
 		{
 			if (!m_bReleased)
-				sys.NotifyFaction(GetFaction(), string.Format("The %1 aircraft was shot down", R3D_AirDropSystem.KindName(m_eKind)));
+				sys.NotifyFaction(GetFaction(), string.Format("The %1 aircraft was shot down", GetName()));
 			// the wreck stays a while, then goes with its crew (Cleanup)
 			m_Wreck = m_Aircraft;
 			m_Aircraft = null;
@@ -652,7 +668,7 @@ class R3D_AirDropFlight
 			return false;
 		if (m_ePhase < R3D_EAirDropPhase.DROP && now - m_fStartedAt > st.m_iFlightTimeoutSeconds)
 		{
-			sys.NotifyFaction(GetFaction(), string.Format("The %1 was called off (took too long)", R3D_AirDropSystem.KindName(m_eKind)));
+			sys.NotifyFaction(GetFaction(), string.Format("The %1 was called off (took too long)", GetName()));
 			return false;
 		}
 
@@ -669,7 +685,7 @@ class R3D_AirDropFlight
 					SetFlaps(0.5);
 					m_Drop.SetJumpLight(R3D_EJumpLight.RED);
 					SetPhase(R3D_EAirDropPhase.RUN_IN, now);
-					sys.NotifyFaction(GetFaction(), string.Format("The %1 is one minute out", R3D_AirDropSystem.KindName(m_eKind)));
+					sys.NotifyFaction(GetFaction(), string.Format("The %1 is one minute out", GetName()));
 				}
 				return true;
 			}
@@ -684,7 +700,7 @@ class R3D_AirDropFlight
 			{
 				// release so the load comes down on the panel: it keeps going about 2 s of the aircraft's speed while
 				// the canopy opens
-				float lead = speed * 2;
+				float lead = speed * (2 + m_Drop.CargoTravelTime());
 				if (along > -lead)
 				{
 					// far beside the panel: round again, once
@@ -693,7 +709,7 @@ class R3D_AirDropFlight
 					{
 						// not somewhere in the woods: home again with everything aboard
 						Print("R3D_AirDrop: past the panel twice, too far beside it: no drop", LogLevel.WARNING);
-						sys.NotifyFaction(GetFaction(), string.Format("The %1 could not reach the panel and turns back", R3D_AirDropSystem.KindName(m_eKind)));
+						sys.NotifyFaction(GetFaction(), string.Format("The %1 could not reach the panel and turns back", GetName()));
 						m_Drop.SetJumpLight(R3D_EJumpLight.OFF);
 						OpenRamp(false);
 						SetFlaps(0);
@@ -722,6 +738,8 @@ class R3D_AirDropFlight
 					return true;
 				if (m_eKind == R3D_EAirDropKind.PARA)
 					JumpLeftovers();
+				if (m_Drop.IsCargoLeaving())
+					return true;
 				m_Drop.SetJumpLight(R3D_EJumpLight.OFF);
 				OpenRamp(false);
 				SetFlaps(0);
@@ -803,7 +821,8 @@ class R3D_AirDropFlight
 		return !ph || !ph.IsDynamic();
 	}
 
-	//! The pallet has come to rest on the ground: it becomes a supply container holding the supplies
+	//! The pallet has come to rest on the ground: its crates now hold the supplies that were ordered. A pallet without a
+	//! supply store of its own (another mod's) becomes a supply container.
 	protected void WatchPallet(R3D_AirDropSystem sys, float now)
 	{
 		if (!m_Pallet)
@@ -826,14 +845,33 @@ class R3D_AirDropFlight
 		m_bLanded = true;
 		vector mat[4];
 		m_Pallet.GetWorldTransform(mat);
-		SCR_EntityHelper.DeleteEntityAndChildren(m_Pallet);
+		IEntity box = m_Pallet;
+		if (!m_bArms && !SetSupplies(box, sys.GetSettings().m_iSupplies))
+		{
+			SCR_EntityHelper.DeleteEntityAndChildren(m_Pallet);
+			box = SpawnContainer(mat, sys.GetSettings().m_iSupplies);
+		}
 		m_Pallet = null;
-		IEntity box = SpawnContainer(mat, sys.GetSettings().m_iSupplies);
 		Print(string.Format("R3D_AirDrop: pallet down %1 m from the panel: supply container %2 with %3 supplies", Math.Round(vector.DistanceXZ(mat[3], m_vTarget)), box, sys.GetSettings().m_iSupplies), LogLevel.NORMAL);
-		if (box)
+		if (box && m_bArms)
+			sys.NotifyFaction(GetFaction(), string.Format("Weapons drop down at %1", R3D_AirDropSystem.Grid(mat[3])));
+		else if (box)
 			sys.NotifyFaction(GetFaction(), string.Format("Supply drop down at %1: %2 supplies", R3D_AirDropSystem.Grid(mat[3]), sys.GetSettings().m_iSupplies));
 		if (m_Panel)
 			m_Panel.DropDone();
+	}
+
+	protected bool SetSupplies(IEntity box, int supplies)
+	{
+		SCR_ResourceComponent rc = SCR_ResourceComponent.FindResourceComponent(box);
+		if (!rc)
+			return false;
+		SCR_ResourceContainer c = rc.GetContainer(EResourceType.SUPPLIES);
+		if (!c)
+			return false;
+		c.SetMaxResourceValue(supplies);
+		c.SetResourceValue(supplies);
+		return true;
 	}
 
 	protected IEntity SpawnContainer(vector mat[4], int supplies)
@@ -852,16 +890,7 @@ class R3D_AirDropFlight
 		IEntity box = GetGame().SpawnEntityPrefab(res, GetGame().GetWorld(), sp);
 		if (!box)
 			return null;
-		SCR_ResourceComponent rc = SCR_ResourceComponent.FindResourceComponent(box);
-		if (rc)
-		{
-			SCR_ResourceContainer c = rc.GetContainer(EResourceType.SUPPLIES);
-			if (c)
-			{
-				c.SetMaxResourceValue(supplies);
-				c.SetResourceValue(supplies);
-			}
-		}
+		SetSupplies(box, supplies);
 		return box;
 	}
 

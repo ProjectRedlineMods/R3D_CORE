@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{2CD535D7CBE9083D}Assets/R3D_Parachutes/R3D_JumperHarness/Data/R3D_RadioCase_US.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

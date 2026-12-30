@@ -340,11 +340,30 @@ class R3D_ParachuteLanding : R3D_ParachuteBoarding
 			return;
 		m_bLanded = true;
 		Replication.BumpMe();
+		SettleCargo();
 		StopCanopy();
 		StartCollapse();
+		R3D_CargoRiggingComponent rig = CargoRig();
+		if (rig)
+			rig.SetRig(R3D_ECargoRig.LANDED);
 		// cleaned up shortly after the collapse has finished
 		GetGame().GetCallqueue().Remove(RemoveCanopy);
 		GetGame().GetCallqueue().CallLater(RemoveCanopy, (Math.Max(m_fCollapseTime, 0) + m_fRemoveDelay) * 1000);
+	}
+
+	static const float CUSHION = 0.15;	// how much of a load's speed is left once the crushed cushion has taken it up
+
+	//! Server: the skid's cushion takes up the touchdown, so a fast load stays the right way up
+	protected void SettleCargo()
+	{
+		IEntity cargo = GetLoad();
+		if (m_bJumper || !cargo || !R3D_CargoRiggingComponent.Find(cargo))
+			return;
+		Physics ph = cargo.GetPhysics();
+		if (!ph || !ph.IsDynamic())
+			return;
+		ph.SetVelocity(ph.GetVelocity() * CUSHION);
+		ph.SetAngularVelocity(vector.Zero);
 	}
 
 	//! Every machine: the landed canopy collapses where it is, its physics stopped (the owner would keep simulating it)

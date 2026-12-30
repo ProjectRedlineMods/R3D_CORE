@@ -5,6 +5,60 @@ class R3D_ParachuteBoardingClass : R3D_ParachuteClothClass
 //! Putting the jumper under the canopy, and their weight on it
 class R3D_ParachuteBoarding : R3D_ParachuteCloth
 {
+	[Attribute("", UIWidgets.ResourceNamePicker, "Model of the harness, the pack and the reserve on the jumper, made for how they hang in this canopy (origin at their feet)", "xob", category: "Canopy")]
+	protected ResourceName m_sHarness;
+
+	[Attribute("", UIWidgets.ResourceNamePicker, "Jumper: the pack this canopy comes out of, an item for the parachute slot (R3D_ParachutePackComponent). A jumper without one is given it", "et", category: "Parachute|Cloth")]
+	protected ResourceName m_sPack;
+
+	[Attribute("", UIWidgets.ResourceNamePicker, "Jumper: straps their own backpack hangs on, below the reserve", "xob", category: "Parachute|Cloth")]
+	protected ResourceName m_sRucksackStraps;
+
+	[Attribute("", UIWidgets.ResourceNamePicker, "Jumper: the case a backpack radio is carried in", "xob", category: "Parachute|Cloth")]
+	protected ResourceName m_sRadioCase;
+
+	//! The pack of a canopy prefab ("": none)
+	static ResourceName PackOf(ResourceName canopyPrefab)
+	{
+		IEntityComponentSource chute = SCR_BaseContainerTools.FindComponentSource(Resource.Load(canopyPrefab), ZEL_ParachuteComponent);
+		ResourceName pack;
+		if (chute)
+			chute.Get("m_sPack", pack);
+		return pack;
+	}
+
+	//! The canopy somebody sits in, or null
+	static ZEL_ParachuteComponent CanopyOf(notnull ChimeraCharacter who)
+	{
+		if (!who.GetCompartmentAccessComponent())
+			return null;
+		BaseCompartmentSlot seat = who.GetCompartmentAccessComponent().GetCompartment();
+		if (!seat || !seat.GetOwner())
+			return null;
+		return ZEL_ParachuteComponent.Cast(seat.GetOwner().FindComponent(ZEL_ParachuteComponent));
+	}
+
+	//! This machine draws the harness with the opened pack
+	bool IsHarnessShown()
+	{
+		return m_Harness != null;
+	}
+
+	protected bool m_bPackUsed;
+
+	//! Server: a jumper who came without a parachute wears this canopy's from now on, and the pack is gone once they
+	//! have left the canopy. Not for one launched from an ejection seat.
+	protected void UpdatePack()
+	{
+		if (!m_bJumper || m_fLaunchTime > 0 || m_sPack.IsEmpty() || m_bPackUsed)
+			return;
+		if (m_bWasAboard && !JumperAboard())
+		{
+			m_bPackUsed = true;
+			R3D_ParachutePackComponent.TakeFrom(GetLoad());
+		}
+	}
+
 	protected float m_fWeighIn;					// s until the jumper is weighed again
 	protected bool m_bBoardFromSeat;			// the last boarding request was made from a seat in the aircraft
 	protected bool m_bBoarded;					// jumper's machine: they got in
@@ -84,6 +138,46 @@ class R3D_ParachuteBoarding : R3D_ParachuteCloth
 		BaseCompartmentSlot seat = c.GetCompartmentAccessComponent().GetCompartment();
 		return seat && seat.GetOwner() == GetOwner();
 	}
+
+	protected IEntity m_Harness;	// this machine's own model of it
+
+	//! Every machine that draws: the harness and the pack on a jumper, from the moment they are in this canopy until they
+	//! are down. Not on somebody launched from an ejection seat, who sits in the seat's own straps.
+	protected void UpdateHarness()
+	{
+		if (System.IsConsoleApp())
+			return;
+		bool wear = m_bJumper && m_fLaunchTime <= 0 && !m_bLanded && !m_bCut && JumperAboard();
+		if (wear)
+			ShowRucksack();
+		else
+			PutRucksackBack();
+		// closed on the back until the canopy opens (R3D_ParachutePackComponent)
+		bool opened = wear && m_bOpen;
+		if (opened == (m_Harness != null) || m_sHarness.IsEmpty())
+			return;
+		if (opened)
+			m_Harness = R3D_LocalModel.Attach(GetOwner(), m_sHarness);
+		else
+			SCR_EntityHelper.DeleteEntityAndChildren(m_Harness);
+	}
+
+	[Attribute("0 0.84 0.17", UIWidgets.EditBox, "Jumper: where the top of their own rucksack hangs, below the reserve, from between the feet, m", category: "Parachute|Cloth")]
+	protected vector m_vRucksackTop;
+
+	protected ref R3D_FrontRucksack m_Rucksack = new R3D_FrontRucksack();
+
+	protected void ShowRucksack()
+	{
+		m_Rucksack.SetRadioCase(m_sRadioCase);
+		m_Rucksack.Show(GetLoad(), GetOwner(), m_vRucksackTop, m_sRucksackStraps);
+	}
+
+	protected void PutRucksackBack()
+	{
+		m_Rucksack.PutBack();
+	}
+
 
 	//! Where it is simulated: equipment dropped or taken on the way down counts within a second
 	protected void WeighJumper(float timeSlice)

@@ -1,0 +1,82 @@
+GenericEntity {
+ ID "BAC1847A935677A3"
+ components {
+  MeshObject "{01EDD1DDD5EB76CE}" {
+   Object "{88AFA342B25F8D68}Assets/R3D_Parachutes/R3D_AirdropPlatform/R3D_AirdropPlatform_20.xob"
+  }
+  RigidBody "{3E3DBEC4D128E912}" {
+   Mass 550
+   CenterOfMass 0 0.35 -0.55
+   AngularDamping 0.4
+   ResponseIndex "Normal"
+   ModelGeometry 1
+   Static 0
+  }
+  Hierarchy "{E992F514E823909F}" {
+  }
+  RplComponent "{0AA3FECAE6602551}" {
+   "Rpl State Override" Runtime
+  }
+  R3D_NwkPlaneMovementComponent "{0451B8D68BE0A4EC}" {
+   m_bInterpolate 1
+   m_fMaxSettledSpeed 110
+   m_bNoEngine 1
+   m_fStreamRange 0
+  }
+  SlotManagerComponent "{064DBD0FF3EFE9E1}" {
+   Slots {
+    R3D_LoadableCargoSlot Vehicle {
+     Offset 0 0.12 -0.55
+     DisablePhysicsInteraction 1
+    }
+   }
+  }
+  R3D_PlatformCargoComponent "{D1839684B0DFAE36}" {
+   m_fMaxLength 4.95
+   m_fOwnMass 550
+   m_sLashing "{372BC571F5749C03}Prefabs/R3D_Parachutes/R3D_AirdropLashing.et"
+   m_sCushionLow "{6263C6460676D481}Assets/R3D_Parachutes/R3D_AirdropPlatform/R3D_AirdropHoneycomb_18.xob"
+   m_sCushionHigh "{C70C5C3F792B477C}Assets/R3D_Parachutes/R3D_AirdropPlatform/R3D_AirdropHoneycomb_36.xob"
+   m_vDeckRing 1.2 0.13 2.4
+  }
+  R3D_LoadableCargoComponent "{BC322502C4530283}" {
+   m_sDisplayName "#R3D-UI_VehiclePlatform"
+  }
+  R3D_CargoRiggingComponent "{A309411FE5D53981}" {
+   m_vRings 1.33 0.2 2.05
+   m_fRingCentreZ -0.4
+   m_fLinkHeight 6.3
+   m_sPackedModel "{0E5A8C683BA80D2A}Assets/R3D_Parachutes/R3D_AirdropPlatform/R3D_AirdropPlatform_20_Packed.xob"
+   m_sLandedModel "{B3EB82E18181E8E4}Assets/R3D_Parachutes/R3D_AirdropPlatform/R3D_AirdropPlatform_20_Landed.xob"
+  }
+  ActionsManagerComponent "{A45D5A5F8DCA7046}" {
+   ActionContexts {
+    UserActionContext "{DF81C248D6EDC26D}" {
+     ContextName "platform_left"
+     Position PointInfo "{EEAF2B9A98AA8297}" {
+      Offset -1.35 0.5 -0.55
+     }
+     Radius 2
+    }
+    UserActionContext "{E432A4D95B38E766}" {
+     ContextName "platform_right"
+     Position PointInfo "{2B1169E4F3F69ADF}" {
+      Offset 1.35 0.5 -0.55
+     }
+     Radius 2
+    }
+   }
+   additionalActions {
+    R3D_PlatformVehicleAction "{6AE489CA92A6018D}" {
+     ParentContextList {
+      "platform_left" "platform_right"
+     }
+     UIInfo UIInfo "{06A8D0E9A4B674E2}" {
+      Name "#R3D-UI_LashVehicle"
+     }
+     Duration 5
+    }
+   }
+  }
+ }
+}

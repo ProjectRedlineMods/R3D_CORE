@@ -34,6 +34,21 @@ class R3D_ParachuteCloth : R3D_ParachuteState
 
 	[Attribute("0", UIWidgets.EditBox, "Animated canopy: height of the canopy's origin above the ground that the collapse animation was made for, m (the canopy is lowered by the difference as it collapses)", category: "Animation")]
 	protected float m_fCollapseGround;
+
+	[Attribute("1.5", UIWidgets.EditBox, "Cargo canopy with slings on bones sling_0..3: height of the point where they meet above the canopy's origin, in the model, m", category: "Slings")]
+	protected float m_fLinkHeight;
+
+	[Attribute("0.85 0.035 0.85", UIWidgets.EditBox, "Cargo canopy: where the lower ends of the slings rest in the model, at plus and minus X and Z (sling_0 +X +Z, 1 -X +Z, 2 -X -Z, 3 +X -Z)", category: "Slings")]
+	protected vector m_vSlingRest;
+
+	[Attribute("", UIWidgets.ResourceNamePicker, "Drawn once more for every further canopy of a cluster: a prefab with this canopy's model and animation and nothing else, never replicated. Empty: one canopy is drawn whatever the load", "et", category: "Cluster")]
+	protected ResourceName m_sClusterCanopy;
+
+	[Attribute("6", UIWidgets.EditBox, "Most canopies drawn in a cluster (the drag still counts them all)", category: "Cluster")]
+	protected int m_iClusterMost;
+
+	[Attribute("15", UIWidgets.EditBox, "Half the angle between two neighbours in a cluster, seen from where the slings meet, degrees", category: "Cluster")]
+	protected float m_fClusterSpread;
 	protected float m_fCollapseStart = -1;		// world time, s, on this machine
 	protected bool m_bCollapsed;
 	protected vector m_vCollapseDir;			// downwind, level, local to the canopy
@@ -69,9 +84,9 @@ class R3D_ParachuteCloth : R3D_ParachuteState
 	//! the aircraft's hull and tail at the door
 	override protected void ShowCanopy(bool show)
 	{
-		// launched from an ejection seat: the jumper and the launch trail hang on this entity and are in plain view, and a
-		// hidden entity hides them too, so only the cloth is put away
-		if (m_fLaunchTime > 0)
+		// the jumper (and an ejection seat's launch trail) hangs on this entity and is in plain view, and a hidden entity
+		// hides them too, so only the cloth is put away
+		if (m_fLaunchTime > 0 || m_bJumper)
 		{
 			m_bClothAway = !show;
 			// a canopy without a rig cannot put its cloth away: hidden whole, like a jumper's
@@ -85,6 +100,171 @@ class R3D_ParachuteCloth : R3D_ParachuteState
 		else
 			GetOwner().ClearFlags(EntityFlags.VISIBLE, false);
 		SetPackedCollision(!show);
+		R3D_CargoRiggingComponent rig = CargoRig();
+		if (rig && show)
+			rig.SetRig(R3D_ECargoRig.FLYING);
+	}
+
+	//! The rigging of the cargo below (null: a jumper, or a load without any)
+	protected R3D_CargoRiggingComponent CargoRig()
+	{
+		if (m_bJumper)
+			return null;
+		return R3D_CargoRiggingComponent.Find(GetLoad());
+	}
+
+	protected ref array<ref R3D_ClusterCanopy> m_aCluster;	// the further canopies of a cluster; null: not looked at yet
+	protected vector m_aLean[4];				// how this canopy leans in its cluster, about the slings' meeting point
+
+	//! Canopies drawn for this load
+	protected int ClusterCount()
+	{
+		if (m_bJumper || m_sClusterCanopy.IsEmpty())
+			return 1;
+		return Math.ClampInt(Math.Ceil(m_fAreaScale - 0.15), 1, Math.Max(m_iClusterMost, 1));
+	}
+
+	//! The lean of canopy i of n: side by side on a ring round the vertical, from five on with one in the middle
+	protected void ClusterLean(int i, int n, out vector mat[4])
+	{
+		Math3D.MatrixIdentity4(mat);
+		int ring = n;
+		if (n >= 5)
+			ring = n - 1;
+		if (n <= 1 || i >= ring)
+			return;
+		float spread = m_fClusterSpread * Math.DEG2RAD;
+		float lean = Math.Asin(Math.Min(Math.Sin(spread) / Math.Sin(Math.PI / ring), 0.7));
+		if (ring < n)
+			lean = Math.Max(lean, spread * 2);
+		float round = Math.PI2 * i / ring;
+		vector axis = Vector(Math.Sin(round), 0, -Math.Cos(round));	// leans toward (cos, sin)
+		float c = Math.Cos(lean);
+		float s = Math.Sin(lean);
+		mat[0] = Rodrigues(vector.Right, axis, c, s);
+		mat[1] = Rodrigues(vector.Up, axis, c, s);
+		mat[2] = Rodrigues(vector.Forward, axis, c, s);
+		vector p = Vector(0, m_fLinkHeight, 0);
+		mat[3] = p - (mat[0] * p[0] + mat[1] * p[1] + mat[2] * p[2]);
+	}
+
+	//! A canopy with slings hangs over the point where the load wants them to meet, leaning when it is one of a cluster
+	override protected void PlaceOnLoad(IEntity load)
+	{
+		if (!HasSlings())
+		{
+			super.PlaceOnLoad(load);
+			return;
+		}
+		R3D_CargoRiggingComponent.GetTies(load, m_aTies, m_vLink);
+		vector mat[4];
+		ClusterLean(0, ClusterCount(), mat);
+		mat[3] = mat[3] + m_vLink - vector.Up * m_fLinkHeight;
+		IEntity canopy = GetOwner();
+		canopy.SetLocalTransform(mat);
+		canopy.Update();
+		m_bPlacedOnLoad = true;
+	}
+
+	//! Every machine that draws, once the canopy is open: the other canopies of the cluster
+	protected void MakeCluster()
+	{
+		m_aCluster = {};
+		int n = ClusterCount();
+		if (n < 2 || System.IsConsoleApp())
+			return;
+		Resource res = Resource.Load(m_sClusterCanopy);
+		if (!res || !res.IsValid())
+		{
+			Print("ZEL_ParachuteComponent: cannot load " + m_sClusterCanopy, LogLevel.ERROR);
+			return;
+		}
+		vector first[4];
+		ClusterLean(0, n, first);
+		for (int i = 1; i < n; i++)
+		{
+			vector lean[4], local[4];
+			ClusterLean(i, n, lean);
+			Math3D.MatrixInvMultiply4(first, lean, local);
+			R3D_ClusterCanopy c = R3D_ClusterCanopy.Make(GetOwner(), res, local, i);
+			if (c)
+				m_aCluster.Insert(c);
+		}
+	}
+
+	static const string SLING_BONE = "sling_%1";
+	protected ref array<int> m_aSlingBones;		// ids of the sling bones; empty: this canopy has none
+	protected ref array<vector> m_aSlingRest;	// where each rests, the canopy's frame
+	protected ref array<vector> m_aTies = {};	// where the load wants them, the load's frame
+
+	protected vector m_vLink;					// where the load wants them to meet, the load's frame
+
+	//! A sling bone's offset that shrinks the sling into the hardware it hangs from
+	static void SlingAway(vector rest, float linkHeight, out vector mat[4])
+	{
+		Math3D.MatrixIdentity4(mat);
+		for (int a = 0; a < 3; a++)
+			mat[a] = mat[a] * 0.001;
+		mat[3] = Vector(0, linkHeight, 0) - rest;
+	}
+
+	protected bool HasSlings()
+	{
+		if (m_aSlingBones)
+			return !m_aSlingBones.IsEmpty();
+		Animation anim = GetOwner().GetAnimation();
+		if (!anim)
+			return false;
+		m_aSlingBones = {};
+		m_aSlingRest = {};
+		for (int i = 0; i < 4; i++)
+		{
+			int bone = anim.GetBoneIndex(string.Format(SLING_BONE, i));
+			if (bone == -1)
+			{
+				m_aSlingBones.Clear();
+				return false;
+			}
+			m_aSlingBones.Insert(bone);
+			vector rest = m_vSlingRest;
+			if (i == 1 || i == 2)
+				rest[0] = -rest[0];
+			if (i >= 2)
+				rest[2] = -rest[2];
+			m_aSlingRest.Insert(rest);
+		}
+		return true;
+	}
+
+	//! Cargo: the canopy with the point where its slings meet over the load where that load wants it, and each sling from
+	//! there to its ring on the load. Every frame: the canopy's animation writes the bones too.
+	protected void UpdateSlings(IEntity load)
+	{
+		if (!load || !HasSlings())
+			return;
+		IEntity canopy = GetOwner();
+		Animation anim = canopy.GetAnimation();
+		if (m_aTies.IsEmpty())
+			R3D_CargoRiggingComponent.GetTies(load, m_aTies, m_vLink);
+		bool away = m_bLanded || m_fCollapseStart >= 0;	// the canopy has let go of them
+		foreach (int i, int bone : m_aSlingBones)
+		{
+			vector rest = m_aSlingRest[i];
+			vector mat[4];
+			if (away)
+				SlingAway(rest, m_fLinkHeight, mat);
+			else
+			{
+				Math3D.MatrixIdentity4(mat);
+				// the ring on this sling's side of the load
+				foreach (vector tie : m_aTies)
+				{
+					if ((tie[0] - m_vLink[0]) * rest[0] > 0 && (tie[2] - m_vLink[2]) * rest[2] > 0)
+						mat[3] = canopy.CoordToLocal(load.CoordToParent(tie)) - rest;
+				}
+			}
+			anim.SetBoneMatrix(canopy, bone, mat);
+		}
 	}
 
 	protected bool m_bClothAway;				// the cloth is shrunk away (a launched jumper's packed canopy)
@@ -299,9 +479,33 @@ class R3D_ParachuteCloth : R3D_ParachuteState
 		float turn = Math.Clamp(k * 3, 0, 1);
 		turn = turn * turn * (3 - 2 * turn);
 		vector res[4];
+		CollapsePose(m_aCollapseRest, m_vCollapseToZ, k, turn, res);
+		IEntity canopy = GetOwner();
+		canopy.SetWorldTransform(res);
+		canopy.Update();
+		if (!m_aCluster)
+			return;
+		// the others of a cluster fall the same way, fanned out
+		foreach (int i, R3D_ClusterCanopy other : m_aCluster)
+		{
+			float fan = Math.Ceil((i + 1) * 0.5) * CLUSTER_FAN * Math.DEG2RAD;
+			if (i % 2 == 1)
+				fan = -fan;
+			vector toZ = Rodrigues(m_vCollapseToZ, vector.Up, Math.Cos(fan), Math.Sin(fan));
+			other.StartFall();
+			CollapsePose(other.m_aRest, toZ, k, turn, res);
+			other.Place(res);
+		}
+	}
+
+	static const float CLUSTER_FAN = 32;	// degrees between neighbours of a cluster lying on the ground
+
+	//! Where a canopy that stood at `rest` is, k of the way through its collapse
+	protected void CollapsePose(vector rest[4], vector toZ, float k, float turn, out vector res[4])
+	{
 		// turned by heading, the short way round: blending the two directions would flip it when they are opposite
-		vector from = m_aCollapseRest[2];
-		float heading = Math.Atan2(m_vCollapseToZ[0], m_vCollapseToZ[2]) - Math.Atan2(from[0], from[2]);
+		vector from = rest[2];
+		float heading = Math.Atan2(toZ[0], toZ[2]) - Math.Atan2(from[0], from[2]);
 		if (heading > Math.PI)
 			heading -= Math.PI2;
 		else if (heading < -Math.PI)
@@ -309,11 +513,8 @@ class R3D_ParachuteCloth : R3D_ParachuteState
 		float c = Math.Cos(heading * turn);
 		float s = Math.Sin(heading * turn);
 		vector forward = Vector(from[0] * c + from[2] * s, from[1] * (1 - turn), from[2] * c - from[0] * s);
-		UprightBasis(vector.Lerp(m_aCollapseRest[1], m_vCollapseUp, turn), forward, m_vCollapseToZ, res);
-		res[3] = m_aCollapseRest[3] - vector.Up * (m_fCollapseDrop * k * k);
-		IEntity canopy = GetOwner();
-		canopy.SetWorldTransform(res);
-		canopy.Update();
+		UprightBasis(vector.Lerp(rest[1], m_vCollapseUp, turn), forward, toZ, res);
+		res[3] = rest[3] - vector.Up * (m_fCollapseDrop * k * k);
 	}
 
 	//! Axes with the given up and, as near as that allows, the given forward (`spare` when forward runs along up)
@@ -407,6 +608,17 @@ class R3D_ParachuteCloth : R3D_ParachuteState
 		ShowAnimVariable(m_iVarOpen, open, m_fShownOpen);
 		ShowAnimVariable(m_iVarWind, m_fAnimWind, m_fShownWind);
 		ShowAnimVariable(m_iVarCollapse, collapse, m_fShownCollapse);
+		if (!m_aCluster && IsOpen() && !m_bJumper && m_bPlacedOnLoad)
+			MakeCluster();
+		if (m_aCluster)
+		{
+			foreach (R3D_ClusterCanopy c : m_aCluster)
+			{
+				c.Show(open, m_fAnimWind, collapse, now);
+				if (HasSlings())
+					c.HideSlings(m_aSlingBones, m_aSlingRest, m_fLinkHeight);
+			}
+		}
 	}
 
 	//! Airflow across the canopy: the wind, and the canopy's own drift (from its movement on this machine, which a
@@ -516,5 +728,93 @@ class R3D_ParachuteCloth : R3D_ParachuteState
 	bool IsCollapsed()
 	{
 		return m_bCollapsed;
+	}
+}
+
+//! One more canopy of a cluster, drawn on this machine only: it moves with the first and shows the same animation
+class R3D_ClusterCanopy
+{
+	IEntity m_Entity;
+	vector m_aRest[4];			// world: how it stood when the collapse began
+	protected bool m_bFalls;
+	protected AnimationControllerComponent m_Anim;
+	protected int m_iOpen = -1;
+	protected int m_iWind = -1;
+	protected int m_iCollapse = -1;
+	protected float m_fLate;	// its share of being behind the first: they never move as one
+
+	static R3D_ClusterCanopy Make(notnull IEntity first, notnull Resource res, vector local[4], int index)
+	{
+		EntitySpawnParams sp = new EntitySpawnParams();
+		sp.TransformMode = ETransformMode.LOCAL;
+		sp.Parent = first;
+		for (int i = 0; i < 4; i++)
+			sp.Transform[i] = local[i];
+		IEntity e = GetGame().SpawnEntityPrefabLocal(res, first.GetWorld(), sp);
+		if (!e)
+			return null;
+		R3D_ClusterCanopy c = new R3D_ClusterCanopy();
+		c.m_Entity = e;
+		int behind = index % 3;
+		c.m_fLate = 0.06 + 0.05 * behind;
+		c.m_Anim = AnimationControllerComponent.Cast(e.FindComponent(AnimationControllerComponent));
+		return c;
+	}
+
+	void Show(float open, float wind, float collapse, float now)
+	{
+		if (!m_Entity || !m_Anim)
+			return;
+		if (m_iOpen < 0)
+		{
+			m_iOpen = m_Anim.BindFloatVariable(R3D_ParachuteCloth.ANIM_VAR_OPEN);
+			m_iWind = m_Anim.BindFloatVariable(R3D_ParachuteCloth.ANIM_VAR_WIND);
+			m_iCollapse = m_Anim.BindFloatVariable(R3D_ParachuteCloth.ANIM_VAR_COLLAPSE);
+			if (m_iOpen < 0)
+				return;
+		}
+		m_Anim.SetFloatVariable(m_iOpen, Behind(open));
+		m_Anim.SetFloatVariable(m_iWind, Math.Clamp(wind + 0.2 * Math.Sin(now * 0.7 + m_fLate * 40), 0, 1));
+		m_Anim.SetFloatVariable(m_iCollapse, Behind(collapse));
+	}
+
+	//! 0 and 1 stay; between them a little later than the first
+	protected float Behind(float k)
+	{
+		if (k >= 1)
+			return 1;
+		return Math.Clamp((k - m_fLate) / (1 - m_fLate), 0, 1);
+	}
+
+	//! The first canopy draws the slings: here they are put away where they would meet
+	void HideSlings(notnull array<int> bones, notnull array<vector> rest, float linkHeight)
+	{
+		if (!m_Entity)
+			return;
+		Animation anim = m_Entity.GetAnimation();
+		if (!anim)
+			return;
+		foreach (int i, int bone : bones)
+		{
+			vector mat[4];
+			R3D_ParachuteCloth.SlingAway(rest[i], linkHeight, mat);
+			anim.SetBoneMatrix(m_Entity, bone, mat);
+		}
+	}
+
+	void StartFall()
+	{
+		if (m_bFalls || !m_Entity)
+			return;
+		m_bFalls = true;
+		m_Entity.GetWorldTransform(m_aRest);
+	}
+
+	void Place(vector mat[4])
+	{
+		if (!m_Entity)
+			return;
+		m_Entity.SetWorldTransform(mat);
+		m_Entity.Update();
 	}
 }

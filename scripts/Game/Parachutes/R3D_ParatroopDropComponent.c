@@ -125,7 +125,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	[Attribute("1000", desc: "Cargo mass (kg) per canopy: a heavier load gets a cluster (a canopy with its own m_fMaxLoad uses that)")]
 	protected float m_fMassPerCanopy;
 
-	[Attribute("4", desc: "Speed (m/s) the cargo leaves the ramp at, rearward of the aircraft (the extraction)")]
+	[Attribute("6", desc: "Speed (m/s) the cargo leaves the ramp at, rearward of the aircraft (the extraction)")]
 	protected float m_fExtractSpeed;
 
 	[Attribute("", desc: "Sound event (in the aircraft's sound component) looped at an open exit in flight: the wind")]
@@ -346,11 +346,12 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		Physics ph = owner.GetPhysics();
 		if (ph)
 			velocity = ph.GetVelocityAt(at);
-		// the canopy is the jumper's faction's (R3D_ParachuteCatalog), whatever aircraft they jump from
-		ResourceName canopyPrefab = R3D_ParachuteCatalog.Personnel(R3D_ParachuteCatalog.FactionOf(character), m_PersonnelCanopy);
+		// the canopy is the jumper's own or their faction's (R3D_ParachuteCatalog), whatever aircraft they jump from
+		ResourceName canopyPrefab = CanopyFor(character);
 		IEntity canopy = ZEL_ParachuteComponent.DeployAt(character, canopyPrefab, m_fStaticLineDelay, spawn, velocity);
 		if (canopy)
 		{
+			R3D_ParachutePackComponent.GiveTo(character, ZEL_ParachuteComponent.PackOf(canopyPrefab));
 			PruneJumped();
 			m_mJumpedAt.Set(character, now);
 			m_mCanopyOf.Set(character, canopy);
@@ -360,6 +361,15 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		else
 			Print(string.Format("R3D_ParatroopDropComponent: no jump: no canopy for %1 at %2", character, exit.m_sName), LogLevel.WARNING);
 		return canopy;
+	}
+
+	//! The canopy somebody jumps with: of the parachute they wear, else of their faction
+	ResourceName CanopyFor(IEntity character)
+	{
+		R3D_ParachutePackComponent pack = R3D_ParachutePackComponent.WornBy(character);
+		if (pack && !pack.GetCanopy().IsEmpty())
+			return pack.GetCanopy();
+		return R3D_ParachuteCatalog.Personnel(R3D_ParachuteCatalog.FactionOf(character), m_PersonnelCanopy);
 	}
 
 	protected R3D_ParachuteExit NextExit()
@@ -531,6 +541,8 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	{
 		if (!LoadedCargo())
 			return "#R3D-UI_NoCargoLoaded";
+		if (IsCargoLeaving())
+			return "#R3D-UI_CargoLeaving";
 		if (!CargoExit())
 			return "#R3D-UI_LowerTheRamp";
 		if (CargoExit().m_vCargoOffset == vector.Zero)	// a prefab error: the load would be let go inside the aircraft
@@ -592,6 +604,9 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			if (!occupants.IsEmpty())
 				return true;
 		}
+		R3D_PlatformCargoComponent platform = R3D_PlatformCargoComponent.On(cargo);
+		if (platform && CargoHasPeople(platform.GetCargo()))
+			return true;
 		RplComponent rpl = RplComponent.Cast(cargo.FindComponent(RplComponent));
 		return Replication.IsServer() && rpl && !rpl.IsOwner();
 	}
@@ -631,8 +646,27 @@ class R3D_ParatroopDropComponent : ScriptComponent
 		ph.EnableCCD(thinnest * 0.8, thinnest * 0.45);
 	}
 
-	//! Server: the loadmaster airdrops the cargo: out over the ramp's lip at the aircraft's speed, less the extraction,
-	//! under a canopy (a cluster for a heavy load) that opens once it is clear of the tail. Returns the cargo, or null.
+	//! The cargo is on its way along the floor to the ramp
+	bool IsCargoLeaving()
+	{
+		return m_LeavingBy != null;
+	}
+	protected R3D_ParachuteExit m_LeavingBy;
+
+	//! Seconds from DropCargo until the load is over the ramp's lip
+	float CargoTravelTime()
+	{
+		R3D_AircraftCargoComponent hold = R3D_AircraftCargoComponent.Find(GetOwner());
+		R3D_ParachuteExit exit = CargoExit();
+		if (!exit || !hold || !hold.GetCargo() || m_fExtractSpeed <= 0)
+			return 0;
+		// from rest to the extraction speed
+		return 2 * vector.Distance(GetOwner().CoordToLocal(hold.GetCargo().GetOrigin()), exit.m_vCargoOffset) / m_fExtractSpeed;
+	}
+
+	//! Server: the loadmaster airdrops the cargo: it rolls out along the floor, leaves over the ramp's lip at the aircraft's
+	//! speed, less the extraction, and a canopy (a cluster for a heavy load) opens once it is clear of the tail. A bare
+	//! vehicle gets a platform. Returns what is on its way out (the load, or the vehicle's platform), or null.
 	IEntity DropCargo()
 	{
 		if (!Replication.IsServer())
@@ -643,7 +677,30 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			Print("R3D_ParatroopDropComponent: no airdrop: " + why, LogLevel.NORMAL);
 			return null;
 		}
-		R3D_ParachuteExit exit = CargoExit();
+		R3D_AircraftCargoComponent hold = R3D_AircraftCargoComponent.Find(GetOwner());
+		IEntity load = hold.GetCargo();
+		if (load.Type().IsInherited(BaseVehicle))
+		{
+			hold.ReleaseCargo();
+			load = R3D_PlatformCargoComponent.Under(load);
+			hold.SetCargo(load);
+		}
+		m_LeavingBy = CargoExit();
+		float time = CargoTravelTime();
+		if (time < 0.05)
+			return LetCargoGo();
+		hold.SlideTo(m_LeavingBy.m_vCargoOffset, time);
+		GetGame().GetCallqueue().CallLater(LetCargoGo, time * 1000, false);
+		return load;
+	}
+
+	//! Server: the load is over the lip
+	protected IEntity LetCargoGo()
+	{
+		R3D_ParachuteExit exit = m_LeavingBy;
+		m_LeavingBy = null;
+		if (!exit || !GetOwner() || !LoadedCargo())
+			return null;
 		IEntity owner = GetOwner();
 		vector at = owner.CoordToParent(exit.m_vCargoOffset);
 		vector velocity;
@@ -907,6 +964,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	override void OnDelete(IEntity owner)
 	{
 		GetGame().GetCallqueue().Remove(JumpNext);
+		GetGame().GetCallqueue().Remove(LetCargoGo);
 		GetGame().GetCallqueue().Remove(ShowJumpLight);
 		GetGame().GetCallqueue().Remove(UpdateWind);
 		SoundComponent sound = SoundComponent.Cast(owner.FindComponent(SoundComponent));

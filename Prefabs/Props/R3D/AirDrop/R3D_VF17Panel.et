@@ -39,6 +39,15 @@ GenericEntity {
      }
      m_eKind SUPPLY
     }
+    R3D_RequestAirDropAction "{5969EC0245748ADD}" {
+     ParentContextList {
+      "default"
+     }
+     UIInfo UIInfo "{544027520516627F}" {
+      Name "Request weapons drop"
+     }
+     m_eKind ARMS
+    }
     R3D_RequestAirDropAction "{7A613241B10F3DE2}" {
      ParentContextList {
       "default"

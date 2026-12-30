@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{0C7744D052D18A96}Assets/R3D_Parachutes/R3D_JumperHarness/Data/R3D_JumperHarness_D1.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

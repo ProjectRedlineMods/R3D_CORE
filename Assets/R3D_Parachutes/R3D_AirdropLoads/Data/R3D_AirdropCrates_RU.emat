@@ -1,0 +1,4 @@
+MatPBRBasic {
+ BCRMap "{A982E6DFE9EF3C0C}Assets/R3D_Parachutes/R3D_AirdropLoads/Data/R3D_AirdropCrates_RU_BCR.edds"
+ NMOMap "{915A5D4D30986E92}Assets/R3D_Parachutes/R3D_AirdropLoads/Data/R3D_AirdropCrates_RU_NMO.edds"
+}
