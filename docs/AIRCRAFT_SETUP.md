@@ -115,6 +115,16 @@ Add `R3D_StallWarningComponent` to the aircraft. Its values belong to the aircra
 
 Players switch the guard off on the Gameplay page of the game's settings. Without the component there is no warning and no guard. Keep `m_fToneMargin` below `m_fGuardMargin`, or it beeps through every hard turn.
 
+### Spoken warnings
+
+`R3D_VoiceWarningComponent` says "Pull up", "Stall" and "Fire" to the player aboard, one at a time and only with electrical power. It takes them from `R3D_TerrainAwarenessComponent`, `R3D_StallWarningComponent` and `R3D_EngineFireComponent`. "Altitude", for the terrain caution before "Pull up", is said when the aircraft sets `m_sAltitude`. Without an engine fire component, "Fire" is said when a hit zone of the airframe burns. `Sounds/Vehicles/_SharedData/Warnings/R3D_VoiceWarning.acp` must be in the aircraft's sound component. An aircraft that flies low on purpose sets `m_bAutoFlyUp 0` in its terrain component and gets the warning without the automatic fly-up.
+
+The three voice clips are generated with [Piper](https://github.com/OHF-Voice/piper1-gpl) and its `en_US-ljspeech-high` voice, whose training recordings (LJ Speech) are in the public domain.
+
+### Vapour in hard turns
+
+`R3D_CondensationComponent` shows vapour over the wings and trails off the wingtips when the main wing lifts hard, more of it in rain, fog and cloud. Each player's machine works it out from its own copy of the flight, so nothing is sent. List the places in `m_aSources`: usually `R3D_Vapour_Wing.ptc` over each wing and `R3D_Vapour_Tip.ptc` at each tip (both in `Particles/Vehicle/`), each with its position in model space, the wing's tilt (`m_fRoll`) and the lift pressure in kPa where the vapour starts (`m_fStart`) and is strongest (`m_fFull`). `-r3dDamp 1` on the command line makes the air fully damp for a test.
+
 ## 3. Join the shared systems
 
 Each is a modded class in your mod that calls `super`, so the lists of several mods add up.

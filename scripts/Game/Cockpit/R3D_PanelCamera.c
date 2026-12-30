@@ -5,7 +5,7 @@ class R3D_PanelCamera
 {
 	static const int INDEX = 7;	// world camera: 6 is the seeker screen, 8 the scopes
 	static const float FAR = 30;	// the panel, and what shows past its edge
-	static const int MAX_FPS = 30;	// the window keeps its last picture in between; saves most of the cost, a lower resolution did not
+	static const int MAX_FPS = 15;	// the window keeps its last picture in between; saves most of the cost, a lower resolution or shorter view did not
 	static const int HDR_PRIORITY = 16;
 	// Exposure SCALE * view ^ POWER from that of the player's view: this camera's own took many seconds to adapt at night. Set for a player who looks at the panel
 	static const float EXPOSURE_SCALE = 1.35;
