@@ -5,7 +5,7 @@ class R3D_MFDPageAction : ScriptedUserAction
 	[Attribute("", UIWidgets.EditBox, "Slot of the screen (R3D_MFDScreen m_sSlot)")]
 	protected string m_sSlot;
 
-	[Attribute("-1", UIWidgets.EditBox, "Page to show, from 0; -1: the next one")]
+	[Attribute("-1", UIWidgets.EditBox, "Page to show, from 0; -1: the next one, -2: the one before")]
 	protected int m_iPage;
 
 	protected R3D_MFDComponent m_MFD;
@@ -24,6 +24,8 @@ class R3D_MFDPageAction : ScriptedUserAction
 			return -1;
 		if (m_iPage >= 0)
 			return m_iPage;
+		if (m_iPage == -2)
+			return (m_MFD.GetSetPage(m_sSlot) + count - 1) % count;
 		return (m_MFD.GetSetPage(m_sSlot) + 1) % count;
 	}
 
@@ -48,6 +50,50 @@ class R3D_MFDPageAction : ScriptedUserAction
 	{
 		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.CREW);
 		if (why.IsEmpty() && GetTarget() < 0)
+			why = "#R3D-UI_NotAvailable";
+		if (why.IsEmpty())
+			return true;
+		SetCannotPerformReason(why);
+		return false;
+	}
+}
+
+//! Longer or shorter range on the page a cockpit screen shows (R3D_MFDPage, Ranges). Hidden while that page has none
+class R3D_MFDRangeAction : ScriptedUserAction
+{
+	[Attribute("", UIWidgets.EditBox, "Slot of the screen (R3D_MFDScreen m_sSlot)")]
+	protected string m_sSlot;
+
+	[Attribute("1", UIWidgets.EditBox, "1: the next longer range, -1: the next shorter one")]
+	protected int m_iStep;
+
+	protected R3D_MFDComponent m_MFD;
+
+	override void Init(IEntity pOwnerEntity, GenericComponent pManagerComponent)
+	{
+		m_MFD = R3D_MFDComponent.Cast(pOwnerEntity.FindComponent(R3D_MFDComponent));
+	}
+
+	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
+	{
+		ADM_AirplaneControllerComponent controller = R3D_CrewAccess.ControllerOf(pOwnerEntity);
+		if (!m_MFD || !controller)
+			return;
+		int range = m_MFD.GetRangeIndex(m_sSlot, m_iStep);
+		if (range >= 0 && controller.TakeAction())
+			controller.Rpc_Server_SetSignalValue(m_MFD.RangeSignal(m_sSlot), range);
+	}
+
+	override bool CanBeShownScript(IEntity user)
+	{
+		return m_MFD && m_MFD.GetRangeIndex(m_sSlot) >= 0;
+	}
+
+	//! The game asks this again on the server before it performs the action
+	override bool CanBePerformedScript(IEntity user)
+	{
+		string why = R3D_CrewAccess.WhyNot(GetOwner(), user, R3D_ECrewRole.CREW);
+		if (why.IsEmpty() && (!m_MFD || m_MFD.GetRangeIndex(m_sSlot, m_iStep) < 0))
 			why = "#R3D-UI_NotAvailable";
 		if (why.IsEmpty())
 			return true;

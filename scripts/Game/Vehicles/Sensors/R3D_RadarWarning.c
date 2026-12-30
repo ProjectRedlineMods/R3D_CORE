@@ -1,4 +1,4 @@
-//! What a ground system does to an aircraft, the most urgent last
+//! What a radar or launcher does to an aircraft, the most urgent last
 enum R3D_ERadarWarning
 {
 	NONE,
