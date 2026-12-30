@@ -1,6 +1,6 @@
 Unreleased (Arma Reforger 1.9.0.42 compatibility)
 Changed: Character_Base.et holds only Core's own linking entry instead of a full copy of vanilla's prefab, so changes Reforger makes to its characters arrive by themselves
-Fixed: R3D_FirstFreeSeatAction leaves out seats that someone else is getting into or that are kept for someone
+Fixed: R3D_FirstFreeSeatAction leaves out seats that are kept for someone (the server chooses the seat), and says so while someone else is using the door instead of doing nothing
 Added: Flare key, left Ctrl + left mouse button with the decoy mode on manual, for every aircraft with decoy flares; it never fires the weapon and a short Ctrl does not move the throttle. In the key binding menu and the controls popup, see docs/COCKPIT_SYSTEMS.md
 Added: Vehicles are shown from 3000 m instead of about 1.2 km, on by default. Server settings in $profile:R3D/ViewRange.json (range, most vehicles per player), see docs/VIEW_RANGE.md
 Added: R3D_PilotGComponent: hard turns dim the player's sight from the edges inwards to a blackout; the pilot then passes out for 8 to 12 seconds with the stick at the trimmed position, see docs/AIRCRAFT_SETUP.md

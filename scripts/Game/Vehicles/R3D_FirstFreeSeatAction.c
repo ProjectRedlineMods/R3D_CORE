@@ -22,7 +22,8 @@ class R3D_FirstFreeSeatAction : ScriptedUserAction
 		while (part)
 		{
 			BaseCompartmentManagerComponent mgr = BaseCompartmentManagerComponent.Cast(part.FindComponent(BaseCompartmentManagerComponent));
-			if (mgr)
+			// one at a time through a door, as with vanilla's own prompts
+			if (mgr && !mgr.IsGetInAndOutBlockedByDoorUser(m_iDoor))
 			{
 				array<BaseCompartmentSlot> slots = {};
 				mgr.GetCompartments(slots);
@@ -72,23 +73,59 @@ class R3D_FirstFreeSeatAction : ScriptedUserAction
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! Runs on the server, which alone knows which seats are kept for someone: it chooses the seat and sends the user in.
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
 		ChimeraCharacter character = ChimeraCharacter.Cast(pUserEntity);
-		if (!character)
+		if (!Replication.IsServer() || !character || SCR_ScriptedUserAction.IsUserPlayingBlockingAnimation(character))
+			return;
+		SCR_CompartmentAccessComponent access = SCR_CompartmentAccessComponent.Cast(character.GetCompartmentAccessComponent());
+		if (!access || access.IsInCompartment() || access.IsGettingIn())
 			return;
 		BaseCompartmentSlot seat = FindFreeSeat(pUserEntity);
-		CompartmentAccessComponent access = character.GetCompartmentAccessComponent();
-		if (!seat || !access || SCR_ScriptedUserAction.IsUserPlayingBlockingAnimation(character))
+		if (!seat)
 			return;
-		// the door stays open for the next passenger; the door action closes it
-		access.GetInVehicle(seat.GetOwner(), seat, false, m_iDoor, ECloseDoorAfterActions.LEAVE_OPEN, false);
+		access.R3D_GetInThroughDoor(seat, m_iDoor);
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! Runs on the machine that owns the character, like the vanilla Get In action
 	override bool HasLocalEffectOnlyScript()
 	{
-		return true;
+		return false;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override bool CanBroadcastScript()
+	{
+		return false;
+	}
+}
+
+//! Boarding through a door, asked for by the server (Arma Reforger). Vanilla's MoveInVehicle does the same without the way in.
+modded class SCR_CompartmentAccessComponent
+{
+	//------------------------------------------------------------------------------------------------
+	//! Server: the machine this character belongs to boards the seat through the door with this index
+	void R3D_GetInThroughDoor(notnull BaseCompartmentSlot seat, int door)
+	{
+		RplComponent rpl = RplComponent.Cast(seat.GetOwner().FindComponent(RplComponent));
+		if (rpl)
+			Rpc(R3D_RpcDo_GetInThroughDoor, rpl.Id(), seat.GetCompartmentSlotID(), door);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
+	protected void R3D_RpcDo_GetInThroughDoor(RplId part, int slotID, int door)
+	{
+		RplComponent rpl = RplComponent.Cast(Replication.FindItem(part));
+		if (!rpl)
+			return;
+		BaseCompartmentManagerComponent mgr = BaseCompartmentManagerComponent.Cast(rpl.GetEntity().FindComponent(BaseCompartmentManagerComponent));
+		if (!mgr)
+			return;
+		BaseCompartmentSlot seat = mgr.FindCompartment(slotID);
+		// the door stays open for the next passenger; the door action closes it
+		if (seat)
+			GetInVehicle(seat.GetOwner(), seat, false, door, ECloseDoorAfterActions.LEAVE_OPEN, false);
 	}
 }
