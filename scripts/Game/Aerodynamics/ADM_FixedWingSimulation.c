@@ -225,6 +225,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	// Strength of the propellers' turning effects on this server, for every aircraft: 0 none at all, 1 as each aircraft
 	// sets it. The server's value counts: it is sent to the machine that flies the aircraft.
 	protected static float s_fPropTurnScale = 1;
+	protected static ref array<ADM_FixedWingSimulation> s_aPropTurn = {};	// server: every aircraft, parked ones too (the system only knows those that move)
 	[RplProp()]
 	protected float m_fPropTurnScale = 1;
 
@@ -234,21 +235,27 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		if (!Replication.IsServer())
 			return;
 		s_fPropTurnScale = Math.Max(scale, 0);
-		ChimeraWorld world = ChimeraWorld.CastFrom(GetGame().GetWorld());
-		if (!world)
-			return;
-		ADM_FixedWingSimulationSystem system = ADM_FixedWingSimulationSystem.Cast(world.FindSystem(ADM_FixedWingSimulationSystem));
-		if (system)
-			system.TakePropTurnScale();
+		foreach (ADM_FixedWingSimulation sim : s_aPropTurn)
+		{
+			if (sim)
+				sim.TakePropTurnScale();
+		}
 	}
 
+	//! Server: the setting for every aircraft. A client reads GetOwnPropTurnScale of an aircraft
 	static float GetPropTurnScale()
 	{
 		return s_fPropTurnScale;
 	}
 
+	//! The strength this aircraft flies with, on every machine
+	float GetOwnPropTurnScale()
+	{
+		return m_fPropTurnScale;
+	}
+
 	//! Server: this aircraft takes the server's setting
-	void TakePropTurnScale()
+	protected void TakePropTurnScale()
 	{
 		if (!Replication.IsServer() || m_fPropTurnScale == s_fPropTurnScale)
 			return;
@@ -259,7 +266,6 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	//------------------------------------------------------------------------------------------------
 	protected void ConnectToSystem()
 	{
-		TakePropTurnScale();
 		if (!m_UpdateSystem) return;
 		m_UpdateSystem.Register(this);
 	}
@@ -277,6 +283,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		auto world = ChimeraWorld.CastFrom(owner.GetWorld());
 		m_SignalsManager = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));	
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
+		if (Replication.IsServer())
+			s_aPropTurn.Insert(this);
 		TakePropTurnScale();
 		// test hook: every aircraft with its forces on the physics body (to try an aircraft tuned without it)
 		if (R3D_TestSwitch.IsOn("r3dForcesAtBody"))
@@ -365,6 +373,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				controller.OnAircraftDestroyed();
 			ClearEventMask(GetOwner(), EntityEvent.FRAME);
 			DisconnectFromSystem();
+			s_aPropTurn.RemoveItem(this);
 		}
 	}
 	
@@ -382,6 +391,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	//------------------------------------------------------------------------------------------------
 	override void OnDelete(IEntity owner)
 	{
+		s_aPropTurn.RemoveItem(this);
 		DisconnectFromSystem();
 		if (m_DamageManager)
 			m_DamageManager.GetOnVehicleDestroyed().Remove(OnDestroyed);

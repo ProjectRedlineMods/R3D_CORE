@@ -56,16 +56,6 @@ class ADM_FixedWingSimulationSystem: GameSystem
 		DbgUI.End();
 	}
 	
-	//! See ADM_FixedWingSimulation.SetPropTurnScale
-	void TakePropTurnScale()
-	{
-		foreach (ADM_FixedWingSimulation comp : m_Components)
-		{
-			if (comp)
-				comp.TakePropTurnScale();
-		}
-	}
-
 	void Register(ADM_FixedWingSimulation component)
 	{
 		//About to be deleted

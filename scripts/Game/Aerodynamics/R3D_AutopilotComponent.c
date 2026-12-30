@@ -827,7 +827,7 @@ class R3D_AutopilotComponent : R3D_AutopilotLanding
 		if (f.m_bFlare || m_eMode == R3D_EAutopilotMode.AIM)
 			return m_fRudderTrim * m_iYawRightSign;
 		float swing = SwingNow(owner, f.m_vVel, f.m_fRoll);
-		if (!f.m_bTawsHasStick && f.m_fStallEase >= 1 && !m_bUpset)
+		if (!f.m_bTawsHasStick && f.m_fStallEase >= 1 && !m_bUpset && Math.AbsFloat(f.m_fRoll) < 45 && (!m_Sim || m_Sim.GetStallMargin() > 1.5))
 			UpdateRudderTrim(swing, m_fRudderNow, timeSlice);
 		return Math.Clamp(m_fRudderTrim + swing * SLIP_RUDDER, -1, 1) * m_iYawRightSign;
 	}
