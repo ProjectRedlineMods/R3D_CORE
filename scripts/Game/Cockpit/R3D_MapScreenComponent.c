@@ -162,14 +162,15 @@ class R3D_MapScreenComponent : R3D_ScopeScreenComponent
 		m_fMidX = m_fSize * 0.5;
 		m_fMidY = m_fSize * 0.5;
 		m_fReach = m_fSize * 0.5;
-		CanvasWidget view = GetMap(slot);
 		if (!IsInside(owner))
 		{
-			if (view)
-				view.SetVisible(false);
+			CanvasWidget unused = m_mMaps.Get(slot);
+			if (unused)
+				unused.SetVisible(false);
 			OnNothingShown();
 			return;
 		}
+		CanvasWidget view = GetMap(slot);
 		SCR_MapEntity atlas = SCR_MapEntity.GetMapInstance();
 		bool open = view && atlas && atlas.R3D_OpenCockpit(owner);
 		if (view)

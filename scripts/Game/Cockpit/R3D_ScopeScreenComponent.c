@@ -64,6 +64,8 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 		m_fNext = m_fTime + STEP;
 		if (!drawing)
 		{
+			foreach (R3D_ScopeScreen unseen : m_aScopes)
+				Wipe(unseen);
 			OnNothingShown();
 			return;
 		}
@@ -78,12 +80,7 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 				continue;
 			if (!scope.m_wCanvas.IsVisibleInHierarchy())
 			{
-				// another page, or no power: nothing old may show when it comes back
-				if (!scope.m_aCommands.IsEmpty())
-				{
-					scope.m_aCommands.Clear();
-					scope.m_wCanvas.SetDrawCommands(scope.m_aCommands);
-				}
+				Wipe(scope);	// another page, or no power
 				continue;
 			}
 			string page = m_MFD.GetPageName(scope.m_sSlot, scope.m_iPage);
@@ -97,6 +94,15 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 		}
 		if (!shown)
 			OnNothingShown();
+	}
+
+	//! Nothing old may show when the screen comes back
+	protected void Wipe(R3D_ScopeScreen scope)
+	{
+		if (!scope.m_wCanvas || scope.m_aCommands.IsEmpty())
+			return;
+		scope.m_aCommands.Clear();
+		scope.m_wCanvas.SetDrawCommands(scope.m_aCommands);
 	}
 
 	//! Another page came up on one of the screens: its picture can't wait for the next turn
