@@ -477,7 +477,7 @@ class ADM_AirplaneInput : ScriptComponent
 	void ThrustInput(float thrust = 0.0, EActionTrigger reason = 0) 
 	{ 
 		if (!IsControlActive()) return;
-		if (m_DecoyTrigger && m_DecoyTrigger.KeepsThrottle(thrust, m_fThrustInput))
+		if (m_DecoyTrigger && m_DecoyTrigger.KeepsThrottle(thrust, m_fThrustInput, IsAutopilotEngaged()))
 			return;	// the key is held for the flares
 		if (AutopilotHolds(3, thrust))
 			return;
@@ -826,9 +826,8 @@ class ADM_AirplaneInput : ScriptComponent
 	{
 		if (!m_DecoyTrigger)
 			return;
-		bool firing = m_fLastFireInputTime >= 0 && GetGame().GetWorld().GetWorldTime() / 1000.0 - m_fLastFireInputTime < FIRE_RELEASE_DELAY;
 		float lever;
-		if (!m_DecoyTrigger.Update(firing, lever) || IsAutopilotEngaged())
+		if (!m_DecoyTrigger.Update(lever) || IsAutopilotEngaged())
 			return;
 		m_fThrustInput = lever;	// the throttle key was only touched for the flares
 		m_fIdleGateStart = -1;
