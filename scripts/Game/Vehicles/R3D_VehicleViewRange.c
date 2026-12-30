@@ -222,7 +222,9 @@ modded class Vehicle
 	override void EOnInit(IEntity owner)
 	{
 		super.EOnInit(owner);
-		R3D_VehicleViewRange.Register(this, false);
+		// R3D aircraft have a range of their own: m_fStreamRange, 3000 m
+		if (!FindComponent(R3D_NwkPlaneMovementComponent))
+			R3D_VehicleViewRange.Register(this, false);
 	}
 }
 

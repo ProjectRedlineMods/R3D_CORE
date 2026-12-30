@@ -1,6 +1,8 @@
 # Vehicle view range (Arma Reforger)
 
-Core shows vehicles from further away than the normal game, which stops sending them to players at about 1.2 km. It is on by default for every vehicle built on the base game's `Vehicle_Base`, aircraft included.
+Core shows vehicles from further away than the normal game, which stops sending them to players at about 1.2 km. It is on by default for every vehicle built on the base game's `Vehicle_Base`.
+
+R3D aircraft already had a range of their own: `m_fStreamRange` on `R3D_NwkPlaneMovementComponent`, 3000 m. The settings below do not change it, and aircraft do not count towards `maxPerPlayer`. People in them follow the settings.
 
 ## Settings for server owners
 
