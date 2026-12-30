@@ -8,6 +8,10 @@ class R3D_FirstFreeSeatAction : ScriptedUserAction
 	[Attribute("0", UIWidgets.EditBox, "Door used, as an index into the door list of the seat (on the part that holds the seat)")]
 	protected int m_iDoor;
 
+	static const float CLAIM_TIME = 6000;	// ms the door is held for someone the server has sent in
+	protected IEntity m_Sent;				// server: sent in through this door, not in the seat yet
+	protected float m_fSentUntil;
+
 	//------------------------------------------------------------------------------------------------
 	//! First free seat in the order of their names, or null
 	protected BaseCompartmentSlot FindFreeSeat(IEntity user)
@@ -82,9 +86,20 @@ class R3D_FirstFreeSeatAction : ScriptedUserAction
 		SCR_CompartmentAccessComponent access = SCR_CompartmentAccessComponent.Cast(character.GetCompartmentAccessComponent());
 		if (!access || access.IsInCompartment() || access.IsGettingIn())
 			return;
+		// The one before may not have started yet on their own machine. Two sent to the same door at once leave the second
+		// one stuck in the middle of getting in.
+		float now = GetGame().GetWorld().GetWorldTime();
+		if (m_Sent && m_Sent != pUserEntity && now < m_fSentUntil)
+		{
+			CompartmentAccessComponent sent = CompartmentAccessComponent.Cast(m_Sent.FindComponent(CompartmentAccessComponent));
+			if (sent && !sent.IsInCompartment())
+				return;
+		}
 		BaseCompartmentSlot seat = FindFreeSeat(pUserEntity);
 		if (!seat)
 			return;
+		m_Sent = pUserEntity;
+		m_fSentUntil = now + CLAIM_TIME;
 		access.R3D_GetInThroughDoor(seat, m_iDoor);
 	}
 
@@ -125,7 +140,8 @@ modded class SCR_CompartmentAccessComponent
 			return;
 		BaseCompartmentSlot seat = mgr.FindCompartment(slotID);
 		// the door stays open for the next passenger; the door action closes it
-		if (seat)
+		// taken, or the door is in use, since the server chose it: starting now would never finish
+		if (seat && !seat.GetOccupant() && !mgr.IsGetInAndOutBlockedByDoorUser(door))
 			GetInVehicle(seat.GetOwner(), seat, false, door, ECloseDoorAfterActions.LEAVE_OPEN, false);
 	}
 }
