@@ -1,4 +1,4 @@
-//! One thing on the radar screen, as the machine of the pilot flying gets it: rounded, never which entity it is
+//! One thing on the radar screen, as the pilots' machines get it: rounded, never which entity it is
 class R3D_AirRadarBlip
 {
 	int m_iId;				//!< stays the same while the radar knows it
@@ -15,7 +15,7 @@ class R3D_AirRadarBlip
 	}
 }
 
-[ComponentEditorProps(category: "R3D/Radar", description: "Radar carried by an aircraft: finds other aircraft, shows them to the pilot, can track and lock one. Off until the crew switches it on")]
+[ComponentEditorProps(category: "R3D/Radar", description: "Radar carried by an aircraft: finds other aircraft, shows them to the pilots, can track and lock one. Off until the crew switches it on")]
 class R3D_AirRadarComponentClass : R3D_RadarComponentClass
 {
 }
@@ -27,8 +27,8 @@ class R3D_AirRadarComponentClass : R3D_RadarComponentClass
 //! - the search area can stay level with the horizon while the aircraft banks and pitches
 //! - with ground behind a target it reaches less far (m_fLookDown)
 //! - the crew chooses what it tracks, unless m_bAutoTrack is set. Tracking needs Lock Time above 0
-//! The machine of the pilot flying gets the contacts after each scan and the tracked one twice a second, 8 bytes each and
-//! only when they changed. No other player's machine gets any.
+//! The machines of the players in its pilot seats get the contacts after each scan and the tracked one twice a second,
+//! 8 bytes each and only when they changed. No other player's machine gets any.
 class R3D_AirRadarComponent : R3D_RadarComponent
 {
 	[Attribute("1", UIWidgets.CheckBox, "Works only while the aircraft has electrical power (ADM_AirplaneControllerComponent)")]
@@ -62,21 +62,17 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	protected static const float HEIGHT_STEP = 25;
 	protected static const float SPEED_STEP = 10;
 
-	//! two numbers for each contact, see Pack
-	[RplProp(onRplName: "OnContactsReceived", condition: RplCondition.OwnerOnly)]
+	//! two numbers for each contact, see Pack. The same on the server and on the machines of the pilots, see Send
 	protected ref array<int> m_aSent = {};
 	//! the tracked contact in the same form, empty for none
-	[RplProp(onRplName: "OnTrackReceived", condition: RplCondition.OwnerOnly)]
 	protected ref array<int> m_aSentTrack = {};
-	//! another number after every change of pilot, so that the new pilot's machine gets the lists
-	[RplProp(condition: RplCondition.OwnerOnly)]
-	protected int m_iSeat;
 	[RplProp()]
 	protected int m_iScale;
 
 	protected ref array<float> m_aScales = {};		// metres
 	protected ADM_AirplaneControllerComponent m_Controller;
-	protected int m_iPilot;
+	protected ref array<int> m_aPilots = {};		// server: ids of the players in its pilot seats
+	protected bool m_bSendAgain;
 	protected ref R3D_RadarContact m_Chosen;		// what the crew chose, null for none
 	protected ref R3D_RadarContact m_SentTracked;	// tracked when the list was sent
 	protected float m_fReceived;
@@ -254,17 +250,26 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 			return;
 		m_Chosen = null;
 		Publish();
+		m_aPilots.Clear();	// switched on again, everyone counts as new
 	}
 
 	override protected void OnStep(bool scan)
 	{
-		int pilot = R3D_CrewAccess.GetPilotPlayer(GetOwner());
-		if (pilot != m_iPilot)
+		array<int> pilots = {};
+		R3D_CrewAccess.GetPilotPlayers(GetOwner(), pilots);
+		bool isNew;
+		foreach (int pilot : pilots)
 		{
-			m_iPilot = pilot;
-			m_iSeat++;
-			Replication.BumpMe();
-			scan = true;
+			if (!m_aPilots.Contains(pilot))
+				isNew = true;
+		}
+		m_aPilots.Copy(pilots);
+		if (isNew || (scan && m_bSendAgain))
+		{
+			// once more after the next scan: a player who has just joined may not have the aircraft yet
+			m_bSendAgain = isNew;
+			Publish(true);
+			return;
 		}
 		// another one tracked: the list must have the last known place of the one before
 		if (scan || !HasPower() || m_SentTracked != m_Tracked)
@@ -273,12 +278,12 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 			PublishTrack();
 	}
 
-	//! Server: the nearest contacts for the pilot flying, nothing when no player does
-	protected void Publish()
+	//! Server: the nearest contacts for the pilots, nothing when no player is one. again: also when nothing changed
+	protected void Publish(bool again = false)
 	{
 		m_SentTracked = m_Tracked;
 		array<int> list = {};
-		if (m_iPilot > 0 && IsWorking())
+		if (!m_aPilots.IsEmpty() && IsWorking())
 		{
 			vector here = GetOwner().GetOrigin();
 			array<R3D_RadarContact> left = {};
@@ -303,25 +308,38 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 				left.Remove(nearest);
 			}
 		}
-		if (!IsSame(list, m_aSent))
+		if (again || !IsSame(list, m_aSent))
 		{
-			m_aSent.Copy(list);
-			m_fReceived = Now();
-			Replication.BumpMe();
+			Receive(false, list);
+			Send(false, list);
 		}
-		PublishTrack();
+		PublishTrack(again);
 	}
 
-	protected void PublishTrack()
+	protected void PublishTrack(bool again = false)
 	{
 		array<int> list = {};
-		if (m_iPilot > 0 && IsWorking() && GetTracked())
+		if (!m_aPilots.IsEmpty() && IsWorking() && GetTracked())
 			Pack(m_Tracked, list);
-		if (IsSame(list, m_aSentTrack))
+		if (!again && IsSame(list, m_aSentTrack))
 			return;
-		m_aSentTrack.Copy(list);
-		m_fTrackReceived = Now();
-		Replication.BumpMe();
+		Receive(true, list);
+		Send(true, list);
+	}
+
+	//! Server: to each pilot's machine and to no other
+	protected void Send(bool track, notnull array<int> list)
+	{
+		RplComponent rpl = RplComponent.Cast(GetOwner().FindComponent(RplComponent));
+		if (!rpl)
+			return;
+		foreach (int pilot : m_aPilots)
+		{
+			SCR_PlayerController controller = SCR_PlayerController.Cast(GetGame().GetPlayerManager().GetPlayerController(pilot));
+			// a player on the server itself reads the server's list
+			if (controller && pilot != SCR_PlayerController.GetLocalPlayerId())
+				controller.R3D_SendRadar(rpl.Id(), track, list);
+		}
 	}
 
 	protected static bool IsSame(array<int> a, array<int> b)
@@ -388,21 +406,24 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
-	protected void OnContactsReceived()
+	//! A new list, on the server and on the machine of a pilot
+	void Receive(bool track, notnull array<int> list)
 	{
+		if (track)
+		{
+			m_aSentTrack.Copy(list);
+			m_fTrackReceived = Now();
+			return;
+		}
+		m_aSent.Copy(list);
 		m_fReceived = Now();
 	}
 
-	protected void OnTrackReceived()
-	{
-		m_fTrackReceived = Now();
-	}
-
-	//! On the machine of the pilot flying: everything on the screen, the nearest first. Empty on any other
+	//! On the machine of a player in a pilot seat: everything on the screen, the nearest first. Empty on any other
 	void GetBlips(notnull array<ref R3D_AirRadarBlip> blips)
 	{
 		blips.Clear();
-		if (!IsWorking() || !R3D_RadarWarningReceiverComponent.IsLocalPlayerFlying(GetOwner()))
+		if (!IsWorking() || !R3D_CrewAccess.IsPilot(GetOwner(), SCR_PlayerController.GetLocalControlledEntity()))
 			return;
 		R3D_AirRadarBlip tracked;
 		if (m_aSentTrack.Count() == 2)
@@ -439,5 +460,25 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 				m_aScales.Insert(scale.ToFloat() * 1000);
 		}
 		m_iScale = Math.ClampInt(m_iFirstScale, 0, Math.Max(m_aScales.Count() - 1, 0));
+	}
+}
+
+modded class SCR_PlayerController
+{
+	//! Server: the radar's list for this player's machine only
+	void R3D_SendRadar(RplId aircraft, bool track, notnull array<int> list)
+	{
+		Rpc(R3D_RpcDo_Radar, aircraft, track, list);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
+	protected void R3D_RpcDo_Radar(RplId aircraft, bool track, array<int> list)
+	{
+		RplComponent rpl = RplComponent.Cast(Replication.FindItem(aircraft));
+		if (!rpl || !list)
+			return;
+		R3D_AirRadarComponent radar = R3D_AirRadarComponent.Of(rpl.GetEntity());
+		if (radar)
+			radar.Receive(track, list);
 	}
 }

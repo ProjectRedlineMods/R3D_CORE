@@ -79,15 +79,36 @@ class R3D_CrewAccess
 		return PilotCompartmentSlot.Cast(SeatIn(aircraft, user)) != null;
 	}
 
-	//! Server: id of the player flying it, 0 for none
-	static int GetPilotPlayer(IEntity aircraft)
+	//! Server: adds the ids of the players in its pilot and co-pilot seats
+	static void GetPilotPlayers(IEntity aircraft, notnull array<int> players)
 	{
 		if (!aircraft)
-			return 0;
-		Vehicle vehicle = Vehicle.Cast(aircraft.GetRootParent());
-		if (!vehicle || !vehicle.GetPilot())
-			return 0;
-		return GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(vehicle.GetPilot());
+			return;
+		IEntity root = aircraft.GetRootParent();
+		AddPlayerPilots(root, players);
+		IEntity part = root.GetChildren();
+		while (part)
+		{
+			AddPlayerPilots(part, players);
+			part = part.GetSibling();
+		}
+	}
+
+	protected static void AddPlayerPilots(IEntity entity, notnull array<int> players)
+	{
+		BaseCompartmentManagerComponent manager = BaseCompartmentManagerComponent.Cast(entity.FindComponent(BaseCompartmentManagerComponent));
+		if (!manager)
+			return;
+		array<BaseCompartmentSlot> slots = {};
+		manager.GetCompartments(slots);
+		foreach (BaseCompartmentSlot slot : slots)
+		{
+			if (!PilotCompartmentSlot.Cast(slot) || !slot.GetOccupant())
+				continue;
+			int player = GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(slot.GetOccupant());
+			if (player != 0 && !players.Contains(player))
+				players.Insert(player);
+		}
 	}
 
 	static ADM_AirplaneControllerComponent ControllerOf(IEntity aircraft)
@@ -121,31 +142,11 @@ class R3D_CrewAccess
 			return false;
 		IEntity root = aircraft.GetRootParent();
 		R3D_AutopilotComponent autopilot = R3D_AutopilotComponent.Cast(root.FindComponent(R3D_AutopilotComponent));
-		if (!autopilot || !autopilot.IsEngaged() || HasPlayerPilot(root))
+		if (!autopilot || !autopilot.IsEngaged())
 			return false;
-		IEntity part = root.GetChildren();
-		while (part)
-		{
-			if (HasPlayerPilot(part))
-				return false;
-			part = part.GetSibling();
-		}
-		return true;
-	}
-
-	protected static bool HasPlayerPilot(IEntity entity)
-	{
-		BaseCompartmentManagerComponent manager = BaseCompartmentManagerComponent.Cast(entity.FindComponent(BaseCompartmentManagerComponent));
-		if (!manager)
-			return false;
-		array<BaseCompartmentSlot> slots = {};
-		manager.GetCompartments(slots);
-		foreach (BaseCompartmentSlot slot : slots)
-		{
-			if (PilotCompartmentSlot.Cast(slot) && slot.GetOccupant() && GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(slot.GetOccupant()) != 0)
-				return true;
-		}
-		return false;
+		array<int> players = {};
+		GetPilotPlayers(root, players);
+		return players.IsEmpty();
 	}
 
 	//! Server: this aircraft takes one more switch now (ADM_AirplaneControllerComponent.TakeAction)

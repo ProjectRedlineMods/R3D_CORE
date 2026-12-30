@@ -105,7 +105,7 @@ server decides what it finds. Core has no aircraft with one; each aircraft's own
 On the screen: a square is a contact, a ring one that answered as a friend (**Asks Friends**), the line shows where it flies, a diamond
 is the tracked one, filled when locked.
 
-Only the machine of the pilot flying gets the contacts: at most 16, 8 bytes each, after a scan that changed something, and the tracked
-one twice a second. A co-pilot's screen shows the radar page without contacts. The places are rounded to 32 m, heights to 25 m.
+Only the machines of the players in its pilot seats get the contacts, so both pilots see the same picture: at most 16, 8 bytes each, after
+a scan that changed something, and the tracked one twice a second. The places are rounded to 32 m, heights to 25 m.
 
 By script on the server: `SetOn()`, `ChooseNext()`, `DropChosen()`, `GetContacts()`, `GetTracked()`, `GetLocked()`.
