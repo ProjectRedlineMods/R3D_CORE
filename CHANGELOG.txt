@@ -1,5 +1,7 @@
 Unreleased (Arma Reforger 1.9.0.42 compatibility)
 Fixed: Lakes and rivers count as water like the sea (R3D_Water): an aircraft that comes down in one floods and sinks, or is destroyed at once if it meets the water too fast; ejection seats and paratroop drops measure height from the water there
+Added: Radar for aircraft (R3D_AirRadarComponent): finds other aircraft, shows them to both pilots on a cockpit screen, can track and lock one, and is heard by their warning receivers. Each aircraft mod adds its own, see docs/RADAR.md
+Added: Cockpit screens can show rain and the game's own map around the aircraft, with a range for each screen and page (R3D_AirRadarScreenComponent, R3D_MapScreenComponent, R3D_MFDRangeAction), see docs/RADAR.md
 Added: Flare key, left Ctrl + left mouse button with the decoy mode on manual, for every aircraft with decoy flares; it never fires the weapon and a short Ctrl does not move the throttle. In the key binding menu and the controls popup, see docs/COCKPIT_SYSTEMS.md
 Added: Vehicles are shown from 3000 m instead of about 1.2 km, on by default. Server settings in $profile:R3D/ViewRange.json (range, most vehicles per player), see docs/VIEW_RANGE.md
 Added: R3D_PilotGComponent: hard turns dim the player's sight from the edges inwards to a blackout; the pilot then passes out for 8 to 12 seconds with the stick at the trimmed position, see docs/AIRCRAFT_SETUP.md

@@ -7,6 +7,7 @@ class R3D_RadarContact
 	float m_fFirstSeen;		//!< world time, s
 	float m_fLastSeen;		//!< world time, s
 	int m_iScans;			//!< scans that found it
+	int m_iId;				//!< 0..255, stays the same while it is known
 
 	//! Where it would be now if it went on as last seen
 	vector GetExpectedPosition(float now)
@@ -73,6 +74,7 @@ class R3D_RadarComponent : ScriptComponent
 	protected bool m_bStartsOn;
 
 	protected static const float STEP = 0.5;	// seconds between looks at the tracked contact
+	protected static const int MOST_CONTACTS = 128;	// more are not kept; ids go to 255
 	protected static const int MOST_TRIED = 5;		// contacts looked at in one step for one to track
 
 	[RplProp()]
@@ -86,6 +88,7 @@ class R3D_RadarComponent : ScriptComponent
 	protected float m_fTrackSeen;	// the tracked one was last in sight
 	protected bool m_bHidden;		// and has been out of it since
 	protected ref ScriptInvokerBase<R3D_RadarScanMethod> m_OnScan;
+	protected int m_iNextId;
 
 	//------------------------------------------------------------------------------------------------
 	//! Server: switch it on or off. Off forgets every contact.
@@ -173,6 +176,19 @@ class R3D_RadarComponent : ScriptComponent
 			return;
 		}
 		float now = Now();
+		if (!CanWork())
+		{
+			bool knew = !m_aContacts.IsEmpty();
+			m_aContacts.Clear();
+			DropTrack();
+			if (knew)
+			{
+				if (m_OnScan)
+					m_OnScan.Invoke(this);
+			}
+			OnStep(false);
+			return;
+		}
 		bool scan = now >= m_fNextScan;
 		if (scan)
 		{
@@ -181,16 +197,28 @@ class R3D_RadarComponent : ScriptComponent
 		}
 		if (m_fLockTime > 0)
 			Track(now);
+		OnStep(scan);
 		if (scan && m_OnScan)
 			m_OnScan.Invoke(this);
 	}
 
+	//! Server: false keeps it switched on but idle, e.g. without electrical power
+	protected bool CanWork()
+	{
+		return true;
+	}
+
+	//! Server: after every look, scan: a whole scan was made in it
+	protected void OnStep(bool scan)
+	{
+	}
+
 	protected void Scan(float now)
 	{
-		for (int i = m_aContacts.Count() - 1; i >= 0; i--)
+		for (int gone = m_aContacts.Count() - 1; gone >= 0; gone--)
 		{
-			if (!R3D_RadarTargets.IsThere(m_aContacts[i].m_Target) || now - m_aContacts[i].m_fLastSeen > m_fMemory)
-				m_aContacts.RemoveOrdered(i);
+			if (!R3D_RadarTargets.IsThere(m_aContacts[gone].m_Target))
+				m_aContacts.RemoveOrdered(gone);
 		}
 		float strength;
 		foreach (IEntity target : R3D_RadarTargets.GetAll())
@@ -200,6 +228,13 @@ class R3D_RadarComponent : ScriptComponent
 				R3D_RadarWarning.Report(target, GetOwner(), R3D_ERadarWarning.SEARCH, strength, m_fScanTime + 1);
 			if (found)
 				Found(target, now);
+		}
+		// after the search, so that one found again stays the same contact
+		for (int i = m_aContacts.Count() - 1; i >= 0; i--)
+		{
+			// the tracked one stays known as long as it is tracked
+			if (m_aContacts[i] != m_Tracked && now - m_aContacts[i].m_fLastSeen > m_fMemory)
+				m_aContacts.RemoveOrdered(i);
 		}
 	}
 
@@ -215,13 +250,37 @@ class R3D_RadarComponent : ScriptComponent
 		}
 		if (!contact)
 		{
+			if (m_aContacts.Count() >= MOST_CONTACTS)
+				return;
 			contact = new R3D_RadarContact();
 			contact.m_Target = target;
 			contact.m_fFirstSeen = now;
+			contact.m_fLastSeen = now;
+			contact.m_iId = NewId();
 			m_aContacts.Insert(contact);
 		}
+		// missed for longer than it is kept: found anew
+		if (now - contact.m_fLastSeen > Math.Max(m_fMemory, m_fScanTime + STEP))
+			contact.m_iScans = 0;
 		contact.m_iScans++;
 		Seen(contact, now);
+	}
+
+	//! One no other contact has now
+	protected int NewId()
+	{
+		bool taken = true;
+		while (taken)
+		{
+			m_iNextId = (m_iNextId + 1) & 0xFF;
+			taken = false;
+			foreach (R3D_RadarContact known : m_aContacts)
+			{
+				if (known.m_iId == m_iNextId)
+					taken = true;
+			}
+		}
+		return m_iNextId;
 	}
 
 	protected void Seen(R3D_RadarContact contact, float now)
@@ -325,11 +384,11 @@ class R3D_RadarComponent : ScriptComponent
 		vector from = owner.CoordToParent(m_vAntenna);
 		vector at = R3D_RadarTargets.GetCentre(target);
 		float dist = vector.Distance(from, at);
-		float range = m_fRange * Math.Pow(R3D_RadarTargets.GetSizeFrom(target, from), 0.25);
+		float range = m_fRange * Math.Pow(R3D_RadarTargets.GetSizeFrom(target, from), 0.25) * GetReach(from, at);
 		float heard = m_fRange * m_fHeardRange;
 		if (dist > Math.Max(range, heard))
 			return false;
-		vector angles = owner.VectorToLocal(at - from).VectorToAngles();
+		vector angles = GetLookAngles(at - from);
 		if (Math.AbsFloat(HalfTurn(angles[0])) > m_fSide)
 			return false;
 		float up = HalfTurn(angles[1]);
@@ -352,6 +411,18 @@ class R3D_RadarComponent : ScriptComponent
 		if (dist > range)
 			return false;
 		return m_fMinHeight <= 0 || at[1] - Math.Max(owner.GetWorld().GetSurfaceY(at[0], at[2]), 0) >= m_fMinHeight;
+	}
+
+	//! Yaw and pitch of a world direction from the middle of the search area, degrees
+	protected vector GetLookAngles(vector dir)
+	{
+		return GetOwner().VectorToLocal(dir).VectorToAngles();
+	}
+
+	//! Part of its range it reaches from one place to another, 1: all of it
+	protected float GetReach(vector from, vector at)
+	{
+		return 1;
 	}
 
 	protected bool IsInTheWay(notnull IEntity e, vector start = "0 0 0", vector dir = "0 0 0")

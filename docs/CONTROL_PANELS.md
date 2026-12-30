@@ -77,7 +77,7 @@ A display on a panel is an `R3D_MFDComponent` with its own small screen model. B
 
 ## Pages on a screen
 
-A screen with more than one page can be switched by the crew: add an `R3D_MFDPageAction` with the slot of the screen in `m_sSlot`. `m_iPage` -1 goes to the next page, another number to that page. Every player sees the page that was chosen. The systems behind the panels are in [COCKPIT_SYSTEMS.md](COCKPIT_SYSTEMS.md).
+A screen with more than one page can be switched by the crew: add an `R3D_MFDPageAction` with the slot of the screen in `m_sSlot`. `m_iPage` -1 goes to the next page, -2 to the one before, another number to that page. Every player sees the page that was chosen. The systems behind the panels are in [COCKPIT_SYSTEMS.md](COCKPIT_SYSTEMS.md).
 
 ## Panel lighting
 
