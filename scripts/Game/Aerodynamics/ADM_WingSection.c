@@ -25,6 +25,9 @@ class ADM_WingSection
 	[Attribute("0", UIWidgets.EditBox, "Share of this section's span inside that slipstream, 0..1 (the propeller diameter over the section's span, where the disc is wholly in front of it)")]
 	float m_fSlipstreamShare;
 	
+	[Attribute("0", UIWidgets.EditBox, "Fin: share of the propellers' mean swirl speed that reaches this section as a sideways flow, 0..1 (engines with ADM_EngineComponent m_ePropRotation). About 0.05 to 0.15 for a fin between the slipstreams of wing engines, more right behind a propeller. For a section above the propellers' axis. 0: none")]
+	float m_fSwirlShare;
+	
 	[Attribute(uiwidget: UIWidgets.CurveDialog, params: "180 10 -90 -5")]
 	ref Curve m_vLiftCurve;
 	
