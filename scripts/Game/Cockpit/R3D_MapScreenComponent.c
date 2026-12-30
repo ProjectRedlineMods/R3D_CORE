@@ -5,6 +5,8 @@ modded class SCR_MapEntity
 	protected static const ResourceName R3D_CONFIG = "{A786DD4868598F15}Configs/Map/MapPlain.conf";
 
 	protected static const float R3D_NAME_SCALE = 0.8;
+	protected static const float R3D_LEAST_GRID = 500;	// metres between grid lines close in
+	protected static const float R3D_GRID_ALPHA = 0.35;
 
 	protected ref MapConfiguration m_R3DConfig;
 	protected bool m_bR3DCockpit;
@@ -30,6 +32,7 @@ modded class SCR_MapEntity
 			MapConfiguration config = new MapConfiguration();
 			SetupLayersAndProps(config, source);
 			R3D_ScaleNames(config);
+			R3D_ThinGrid(config);
 			m_R3DConfig = config;
 		}
 		R3D_SetIcons(m_R3DConfig);
@@ -54,6 +57,19 @@ modded class SCR_MapEntity
 			SCR_DescriptorDefIconText icon = SCR_DescriptorDefIconText.Cast(defaults);
 			if (icon)
 				icon.m_fTextSize = icon.m_fTextSize * R3D_NAME_SCALE;
+		}
+	}
+
+	//! Fewer and fainter grid lines, also this map's own copy
+	protected void R3D_ThinGrid(MapConfiguration config)
+	{
+		foreach (SCR_LayerConfiguration layer : config.LayerConfig.m_aLayers)
+			layer.m_fGridSquareSize = Math.Max(layer.m_fGridSquareSize, R3D_LEAST_GRID);
+		foreach (SCR_MapPropsConfig props : config.MapPropsConfig.m_aMapPropConfigs)
+		{
+			SCR_GridPropsConfig grid = SCR_GridPropsConfig.Cast(props);
+			if (grid)
+				grid.m_LineColor = new Color(0, 0, 0, R3D_GRID_ALPHA);
 		}
 	}
 
