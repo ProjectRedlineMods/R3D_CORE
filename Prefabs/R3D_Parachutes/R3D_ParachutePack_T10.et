@@ -27,6 +27,7 @@ GenericEntity : "{93690AE7A4BAD926}Prefabs/Characters/Core/Vest_Base.et" {
      }
     }
     m_Size SLOT_2x2
+    m_bRefundable 0
    }
   }
   BaseLoadoutClothComponent "{5312D798A71DFBB1}" {

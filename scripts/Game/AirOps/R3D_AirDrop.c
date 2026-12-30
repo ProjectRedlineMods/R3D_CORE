@@ -504,7 +504,7 @@ class R3D_AirDropFlight
 		m_AP.SetNoBoarding(true);
 		string load;
 		if (kind == R3D_EAirDropKind.SUPPLY)
-			load = LoadPallet();
+			load = LoadPallet(st);
 		else
 			load = LoadTroops(st);
 		if (!load.IsEmpty())
@@ -559,7 +559,7 @@ class R3D_AirDropFlight
 	}
 
 	//------------------------------------------------------------------------------------------------
-	protected string LoadPallet()
+	protected string LoadPallet(R3D_AirDropSettings st)
 	{
 		R3D_AircraftCargoComponent cargo = R3D_AircraftCargoComponent.Find(m_Aircraft);
 		if (!cargo)
@@ -582,6 +582,8 @@ class R3D_AirDropFlight
 				SCR_EntityHelper.DeleteEntityAndChildren(pallet);
 			return "The supply pallet could not be loaded";
 		}
+		if (!m_bArms)
+			m_bHasSupplies = SetSupplies(pallet, st.m_iSupplies);
 		return "";
 	}
 
@@ -740,6 +742,8 @@ class R3D_AirDropFlight
 					JumpLeftovers();
 				if (m_Drop.IsCargoLeaving())
 					return true;
+				if (m_Pallet && m_Drop.LoadedCargo() == m_Pallet)
+					NotReleased("stopped on its way out");
 				m_Drop.SetJumpLight(R3D_EJumpLight.OFF);
 				OpenRamp(false);
 				SetFlaps(0);
@@ -761,6 +765,17 @@ class R3D_AirDropFlight
 	}
 
 	//------------------------------------------------------------------------------------------------
+	//! The pallet is still aboard
+	protected void NotReleased(string why)
+	{
+		Print("R3D_AirDrop: the pallet was not released: " + why, LogLevel.WARNING);
+		m_Pallet = null;
+		m_bLanded = true;	// nothing to watch
+		m_bFailed = true;
+		if (m_Panel)
+			m_Panel.DropDone();
+	}
+
 	protected void Release(float now)
 	{
 		m_fReleaseAt = now;
@@ -771,11 +786,7 @@ class R3D_AirDropFlight
 			m_Pallet = m_Drop.DropCargo();
 			if (!m_Pallet)
 			{
-				Print("R3D_AirDrop: the pallet was not released: " + why, LogLevel.WARNING);
-				m_bLanded = true;	// nothing to watch
-				m_bFailed = true;
-				if (m_Panel)
-					m_Panel.DropDone();
+				NotReleased(why);
 			}
 		}
 		else
@@ -821,8 +832,10 @@ class R3D_AirDropFlight
 		return !ph || !ph.IsDynamic();
 	}
 
-	//! The pallet has come to rest on the ground: its crates now hold the supplies that were ordered. A pallet without a
-	//! supply store of its own (another mod's) becomes a supply container.
+	protected bool m_bHasSupplies;	// the pallet has carried what was ordered since it was loaded
+
+	//! The pallet has come to rest on the ground. One without a supply store of its own (another mod's) becomes a supply
+	//! container.
 	protected void WatchPallet(R3D_AirDropSystem sys, float now)
 	{
 		if (!m_Pallet)
@@ -846,7 +859,7 @@ class R3D_AirDropFlight
 		vector mat[4];
 		m_Pallet.GetWorldTransform(mat);
 		IEntity box = m_Pallet;
-		if (!m_bArms && !SetSupplies(box, sys.GetSettings().m_iSupplies))
+		if (!m_bArms && !m_bHasSupplies)
 		{
 			SCR_EntityHelper.DeleteEntityAndChildren(m_Pallet);
 			box = SpawnContainer(mat, sys.GetSettings().m_iSupplies);

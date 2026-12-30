@@ -35,7 +35,7 @@ class R3D_FrontRucksack
 			if (loadout)
 				worn = loadout.GetClothFromArea(LoadoutBackpackArea);
 		}
-		if (worn != m_Worn || wearer != m_Wearer)
+		if (worn != m_Worn || wearer != m_Wearer || (!worn && m_Model))	// (a deleted one leaves m_Worn empty)
 		{
 			PutBack();	// taken off or swapped meanwhile
 			m_Wearer = wearer;
@@ -66,7 +66,7 @@ class R3D_FrontRucksack
 			}
 		}
 		// the game draws it again after a change of view and on leaving a seat
-		if (m_Worn && (m_Worn.GetFlags() & EntityFlags.VISIBLE))
+		if (m_Worn && m_Model && (m_Worn.GetFlags() & EntityFlags.VISIBLE))
 			m_Worn.ClearFlags(EntityFlags.VISIBLE, true);
 	}
 

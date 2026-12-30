@@ -52,12 +52,19 @@ class R3D_ParachuteBoarding : R3D_ParachuteCloth
 	{
 		if (!m_bJumper || m_fLaunchTime > 0 || m_sPack.IsEmpty() || m_bPackUsed)
 			return;
-		if (m_bWasAboard && !JumperAboard())
+		if (JumperAboard())
 		{
-			m_bPackUsed = true;
-			R3D_ParachutePackComponent.TakeFrom(GetLoad());
+			// the one this canopy came out of, wherever it is put meanwhile
+			R3D_ParachutePackComponent worn = R3D_ParachutePackComponent.WornBy(GetLoad());
+			if (!m_UsedPack && worn)
+				m_UsedPack = worn.GetOwner();
+			return;
 		}
+		if (!m_bWasAboard)
+			return;
+		m_bPackUsed = !m_UsedPack || R3D_ParachutePackComponent.Remove(m_UsedPack);
 	}
+	protected IEntity m_UsedPack;
 
 	protected float m_fWeighIn;					// s until the jumper is weighed again
 	protected bool m_bBoardFromSeat;			// the last boarding request was made from a seat in the aircraft

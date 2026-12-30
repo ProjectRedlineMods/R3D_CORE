@@ -61,7 +61,22 @@ class R3D_ParachutePackComponent : ScriptComponent
 		return slot && manager.TrySpawnPrefabToStorage(prefab, loadout, slot.GetID());
 	}
 
-	//! Server: takes the worn parachute away (used up, or handed back)
+	//! Server: this parachute is gone, worn, carried in a bag or lying around
+	static bool Remove(notnull IEntity pack)
+	{
+		if (!Replication.IsServer())
+			return false;
+		InventoryStorageManagerComponent manager = InventoryStorageManagerComponent.Cast(pack.GetRootParent().FindComponent(InventoryStorageManagerComponent));
+		if (manager && manager.TryDeleteItem(pack))
+			return true;
+		InventoryItemComponent item = InventoryItemComponent.Cast(pack.FindComponent(InventoryItemComponent));
+		if (item && item.GetParentSlot())
+			return false;	// tried again
+		SCR_EntityHelper.DeleteEntityAndChildren(pack);
+		return true;
+	}
+
+	//! Server: takes the worn parachute away (handed back)
 	static bool TakeFrom(IEntity character)
 	{
 		R3D_ParachutePackComponent pack = WornBy(character);
@@ -140,6 +155,20 @@ class R3D_ParachutePackComponent : ScriptComponent
 class R3D_ParachutePackAction : ScriptedUserAction
 {
 	protected R3D_ParatroopDropComponent m_Drop;
+	protected ResourceName m_sCanopy;	// whose pack was looked up last
+	protected ResourceName m_sPack;
+
+	//! What somebody gets here ("": there is none for them)
+	protected ResourceName PackFor(IEntity user)
+	{
+		ResourceName canopy = m_Drop.CanopyFor(user);
+		if (canopy != m_sCanopy)
+		{
+			m_sCanopy = canopy;
+			m_sPack = ZEL_ParachuteComponent.PackOf(canopy);
+		}
+		return m_sPack;
+	}
 
 	override void Init(IEntity pOwnerEntity, GenericComponent pManagerComponent)
 	{
@@ -151,7 +180,9 @@ class R3D_ParachutePackAction : ScriptedUserAction
 		if (!m_Drop)
 			return false;
 		EquipedLoadoutStorageComponent loadout = EquipedLoadoutStorageComponent.Cast(user.FindComponent(EquipedLoadoutStorageComponent));
-		return loadout && loadout.GetSlotFromArea(R3D_LoadoutParachuteArea);
+		if (!loadout || !loadout.GetSlotFromArea(R3D_LoadoutParachuteArea))
+			return false;
+		return R3D_ParachutePackComponent.WornBy(user) || !PackFor(user).IsEmpty();
 	}
 
 	override bool GetActionNameScript(out string outName)
@@ -169,6 +200,6 @@ class R3D_ParachutePackAction : ScriptedUserAction
 		if (R3D_ParachutePackComponent.WornBy(pUserEntity))
 			R3D_ParachutePackComponent.TakeFrom(pUserEntity);
 		else
-			R3D_ParachutePackComponent.GiveTo(pUserEntity, ZEL_ParachuteComponent.PackOf(m_Drop.CanopyFor(pUserEntity)));
+			R3D_ParachutePackComponent.GiveTo(pUserEntity, PackFor(pUserEntity));
 	}
 }

@@ -567,6 +567,9 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	{
 		// the cargo's own faction if it has one, else the aircraft's
 		string faction = R3D_ParachuteCatalog.FactionOf(cargo);
+		R3D_PlatformCargoComponent platform = R3D_PlatformCargoComponent.On(cargo);
+		if (faction.IsEmpty() && platform)
+			faction = R3D_ParachuteCatalog.FactionOf(platform.GetCargo());
 		if (faction.IsEmpty())
 			faction = R3D_ParachuteCatalog.FactionOf(GetOwner());
 		return R3D_ParachuteCatalog.Cargo(faction, m_CargoCanopy);
@@ -649,9 +652,31 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	//! The cargo is on its way along the floor to the ramp
 	bool IsCargoLeaving()
 	{
-		return m_LeavingBy != null;
+		if (m_LeavingBy)
+			return true;
+		R3D_AircraftCargoComponent hold = R3D_AircraftCargoComponent.Find(GetOwner());	// (the only sign on a player's machine)
+		return hold && hold.IsSliding();
 	}
 	protected R3D_ParachuteExit m_LeavingBy;
+	protected IEntity m_Leaving;
+	static const float STILL_HIGH = 0.7;	// it was high and slow enough as it began: this much less will still do
+	static const float STILL_SLOW = 1.3;
+
+	//! Something has changed since the load began to roll: it stays aboard ("": it can go)
+	protected string WhyStop()
+	{
+		if (LoadedCargo() != m_Leaving)
+			return "another load";
+		if (CargoExit() != m_LeavingBy)
+			return "#R3D-UI_LowerTheRamp";
+		if (HeightAboveGround() < m_fMinHeight * STILL_HIGH)
+			return "too low";
+		if (Airspeed() > m_fMaxSpeed * STILL_SLOW)
+			return "too fast";
+		if (CargoHasPeople(m_Leaving))
+			return "#R3D-UI_EveryoneOutOfTheCargoFirst";
+		return "";
+	}
 
 	//! Seconds from DropCargo until the load is over the ramp's lip
 	float CargoTravelTime()
@@ -686,6 +711,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			hold.SetCargo(load);
 		}
 		m_LeavingBy = CargoExit();
+		m_Leaving = load;
 		float time = CargoTravelTime();
 		if (time < 0.05)
 			return LetCargoGo();
@@ -698,10 +724,20 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	protected IEntity LetCargoGo()
 	{
 		R3D_ParachuteExit exit = m_LeavingBy;
-		m_LeavingBy = null;
-		if (!exit || !GetOwner() || !LoadedCargo())
-			return null;
 		IEntity owner = GetOwner();
+		if (!exit || !owner)
+			return null;
+		string why = "it is gone";
+		if (LoadedCargo())
+			why = WhyStop();
+		m_LeavingBy = null;
+		m_Leaving = null;
+		if (!why.IsEmpty())
+		{
+			Print("R3D_ParatroopDropComponent: airdrop stopped, the load stays aboard: " + why, LogLevel.NORMAL);
+			R3D_AircraftCargoComponent.Find(owner).StopSlide();
+			return null;
+		}
 		vector at = owner.CoordToParent(exit.m_vCargoOffset);
 		vector velocity;
 		Physics ph = owner.GetPhysics();

@@ -113,7 +113,7 @@ class R3D_AircraftCargoComponent : ScriptComponent
 		if (cargo)
 		{
 			slot.DetachEntity(true);
-			GetGame().GetCallqueue().CallLater(FileResources, 200, false, cargo);
+			//GetGame().GetCallqueue().CallLater(FileResources, 200, false, cargo);
 		}
 		if (m_CargoId.IsValid())
 		{
@@ -148,46 +148,48 @@ class R3D_AircraftCargoComponent : ScriptComponent
 	//------------------------------------------------------------------------------------------------
 	// The load rolling out along the floor before it is let go
 	static const float RAMP_PART = 0.3;	// the last part of the way, where it goes down (or up) to the ramp's height
+	[RplProp(onRplName: "OnSlideChanged")]
 	protected vector m_vSlide;			// where to, from the slot (its frame)
-	protected float m_fSlideTime;
-	protected float m_fSlideFrom = -1;	// world time it began, ms; -1: not rolling
+	[RplProp(onRplName: "OnSlideChanged")]
+	protected float m_fSlideTime;		// s it takes; 0: not rolling
+	[RplProp(onRplName: "OnSlideChanged")]
+	protected WorldTimestamp m_SlideFrom;	// server time it began: a player who joins meanwhile sees it where it is
 
 	bool IsSliding()
 	{
-		return m_fSlideFrom >= 0;
+		return m_fSlideTime > 0;
 	}
 
 	//! Server: the load rolls out to this point (aircraft frame), gathering speed, over this many seconds, on every
-	//! machine. Whoever starts it releases the load when the time is up.
+	//! machine. Whoever starts it releases the load when the time is up, or stops it.
 	void SlideTo(vector point, float time)
 	{
 		if (!Replication.IsServer() || !GetCargo() || time <= 0)
 			return;
-		vector to = point - GetOwner().CoordToLocal(GetCargo().GetOrigin());
-		Rpc(RpcDo_Slide, to, time);
-		RpcDo_Slide(to, time);
+		m_vSlide = point - GetOwner().CoordToLocal(GetCargo().GetOrigin());
+		m_fSlideTime = time;
+		m_SlideFrom = ChimeraWorld.CastFrom(GetOwner().GetWorld()).GetServerTimestamp();
+		Replication.BumpMe();
+		OnSlideChanged();
 	}
 
-	[RplRpc(RplChannel.Reliable, RplRcver.Broadcast)]
-	protected void RpcDo_Slide(vector to, float time)
+	protected void OnSlideChanged()
 	{
-		if (!GetCargo())
+		if (!GetGame() || !GetGame().GetCallqueue())
 			return;
-		m_vSlide = to;
-		m_fSlideTime = time;
-		m_fSlideFrom = GetOwner().GetWorld().GetWorldTime();
 		GetGame().GetCallqueue().Remove(Slide);
-		GetGame().GetCallqueue().CallLater(Slide, 0, true);
+		if (IsSliding())
+			GetGame().GetCallqueue().CallLater(Slide, 0, true);
+		else
+			SlideBack();
 	}
 
 	protected void Slide()
 	{
 		if (!GetCargo())
-		{
-			StopSlide();
-			return;
-		}
-		float t = Math.Clamp((GetOwner().GetWorld().GetWorldTime() - m_fSlideFrom) * 0.001 / m_fSlideTime, 0, 1);
+			return;		// not on this machine yet
+		float t = ChimeraWorld.CastFrom(GetOwner().GetWorld()).GetServerTimestamp().DiffMilliseconds(m_SlideFrom) * 0.001;
+		t = Math.Clamp(t / m_fSlideTime, 0, 1);
 		float way = t * t;
 		vector mat[4];
 		Math3D.MatrixIdentity4(mat);
@@ -196,13 +198,18 @@ class R3D_AircraftCargoComponent : ScriptComponent
 		GetSlot().SetAdditiveTransformLS(mat);
 	}
 
-	protected void StopSlide()
+	//! Server: the load is back in its place, on every machine
+	void StopSlide()
 	{
-		if (m_fSlideFrom < 0)
+		if (!Replication.IsServer() || !IsSliding())
 			return;
-		m_fSlideFrom = -1;
-		if (GetGame() && GetGame().GetCallqueue())
-			GetGame().GetCallqueue().Remove(Slide);
+		m_fSlideTime = 0;
+		Replication.BumpMe();
+		OnSlideChanged();
+	}
+
+	protected void SlideBack()
+	{
 		vector mat[4];
 		Math3D.MatrixIdentity4(mat);
 		if (GetSlot())
@@ -228,6 +235,8 @@ class R3D_AircraftCargoComponent : ScriptComponent
 		ApplyCargo();
 		if (m_CargoId.IsValid())
 			Watch();
+		else
+			CargoChanged();	// (deleted while loaded: there was nothing left to take out)
 	}
 
 	//! While something is loaded, the slot is checked every CHECK_MS: on the server, cargo deleted while loaded clears
@@ -253,6 +262,7 @@ class R3D_AircraftCargoComponent : ScriptComponent
 		{
 			if (!GetCargo())
 			{
+				StopSlide();
 				m_CargoId = RplId.Invalid();	// deleted while loaded
 				Replication.BumpMe();
 				CargoChanged();
@@ -283,9 +293,11 @@ class R3D_AircraftCargoComponent : ScriptComponent
 		IEntity have = slot.GetAttachedEntity();
 		if (have == want)
 			return;
-		StopSlide();
 		if (have)
+		{
+			SlideBack();
 			slot.DetachEntity(true);
+		}
 		if (want)
 			slot.AttachEntity(want);
 		CargoChanged();

@@ -319,7 +319,21 @@ class R3D_AirAction_DropCargo : R3D_AirAction
 		}
 		if (run.GetDrop())
 			run.m_Dropped = run.GetDrop().DropCargo();
-		run.Log(string.Format("cargo dropped: %1", run.m_Dropped));
+		run.Log(string.Format("cargo on its way out: %1", run.m_Dropped));
+	}
+
+	//! Done once the load has left the aircraft
+	override bool Update(R3D_AirMissionRun run)
+	{
+		R3D_ParatroopDropComponent drop = run.GetDrop();
+		if (drop && drop.IsCargoLeaving())
+			return false;
+		if (drop && run.m_Dropped && drop.LoadedCargo() == run.m_Dropped)
+		{
+			run.m_Dropped = null;
+			run.Fail("cargo not dropped: stopped on its way out");
+		}
+		return true;
 	}
 
 	override float WantsStraightRun()
@@ -1477,6 +1491,18 @@ class R3D_AirMissionRun
 		return aircraft && aircraft.GetPilot();
 	}
 
+	//! A load that is dropped first thing at this waypoint takes a while to roll out: it starts this far before, m
+	protected float DropLead()
+	{
+		R3D_AirWaypoint wp = m_Mission.GetWaypoint(m_iIndex);
+		if (!wp || !wp.m_aActions || wp.m_aActions.IsEmpty() || !R3D_AirAction_DropCargo.Cast(wp.m_aActions[0]))
+			return 0;
+		R3D_ParatroopDropComponent drop = GetDrop();
+		if (!drop || !m_Aircraft.GetPhysics())
+			return 0;
+		return Math.Max(0, vector.Dot(m_Aircraft.GetPhysics().GetVelocity(), m_vLegDir)) * drop.CargoTravelTime();
+	}
+
 	float Now()
 	{
 		return GetGame().GetWorld().GetWorldTime() / 1000.0;
@@ -1711,7 +1737,7 @@ class R3D_AirMissionRun
 					return;
 				m_iGoneBack = GO_BACK_TRIES;
 			}
-			bool passed = ahead <= 0 || gaveUp;
+			bool passed = ahead <= DropLead() || gaveUp;
 			if (!passed && to.Length() > 40 && (m_AP.GetMode() == R3D_EAutopilotMode.ROUTE || m_AP.GetMode() == R3D_EAutopilotMode.ORBIT))
 				return;
 			// a drop belongs over the waypoint: too far beside it, round again, then without the drop

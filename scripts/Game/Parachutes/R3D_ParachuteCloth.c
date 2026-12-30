@@ -240,7 +240,7 @@ class R3D_ParachuteCloth : R3D_ParachuteState
 	//! there to its ring on the load. Every frame: the canopy's animation writes the bones too.
 	protected void UpdateSlings(IEntity load)
 	{
-		if (!load || !HasSlings())
+		if (!load || System.IsConsoleApp() || !HasSlings())
 			return;
 		IEntity canopy = GetOwner();
 		Animation anim = canopy.GetAnimation();
@@ -481,6 +481,12 @@ class R3D_ParachuteCloth : R3D_ParachuteState
 		vector res[4];
 		CollapsePose(m_aCollapseRest, m_vCollapseToZ, k, turn, res);
 		IEntity canopy = GetOwner();
+		// the others of a cluster ride on this one: how they stood is noted before it moves
+		if (m_aCluster)
+		{
+			foreach (R3D_ClusterCanopy rider : m_aCluster)
+				rider.StartFall();
+		}
 		canopy.SetWorldTransform(res);
 		canopy.Update();
 		if (!m_aCluster)
@@ -492,7 +498,6 @@ class R3D_ParachuteCloth : R3D_ParachuteState
 			if (i % 2 == 1)
 				fan = -fan;
 			vector toZ = Rodrigues(m_vCollapseToZ, vector.Up, Math.Cos(fan), Math.Sin(fan));
-			other.StartFall();
 			CollapsePose(other.m_aRest, toZ, k, turn, res);
 			other.Place(res);
 		}

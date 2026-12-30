@@ -197,7 +197,7 @@ class R3D_PlatformCargoComponent : R3D_AircraftCargoComponent
 				mass += vehicle.GetPhysics().GetMass();
 			ph.SetMass(mass);
 		}
-		if (vehicle != m_Drawn)
+		if (vehicle != m_Drawn || (!vehicle && (m_Lashing || m_Cushion)))	// (a deleted one leaves m_Drawn empty)
 			Draw(vehicle);
 	}
 
@@ -315,6 +315,8 @@ class R3D_PlatformVehicleAction : ScriptedUserAction
 		if (e.GetParent() || !e.Type().IsInherited(BaseVehicle) || e.FindComponent(ADM_AirplaneControllerComponent))
 			return true;
 		float d = vector.DistanceXZ(e.GetOrigin(), GetOwner().GetOrigin());
+		if (!m_Platform.WhyNot(e).IsEmpty())
+			d += m_fReach * 2;	// only when there is no other: it tells the player why not
 		if (d < m_fNearest)
 		{
 			m_fNearest = d;
