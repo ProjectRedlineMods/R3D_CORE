@@ -46,12 +46,6 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	[Attribute("0", UIWidgets.CheckBox, "Marks aircraft of its own side as friends")]
 	protected bool m_bAsksFriends;
 
-	[Attribute("5 10 20 40", UIWidgets.EditBox, "Ranges the screen can show, km, space separated")]
-	protected string m_sScales;
-
-	[Attribute("1", UIWidgets.EditBox, "Which of them it shows at first, from 0", params: "0 inf")]
-	protected int m_iFirstScale;
-
 	static const int MOST_SENT = 16;
 	protected static const float DOWN = -1;			// degrees below the horizon from which it looks down
 	protected static const float BEHIND = 20000;	// metres past a target within which ground counts as behind it
@@ -66,10 +60,7 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	protected ref array<int> m_aSent = {};
 	//! the tracked contact in the same form, empty for none
 	protected ref array<int> m_aSentTrack = {};
-	[RplProp()]
-	protected int m_iScale;
 
-	protected ref array<float> m_aScales = {};		// metres
 	protected ADM_AirplaneControllerComponent m_Controller;
 	protected ref array<int> m_aPilots = {};		// server: ids of the players in its pilot seats
 	protected bool m_bSendAgain;
@@ -111,29 +102,6 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	float GetScanTime()
 	{
 		return m_fScanTime;
-	}
-
-	//! Range the screen shows, metres; the same on every machine
-	float GetScale()
-	{
-		if (m_aScales.IsEmpty())
-			return m_fRange;
-		return m_aScales[Math.ClampInt(m_iScale, 0, m_aScales.Count() - 1)];
-	}
-
-	//! Server: the next longer (1) or shorter (-1) range on the screen
-	void StepScale(int by)
-	{
-		int scale = Math.ClampInt(m_iScale + by, 0, Math.Max(m_aScales.Count() - 1, 0));
-		if (scale == m_iScale || !Replication.IsServer())
-			return;
-		m_iScale = scale;
-		Replication.BumpMe();
-	}
-
-	bool CanStepScale(int by)
-	{
-		return m_aScales.IsIndexValid(m_iScale + by);
 	}
 
 	//! Server: track the next contact, the nearest first, then farther out, then the nearest again
@@ -452,14 +420,6 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	{
 		super.OnPostInit(owner);
 		m_Controller = ADM_AirplaneControllerComponent.Cast(owner.FindComponent(ADM_AirplaneControllerComponent));
-		array<string> scales = {};
-		m_sScales.Split(" ", scales, true);
-		foreach (string scale : scales)
-		{
-			if (scale.ToFloat() > 0)
-				m_aScales.Insert(scale.ToFloat() * 1000);
-		}
-		m_iScale = Math.ClampInt(m_iFirstScale, 0, Math.Max(m_aScales.Count() - 1, 0));
 	}
 }
 

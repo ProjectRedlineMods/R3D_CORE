@@ -1,131 +1,93 @@
-[ComponentEditorProps(category: "R3D/Radar", description: "Draws the aircraft's radar (R3D_AirRadarComponent) on a page of its cockpit screens")]
-class R3D_AirRadarScreenComponentClass : R3D_MFDTextComponentClass
+[ComponentEditorProps(category: "R3D/Radar", description: "Draws the aircraft's radar (R3D_AirRadarComponent) on pages of its cockpit screens: other aircraft, weather")]
+class R3D_AirRadarScreenComponentClass : R3D_ScopeScreenComponentClass
 {
 }
 
-//! Radar picture on R3D_MFDComponent screens: the aircraft at the bottom in the middle, its nose up, the search area as a
-//! fan with a ring at half and full range. A square is a contact, a circle a friend, with a line the way it flies. A
-//! diamond is the tracked one, filled when locked.
-//! In the screen's layout: a CanvasWidget (m_sCanvas) as wide as high, shown only by the radar's page (R3D_MFDPage.m_sShow).
-//! Text fields for that page: {RADARMODE} OFF, STBY, SEARCH, TRACK, LOCK; {RADARRANGE} km; {RADARCOUNT}; and for the
-//! tracked one {RADARTGTBRG} degrees, {RADARTGTRNG} km, {RADARTGTALT} ft, {RADARTGTSPD} kt.
-//! Visual only and local. Costs nothing while no such page is in view.
-class R3D_AirRadarScreenComponent : R3D_MFDTextComponent
+//! The radar's pictures (R3D_ScopeScreenComponent). The fan is the search area with the nose up; the range is the one chosen
+//! for the page (R3D_MFDPage, Ranges).
+//! Other aircraft, on every page of the canvas except m_sWeatherPage: a square is a contact, a circle a friend, with a line
+//! the way it flies. A diamond is the tracked one, filled when locked.
+//! Weather: the rain in the search area by its strength, black, green, yellow, red, magenta. The game has the same weather
+//! everywhere on the map, so the whole fan has one colour. Heavy rain hides what is behind it: blue.
+//! Text fields: {RADARMODE} OFF, STBY, SEARCH, TRACK, LOCK; {RADARCOUNT}; {RADARRAIN} mm an hour; and for the tracked one
+//! {RADARTGTBRG} degrees, {RADARTGTRNG} nautical miles, {RADARTGTALT} ft, {RADARTGTSPD} kt.
+class R3D_AirRadarScreenComponent : R3D_ScopeScreenComponent
 {
-	[Attribute("", UIWidgets.EditBox, "Slots of the R3D_MFDComponent screens with a radar page, space separated")]
-	protected string m_sScreens;
-
-	[Attribute("RadarScope", UIWidgets.EditBox, "Name of the CanvasWidget to draw on")]
-	protected string m_sCanvas;
-
-	[Attribute("512", UIWidgets.EditBox, "Width and height of it in the layout", params: "1 4096")]
-	protected float m_fCanvasSize;
+	[Attribute("WEATHER", UIWidgets.EditBox, "Name of the page that shows rain (R3D_MFDPage)")]
+	protected string m_sWeatherPage;
 
 	[Attribute("0.3 1 0.4 1", UIWidgets.ColorPicker, "Colour of contacts")]
 	protected ref Color m_Color;
 
-	[Attribute("0.2 0.5 0.3 1", UIWidgets.ColorPicker, "Colour of the rings and lines")]
-	protected ref Color m_ScaleColor;
-
-	protected static const float STEP = 0.1;	// seconds between pictures
+	protected static const float MOST_RAIN = 60;	// mm an hour at the game's full rain
 
 	protected R3D_AirRadarComponent m_Radar;
-	protected R3D_MFDComponent m_MFD;
-	protected ref array<string> m_aScreens = {};
-	protected ref array<CanvasWidget> m_aCanvases = {};
-	protected ref array<ref CanvasWidgetCommand> m_aCommands = {};
 	protected ref array<ref R3D_AirRadarBlip> m_aBlips = {};
 	protected float m_fBlipsAt = -1;	// world time of m_aBlips, s
-	protected float m_fTime;
-	protected float m_fNext;
-	protected float m_fSize;		// of the canvas in pixels
-	protected float m_fReach;		// pixels from the aircraft to full range
-	protected float m_fMidX;
-	protected float m_fBottom;
-
-	//! Drawing commands of the last picture (for tests)
-	int GetCommandCount()
-	{
-		return m_aCommands.Count();
-	}
 
 	//------------------------------------------------------------------------------------------------
-	override void EOnFrame(IEntity owner, float timeSlice)
+	override protected void DrawPicture(IEntity owner, string slot, string page)
 	{
-		m_fTime += timeSlice;
-		if (m_fTime < m_fNext)
-			return;
-		m_fNext = m_fTime + STEP;
-		if (!m_MFD.IsDrawing())
-			return;
-		if (m_aCanvases.IsEmpty() && !FindCanvases())
-		{
-			m_fNext = m_fTime + 1;	// the screens are not set up yet
-			return;
-		}
-		bool drawn;
-		foreach (CanvasWidget canvas : m_aCanvases)
-		{
-			if (!canvas || !canvas.IsVisibleInHierarchy())
-				continue;
-			if (!drawn)
-				Draw(owner);
-			drawn = true;
-			canvas.SetDrawCommands(m_aCommands);
-		}
-	}
-
-	protected bool FindCanvases()
-	{
-		foreach (string slot : m_aScreens)
-		{
-			CanvasWidget canvas = CanvasWidget.Cast(m_MFD.GetScreenWidget(slot, m_sCanvas));
-			if (!canvas)
-			{
-				m_aCanvases.Clear();
-				return false;
-			}
-			m_aCanvases.Insert(canvas);
-		}
-		return !m_aCanvases.IsEmpty();
-	}
-
-	//------------------------------------------------------------------------------------------------
-	protected void Draw(IEntity owner)
-	{
-		m_aCommands.Clear();
-		m_fSize = GetGame().GetWorkspace().DPIScale(m_fCanvasSize);
-		m_fMidX = m_fSize * 0.5;
 		float side = Math.Min(m_Radar.GetSide(), 180);
-		// an all round radar has the aircraft in the middle
-		m_fBottom = m_fSize * 0.95;
-		m_fReach = m_fSize * 0.9;
-		if (side > 90)
-		{
-			m_fBottom = m_fSize * 0.5;
-			m_fReach = m_fSize * 0.47;
-		}
-		else if (side > 30)
-		{
-			m_fReach = Math.Min(m_fReach, m_fSize * 0.48 / Math.Sin(side * Math.DEG2RAD));
-		}
-		int scale = m_ScaleColor.PackToInt();
-		Arc(m_fReach, side, scale);
-		Arc(m_fReach * 0.5, side, scale);
-		if (side < 180)
-		{
-			Ray(-side, 0, 1, scale);
-			Ray(side, 0, 1, scale);
-		}
-		Ray(0, 0.96, 1.03, scale);
+		float range = m_MFD.GetRange(slot);
+		if (range <= 0)
+			range = 10 * R3D_MFDPage.NAUTICAL_MILE;
+		bool weather = page == m_sWeatherPage;
+		PlaceFan(side);
+		if (weather && m_Radar.IsWorking())
+			DrawRain(side, range);
+		DrawFan(side, range);
 		if (!m_Radar.IsWorking())
 			return;
 		if (side < 180)
-			Ray(GetSweep(side), 0, 1, scale);
+			Ray(GetSweep(side), 0.05, 1, m_ScaleColor.PackToInt());
+		if (!weather)
+			DrawBlips(owner, range);
+	}
 
+	//------------------------------------------------------------------------------------------------
+	//! mm an hour, the same everywhere on the map
+	protected float GetRain()
+	{
+		ChimeraWorld world = ChimeraWorld.CastFrom(GetOwner().GetWorld());
+		if (!world || !world.GetTimeAndWeatherManager())
+			return 0;
+		float rain = Math.Clamp(world.GetTimeAndWeatherManager().GetRainIntensity(), 0, 1);
+		return rain * rain * MOST_RAIN;
+	}
+
+	//! 0: none worth showing
+	protected static int RainColor(float rain)
+	{
+		if (rain < 1)
+			return 0;
+		if (rain < 4)
+			return 0xFF00B030;
+		if (rain < 12)
+			return 0xFFE0D000;
+		if (rain < 50)
+			return 0xFFE01010;
+		return 0xFFE010D0;
+	}
+
+	protected void DrawRain(float side, float range)
+	{
+		float rain = GetRain();
+		int color = RainColor(rain);
+		if (color == 0)
+			return;
+		// what is left of the signal after so much rain: 20 nautical miles into heavy rain, 5 into the heaviest
+		float seen = Math.Clamp(240 / rain * R3D_MFDPage.NAUTICAL_MILE / range, 0, 1);
+		Sector(side, 0, seen, color);
+		if (seen < 1)
+			Sector(side, seen, 1, 0xFF1030C0);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void DrawBlips(IEntity owner, float range)
+	{
 		ReadBlips();
 		float now = owner.GetWorld().GetWorldTime() * 0.001;
-		float range = m_Radar.GetScale();
 		vector nose = owner.VectorToParent(vector.Forward);
 		float heading = Math.Atan2(nose[0], nose[2]);
 		int color = m_Color.PackToInt();
@@ -138,7 +100,7 @@ class R3D_AirRadarScreenComponent : R3D_MFDTextComponent
 				continue;
 			float a = Math.Atan2(to[0], to[2]) - heading;
 			float x = m_fMidX + Math.Sin(a) * part * m_fReach;
-			float y = m_fBottom - Math.Cos(a) * part * m_fReach;
+			float y = m_fMidY - Math.Cos(a) * part * m_fReach;
 			if (IsOnCanvas(x, y))	// one still remembered can lie beside or behind
 				DrawBlip(blip, x, y, heading, color);
 		}
@@ -163,11 +125,6 @@ class R3D_AirRadarScreenComponent : R3D_MFDTextComponent
 		return Math.Lerp(-side, side, across);
 	}
 
-	protected bool IsOnCanvas(float x, float y)
-	{
-		return x >= 0 && y >= 0 && x <= m_fSize && y <= m_fSize;
-	}
-
 	protected void DrawBlip(R3D_AirRadarBlip blip, float x, float y, float heading, int color)
 	{
 		float s = m_fSize * 0.016;
@@ -189,68 +146,16 @@ class R3D_AirRadarScreenComponent : R3D_MFDTextComponent
 			Fill(Corners(x, y, s, 4, 45), color);
 	}
 
-	protected array<float> Corners(float x, float y, float r, int count, float first)
-	{
-		array<float> v = {};
-		for (int i = 0; i < count; i++)
-		{
-			float a = (first + 360.0 * i / count) * Math.DEG2RAD;
-			v.Insert(x + Math.Sin(a) * r);
-			v.Insert(y - Math.Cos(a) * r);
-		}
-		return v;
-	}
-
-	//! Part of a circle around the aircraft, to each side of the nose
-	protected void Arc(float r, float side, int color)
-	{
-		array<float> v = {};
-		float steps = Math.Max(Math.Ceil(side / 5), 1) * 2;
-		for (int i = 0; i <= steps; i++)
-		{
-			float a = Math.Lerp(-side, side, i / steps) * Math.DEG2RAD;
-			v.Insert(m_fMidX + Math.Sin(a) * r);
-			v.Insert(m_fBottom - Math.Cos(a) * r);
-		}
-		Line(v, 2, color, false);
-	}
-
-	//! A line away from the aircraft, from and to: parts of full range
-	protected void Ray(float angle, float from, float to, int color)
-	{
-		float x = Math.Sin(angle * Math.DEG2RAD) * m_fReach;
-		float y = Math.Cos(angle * Math.DEG2RAD) * m_fReach;
-		array<float> v = {m_fMidX + x * from, m_fBottom - y * from, m_fMidX + x * to, m_fBottom - y * to};
-		Line(v, 2, color, false);
-	}
-
-	protected void Line(array<float> vertices, float width, int color, bool closed)
-	{
-		LineDrawCommand line = new LineDrawCommand();
-		line.m_iColor = color;
-		line.m_fWidth = width;
-		line.m_Vertices = vertices;
-		line.m_bShouldEnclose = closed;
-		m_aCommands.Insert(line);
-	}
-
-	protected void Fill(array<float> vertices, int color)
-	{
-		PolygonDrawCommand fill = new PolygonDrawCommand();
-		fill.m_iColor = color;
-		fill.m_Vertices = vertices;
-		m_aCommands.Insert(fill);
-	}
-
 	//------------------------------------------------------------------------------------------------
 	override bool TextField(string f, out string text)
 	{
-		if (!m_Radar || !f.StartsWith("RADAR") || (f != "RADARMODE" && f != "RADARRANGE" && f != "RADARCOUNT" && !f.StartsWith("RADARTGT")))
+		if (!m_Radar || !f.StartsWith("RADAR") || (f != "RADARMODE" && f != "RADARRAIN" && f != "RADARCOUNT" && !f.StartsWith("RADARTGT")))
 			return false;
 		text = "";
-		if (f == "RADARRANGE")
+		if (f == "RADARRAIN")
 		{
-			text = Math.Round(m_Radar.GetScale() / 1000).ToString();
+			if (m_Radar.IsWorking())
+				text = Math.Round(GetRain()).ToString();
 			return true;
 		}
 		ReadBlips();
@@ -291,7 +196,7 @@ class R3D_AirRadarScreenComponent : R3D_MFDTextComponent
 				int bearing = Math.Round(Math.Repeat(Math.Atan2(to[0], to[2]) * Math.RAD2DEG, 360));
 				return R3D_AircraftFlightData.Pad(bearing % 360, 3);
 			case "RADARTGTRNG":
-				return (Math.Round(to.Length() / 100) / 10).ToString(-1, 1);
+				return (to.Length() / R3D_MFDPage.NAUTICAL_MILE).ToString(-1, 1);
 			case "RADARTGTALT":
 				return (Math.Round(tracked.m_vPosition[1] * 3.28084 / 100) * 100).ToString();
 			case "RADARTGTSPD":
@@ -301,14 +206,9 @@ class R3D_AirRadarScreenComponent : R3D_MFDTextComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
-	override void OnPostInit(IEntity owner)
+	override protected bool CanDraw(IEntity owner)
 	{
-		super.OnPostInit(owner);
 		m_Radar = R3D_AirRadarComponent.Cast(owner.FindComponent(R3D_AirRadarComponent));
-		m_MFD = R3D_MFDComponent.Cast(owner.FindComponent(R3D_MFDComponent));
-		m_sScreens.Split(" ", m_aScreens, true);
-		if (System.IsConsoleApp() || !GetGame().InPlayMode() || !m_Radar || !m_MFD || m_aScreens.IsEmpty())
-			return;
-		SetEventMask(owner, EntityEvent.FRAME);
+		return m_Radar != null;
 	}
 }

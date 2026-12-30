@@ -96,13 +96,27 @@ server decides what it finds. Core has no aircraft with one; each aircraft's own
 1. `R3D_AirRadarComponent`: range for a target of size 1, search area to each side and up and down, seconds between scans. It works
    with electrical power only. **Level** keeps the search area on the horizon in a bank. **Look Down** is the part of its range left
    for a target with ground behind it. Lock Time 0 makes it search only; above 0 the crew can track and lock one contact.
-2. `R3D_AirRadarAction`, one in each action context: on and off, longer and shorter range on the screen, next target, drop target.
-   With `m_sSlot` set, the switch works only while that screen shows the radar page.
+2. `R3D_AirRadarAction`, one in each action context: on and off, next target, drop target.
+   With `m_sSlot` set, the switch works only while that screen shows one of the pages in `m_sPage`.
 3. `R3D_AirRadarScreenComponent`: draws on a page of `R3D_MFDComponent` screens. Put a square `CanvasWidget` named `RadarScope`,
    not visible, in the screen's layout and list it in `m_sShow` of the radar page. Text fields for the page: `{RADARMODE}`,
-   `{RADARRANGE}` km, `{RADARCOUNT}`, and for the tracked contact `{RADARTGTBRG}`, `{RADARTGTRNG}` km, `{RADARTGTALT}` ft, `{RADARTGTSPD}` kt.
+   `{RADARCOUNT}`, `{RADARRAIN}` mm an hour, and for the tracked contact `{RADARTGTBRG}`, `{RADARTGTRNG}` nautical miles, `{RADARTGTALT}` ft, `{RADARTGTSPD}` kt.
 
-On the screen: a square is a contact, a ring one that answered as a friend (**Asks Friends**), the line shows where it flies, a diamond
+4. Ranges: list them in nautical miles in `m_sRanges` of the page (`"5 10 20"`) and add `R3D_MFDRangeAction` for longer (`m_iStep` 1) and
+   shorter (-1), with the slot of the screen. Every screen keeps its own range for each page, the same for every player who looks at it.
+   Pages with the same `m_sRangeKey` share theirs.
+
+The page named in `m_sWeatherPage` (`WEATHER`) shows rain instead of aircraft: black, green, yellow, red, magenta by its strength, and blue
+where heavy rain hides what is behind it. The game has the same weather everywhere on the map, so the whole fan has one colour.
+
+## Moving map
+
+`R3D_MapScreenComponent` shows the game's own map on a page, north up, with the aircraft in the middle. In the screen's layout it needs a
+`FrameWidget` named `MapHolder` and over it a square `CanvasWidget` (`m_sCanvas`) with the same middle, both not visible and listed in `m_sShow`
+of the page. The game has one map with one part of it in view: give the map pages of all screens the same `m_sRangeKey`. While
+the player has the normal map open, the page shows NO MAP. For another picture on the same kind of screen, extend `R3D_ScopeScreenComponent`.
+
+On the radar page: a square is a contact, a ring one that answered as a friend (**Asks Friends**), the line shows where it flies, a diamond
 is the tracked one, filled when locked.
 
 Only the machines of the players in its pilot seats get the contacts, so both pilots see the same picture: at most 16, 8 bytes each, after

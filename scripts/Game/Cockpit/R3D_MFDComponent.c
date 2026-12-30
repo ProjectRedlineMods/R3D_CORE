@@ -73,6 +73,34 @@ class R3D_MFDPage
 
 	[Attribute("", UIWidgets.EditBox, "Widgets shown only on this page (comma separated), hidden on the screen's other pages")]
 	string m_sShow;
+
+	[Attribute("", UIWidgets.EditBox, "Ranges the crew can choose for a radar or map page, nautical miles, space separated, the shortest first. Empty: the page has none")]
+	string m_sRanges;
+
+	[Attribute("0", UIWidgets.EditBox, "Which of them it shows at first, from 0", params: "0 inf")]
+	int m_iFirstRange;
+
+	[Attribute("", UIWidgets.EditBox, "Pages with the same key show the same range. Empty: every screen has its own")]
+	string m_sRangeKey;
+
+	ref array<float> m_aRanges;		// metres, read from m_sRanges
+
+	static const float NAUTICAL_MILE = 1852;
+
+	array<float> GetRanges()
+	{
+		if (m_aRanges)
+			return m_aRanges;
+		m_aRanges = {};
+		array<string> list = {};
+		m_sRanges.Split(" ", list, true);
+		foreach (string range : list)
+		{
+			if (range.ToFloat() > 0)
+				m_aRanges.Insert(range.ToFloat() * NAUTICAL_MILE);
+		}
+		return m_aRanges;
+	}
 }
 
 //! One MFD screen: a cockpit part in a slot whose material draws a render target ($rendertarget), and the layout
@@ -277,6 +305,51 @@ class R3D_MFDComponent : R3D_AircraftFrameComponent
 		if (i == -1 || !m_aScreens[i].m_aPages || !m_aScreens[i].m_aPages.IsIndexValid(page))
 			return "";
 		return m_aScreens[i].m_aPages[page].m_sName;
+	}
+
+	//! The page the crew chose for the screen in this slot, null for none
+	protected R3D_MFDPage FindSetPage(string slot)
+	{
+		int i = FindScreen(slot);
+		int page = GetSetPage(slot);
+		if (i == -1 || !m_aScreens[i].m_aPages || !m_aScreens[i].m_aPages.IsIndexValid(page))
+			return null;
+		return m_aScreens[i].m_aPages[page];
+	}
+
+	//! Signal of the airplane controller that holds which range of that page is chosen (R3D_MFDRangeAction), "" for a page
+	//! without ranges
+	string RangeSignal(string slot)
+	{
+		R3D_MFDPage page = FindSetPage(slot);
+		if (!page || page.GetRanges().IsEmpty())
+			return "";
+		if (page.m_sRangeKey.IsEmpty())
+			return "MFDRange_" + slot + "_" + page.m_sName;
+		return "MFDRange_" + page.m_sRangeKey;
+	}
+
+	//! Which of its ranges the page in this slot shows after a step by more or less; -1 when there is none
+	int GetRangeIndex(string slot, int step = 0)
+	{
+		R3D_MFDPage page = FindSetPage(slot);
+		ADM_AirplaneControllerComponent controller = R3D_CrewAccess.ControllerOf(GetOwner());
+		if (!page || !controller || page.GetRanges().IsEmpty())
+			return -1;
+		int last = page.GetRanges().Count() - 1;
+		int now = Math.ClampInt(Math.Round(controller.GetSetSignal(RangeSignal(slot), page.m_iFirstRange)), 0, last);
+		if (now + step < 0 || now + step > last)
+			return -1;
+		return now + step;
+	}
+
+	//! The range the page in this slot shows, metres, the same on every machine; 0 for a page without ranges
+	float GetRange(string slot)
+	{
+		int i = GetRangeIndex(slot);
+		if (i == -1)
+			return 0;
+		return FindSetPage(slot).GetRanges()[i];
 	}
 
 	//! A widget of the screen in this slot, null until the screen is set up. The caller may draw on it (e.g. a CanvasWidget)

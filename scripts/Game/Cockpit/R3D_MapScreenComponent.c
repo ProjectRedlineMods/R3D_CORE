@@ -1,0 +1,195 @@
+//! The game's own map in a widget of a cockpit screen (Arma Reforger). There is one map in the game and one part of it in view,
+//! so it stops while the player has any other map open, and every cockpit screen shows the same part.
+modded class SCR_MapEntity
+{
+	protected static const ResourceName R3D_CONFIG = "{A786DD4868598F15}Configs/Map/MapPlain.conf";
+
+	protected ref MapConfiguration m_R3DConfig;
+	protected bool m_bR3DCockpit;
+
+	//! False while another map is open
+	bool R3D_OpenCockpit()
+	{
+		if (m_bIsOpen)
+			return false;
+		if (m_bR3DCockpit)
+			return true;
+		if (!m_R3DConfig)
+		{
+			Resource file = BaseContainerTools.LoadContainer(R3D_CONFIG);
+			if (!file || !file.IsValid())
+				return false;
+			SCR_MapConfig source = SCR_MapConfig.Cast(BaseContainerTools.CreateInstanceFromContainer(file.GetResource().ToBaseContainer()));
+			if (!source)
+				return false;
+			MapConfiguration config = new MapConfiguration();
+			SetupLayersAndProps(config, source);
+			m_R3DConfig = config;
+		}
+		SetupDescriptorTypes(m_R3DConfig.DescriptorDefsConfig);
+		InitLayers(m_R3DConfig);
+		EnableGrid(true);
+		EnableVisualisation(true);
+		m_bR3DCockpit = true;
+		return true;
+	}
+
+	void R3D_CloseCockpit()
+	{
+		if (!m_bR3DCockpit)
+			return;
+		m_bR3DCockpit = false;
+		EnableVisualisation(false);
+		if (!m_ActiveMapCfg)
+			return;
+		// the player's map keeps its settings between openings: give them back
+		SetupDescriptorTypes(m_ActiveMapCfg.DescriptorDefsConfig);
+		m_bDoUpdate = true;
+	}
+
+	//! middle: world, across: metres from the left edge to the right
+	void R3D_ShowCockpit(notnull CanvasWidget view, vector middle, float across)
+	{
+		float width, height;
+		view.GetScreenSize(width, height);
+		float unit = view.PixelPerUnit();
+		if (width < 1 || height < 1 || unit <= 0 || across <= 0)
+			return;	// not laid out yet
+		float zoom = width / across;	// pixels a metre
+		for (int i = 0; i < LayerCount(); i++)
+		{
+			if (zoom < GetLayer(i).GetCeiling())
+				continue;
+			if (i != GetLayerIndex())
+				SetLayer(i);
+			break;
+		}
+		ZoomChange(zoom / unit);
+		float x = (middle[0] - m_iMapOffsetX) * zoom;
+		float y = (m_iMapSizeY - middle[2] + m_iMapOffsetY) * zoom;	// the map counts down from the north
+		PosChange(width * 0.5 - x, height * 0.5 - y);
+		vector half = Vector(across * 0.5, 0, across * 0.5 * height / width);
+		SetFrame(middle - half, middle + half);
+	}
+
+	vector R3D_GetMapSize()
+	{
+		return Vector(m_iMapSizeX, m_iMapSizeY, 0);
+	}
+
+	override void OpenMap(MapConfiguration config)
+	{
+		if (config)
+			R3D_CloseCockpit();
+		super.OpenMap(config);
+	}
+}
+
+[ComponentEditorProps(category: "R3D/Cockpit", description: "Shows the game's map around the aircraft on a page of its cockpit screens")]
+class R3D_MapScreenComponentClass : R3D_ScopeScreenComponentClass
+{
+}
+
+//! Moving map on R3D_MFDComponent screens: the game's own map, north up, the aircraft in the middle. The range chosen for the
+//! page (R3D_MFDPage, Ranges) is from the aircraft to the side of the map; give the map pages of all screens the same
+//! Range Key, as they can only show the same part. While the player has the normal map open the page shows no map.
+//! In the screen's layout: a FrameWidget (m_sHolder) the map goes into and over it a square CanvasWidget (m_sCanvas) with the
+//! same middle, both shown only by the map page.
+class R3D_MapScreenComponent : R3D_ScopeScreenComponent
+{
+	[Attribute("MapHolder", UIWidgets.EditBox, "Name of the FrameWidget the map goes into")]
+	protected string m_sHolder;
+
+	protected static const ResourceName LAYOUT = "{0651202E9F2646DE}UI/layouts/Map/Map.layout";
+
+	protected ref map<string, CanvasWidget> m_mMaps = new map<string, CanvasWidget>();	// by slot; null when it did not load
+	protected bool m_bOpen;
+
+	//------------------------------------------------------------------------------------------------
+	override protected void DrawPicture(IEntity owner, string slot, string page)
+	{
+		float range = m_MFD.GetRange(slot);
+		if (range <= 0)
+			range = 5 * R3D_MFDPage.NAUTICAL_MILE;
+		m_fMidX = m_fSize * 0.5;
+		m_fMidY = m_fSize * 0.5;
+		m_fReach = m_fSize * 0.5;
+		CanvasWidget view = GetMap(slot);
+		SCR_MapEntity atlas = SCR_MapEntity.GetMapInstance();
+		bool open = view && atlas && atlas.R3D_OpenCockpit();
+		if (view)
+			view.SetVisible(open);
+		if (!open)
+		{
+			Text("NO MAP", m_fSize * 0.42, m_fSize * 0.5, WHITE);
+			return;
+		}
+		m_bOpen = true;
+		atlas.R3D_ShowCockpit(view, owner.GetOrigin(), range * 2);
+		int color = m_ScaleColor.PackToInt();
+		Line(Corners(m_fMidX, m_fMidY, m_fReach * 0.5, 48, 0), 2, color, true);
+		Text(RangeText(range * 0.5), m_fMidX + m_fReach * 0.37, m_fMidY - m_fReach * 0.42, color);
+		vector nose = owner.VectorToParent(vector.Forward);
+		Aircraft(m_fMidX, m_fMidY, Math.Atan2(nose[0], nose[2]) * Math.RAD2DEG, color);
+	}
+
+	//! The map widget of this screen, made the first time its page is up
+	protected CanvasWidget GetMap(string slot)
+	{
+		if (m_mMaps.Contains(slot))
+			return m_mMaps.Get(slot);
+		Widget holder = m_MFD.GetScreenWidget(slot, m_sHolder);
+		if (!holder)
+			return null;
+		CanvasWidget view;
+		SCR_MapEntity atlas = SCR_MapEntity.GetMapInstance();
+		if (!atlas)
+			return null;
+		Widget root = GetGame().GetWorkspace().CreateWidgets(LAYOUT, holder);
+		if (root)
+		{
+			FrameSlot.SetAnchorMin(root, 0, 0);
+			FrameSlot.SetAnchorMax(root, 1, 1);
+			FrameSlot.SetOffsets(root, 0, 0, 0, 0);
+			// the layout also has the tools of the player's map: only the map itself stays
+			view = CanvasWidget.Cast(root.FindAnyWidget(SCR_MapConstants.MAP_WIDGET_NAME));
+			Widget keep = view;
+			while (keep && keep != root)
+			{
+				Widget parent = keep.GetParent();
+				Widget part = parent.GetChildren();
+				while (part)
+				{
+					Widget next = part.GetSibling();
+					if (part != keep)
+						part.RemoveFromHierarchy();
+					part = next;
+				}
+				keep = parent;
+			}
+		}
+		if (view)
+			view.SetSizeInUnits(atlas.R3D_GetMapSize());
+		else
+			Print("R3D_MapScreenComponent: no map widget from " + LAYOUT, LogLevel.WARNING);
+		m_mMaps.Set(slot, view);
+		return view;
+	}
+
+	override protected void OnNothingShown()
+	{
+		if (!m_bOpen)
+			return;
+		m_bOpen = false;
+		SCR_MapEntity atlas = SCR_MapEntity.GetMapInstance();
+		if (atlas)
+			atlas.R3D_CloseCockpit();
+	}
+
+	override void OnDelete(IEntity owner)
+	{
+		if (GetGame())
+			OnNothingShown();
+		super.OnDelete(owner);
+	}
+}
