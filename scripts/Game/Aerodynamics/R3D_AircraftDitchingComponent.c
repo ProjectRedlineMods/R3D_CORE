@@ -50,13 +50,13 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 	protected float m_fLostAt;
 	protected ref array<IEntity> m_aFound = {};
 
-	static const float WET_TIME = 1;		// s of water before the engines flood: a server's guess of a player's place can dip in for a moment
+	static const float ASK_TIME = 1;		// s between two reports of water up to the engines
 	static const float PEAK_FADE = 40;		// m/s per second: the nose is slowed by the water before the origin gets there
 	static const float LOW_SERVER = 500;	// m: the server does not believe a hit further from where it has the aircraft
 	static const float LOW_HIT = 10;		// m above the water: nor one from higher up than this
 	static const float REACH = 0.02;		// s ahead: a fast dive is metres deep one step later
 	protected bool m_bInWater;
-	protected float m_fWetSince = -1;	// world time since when the water is up to the engines, s
+	protected float m_fNextAsk;
 	protected float m_fSpeedPeak;		// fastest of the last moments, m/s
 	protected float m_fSinkPeak;		// fastest way down of the last moments, m/s
 
@@ -81,16 +81,29 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 
 		m_fDepth = DepthAt(world, owner.GetOrigin());
 
+		// the machine that flies it says when the engines flood: elsewhere its place is partly a guess, which can dip
+		// into the water while the aircraft is pulling up
 		bool authority = !m_Rpl || !m_Rpl.IsProxy();
+		if (m_Rpl && !m_Rpl.IsOwner())
+		{
+			// what was seen here before is out of date once the aircraft comes back
+			m_fSpeedPeak = 0;
+			m_fSinkPeak = 0;
+			m_bInWater = false;
+		}
+		else if (m_fDepth > m_fFloodDepth && !m_bDitched)
+		{
+			if (authority)
+				Ditch(owner, now);
+			else if (now >= m_fNextAsk)
+			{
+				m_fNextAsk = now + ASK_TIME;
+				Rpc(RpcAsk_Flooded, owner.GetOrigin());
+			}
+		}
 		if (!authority)
 			return;
 
-		if (m_fDepth <= m_fFloodDepth)
-			m_fWetSince = -1;
-		else if (m_fWetSince < 0)
-			m_fWetSince = now;
-		if (!m_bDitched && m_fWetSince >= 0 && now - m_fWetSince >= WET_TIME)
-			Ditch(owner, now);
 		if (!m_bDitched)
 			return;
 
@@ -133,13 +146,7 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 	protected void CheckImpact(IEntity owner, float timeSlice)
 	{
 		if (m_Rpl && !m_Rpl.IsOwner())
-		{
-			// flown elsewhere: what was seen here before is out of date once it comes back
-			m_fSpeedPeak = 0;
-			m_fSinkPeak = 0;
-			m_bInWater = false;
 			return;
-		}
 		BaseWorld world = owner.GetWorld();
 		Physics ph = owner.GetPhysics();
 		if (!ph || !ph.IsDynamic())
@@ -184,6 +191,19 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 		if (!m_bDitched)
 			Ditch(owner, world.GetWorldTime() / 1000.0);
 		Lose(owner);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Authority: the machine that flies the aircraft has water up to the engines
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_Flooded(vector at)
+	{
+		IEntity owner = GetOwner();
+		float depth = DepthAt(owner.GetWorld(), at);
+		if (m_bDitched || depth <= m_fFloodDepth || vector.Distance(at, owner.GetOrigin()) > LOW_SERVER)
+			return;
+		m_fDepth = depth;
+		Ditch(owner, owner.GetWorld().GetWorldTime() / 1000.0);
 	}
 
 	//------------------------------------------------------------------------------------------------
