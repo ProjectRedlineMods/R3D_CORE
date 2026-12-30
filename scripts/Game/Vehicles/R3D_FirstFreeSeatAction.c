@@ -31,6 +31,9 @@ class R3D_FirstFreeSeatAction : ScriptedUserAction
 					string n = s.GetCompartmentUniqueName();
 					if (!n.StartsWith(m_sSeats) || s.GetOccupant() || !s.IsCompartmentAccessible())
 						continue;
+					// someone else is getting in there right now, or it is kept for someone (an AI on its way)
+					if (s.IsGetInLockedFor(user) || (s.IsReserved() && !s.IsReservedBy(user)))
+						continue;
 					if (access && !access.CanGetInVehicleViaDoor(part, mgr, m_iDoor))
 						continue;
 					if (!best || n.Compare(bestName) < 0)
