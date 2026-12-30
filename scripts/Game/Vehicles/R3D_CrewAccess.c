@@ -76,7 +76,14 @@ class R3D_CrewAccess
 
 	static bool IsPilot(IEntity aircraft, IEntity user)
 	{
-		return PilotCompartmentSlot.Cast(SeatIn(aircraft, user)) != null;
+		PilotCompartmentSlot seat = PilotCompartmentSlot.Cast(SeatIn(aircraft, user));
+		return seat && !IsCargo(seat.GetOwner());
+	}
+
+	//! A vehicle carried in the aircraft: its driver's seat is a pilot seat too
+	protected static bool IsCargo(IEntity part)
+	{
+		return Vehicle.Cast(part) && part != part.GetRootParent();
 	}
 
 	//! Server: adds the ids of the players in its pilot and co-pilot seats
@@ -89,7 +96,8 @@ class R3D_CrewAccess
 		IEntity part = root.GetChildren();
 		while (part)
 		{
-			AddPlayerPilots(part, players);
+			if (!IsCargo(part))
+				AddPlayerPilots(part, players);
 			part = part.GetSibling();
 		}
 	}

@@ -6,13 +6,15 @@ modded class SCR_MapEntity
 
 	protected ref MapConfiguration m_R3DConfig;
 	protected bool m_bR3DCockpit;
+	protected IEntity m_R3DUser;	// aircraft it is shown in
 	protected bool m_bR3DUsed;		// a cockpit map was up since the player's map was last open
 
 	//! False while another map is open
-	bool R3D_OpenCockpit()
+	bool R3D_OpenCockpit(IEntity aircraft)
 	{
 		if (m_bIsOpen)
 			return false;
+		m_R3DUser = aircraft;
 		if (m_bR3DCockpit)
 			return true;
 		if (!m_R3DConfig)
@@ -27,7 +29,7 @@ modded class SCR_MapEntity
 			SetupLayersAndProps(config, source);
 			m_R3DConfig = config;
 		}
-		SetupDescriptorTypes(m_R3DConfig.DescriptorDefsConfig);
+		R3D_SetIcons(m_R3DConfig);
 		InitLayers(m_R3DConfig);
 		EnableGrid(true);
 		EnableVisualisation(true);
@@ -36,9 +38,20 @@ modded class SCR_MapEntity
 		return true;
 	}
 
-	void R3D_CloseCockpit()
+	//! Icons and their sizes are the same for every map in the game, and the game sets them only when it loads a configuration
+	protected void R3D_SetIcons(MapConfiguration config)
 	{
-		if (!m_bR3DCockpit)
+		SCR_MapDescriptorDefaults icons = config.DescriptorDefsConfig;
+		if (!icons)
+			return;
+		SCR_DescriptorDefaultsBase.SetGlobals(icons.m_iImagesetIconSize, icons.m_fReferencePixPerUnit);
+		SetupDescriptorTypes(icons);
+	}
+
+	//! aircraft: only when it is the one that shows the map, null for any
+	void R3D_CloseCockpit(IEntity aircraft = null)
+	{
+		if (!m_bR3DCockpit || (aircraft && aircraft != m_R3DUser))
 			return;
 		m_bR3DCockpit = false;
 		EnableVisualisation(false);
@@ -78,9 +91,9 @@ modded class SCR_MapEntity
 	{
 		if (config)
 			R3D_CloseCockpit();
-		super.OpenMap(config);
 		if (config && m_bR3DUsed)
-			SetupDescriptorTypes(config.DescriptorDefsConfig);	// the game sets them only when it loads a configuration
+			R3D_SetIcons(config);
+		super.OpenMap(config);
 	}
 
 	//! The engine keeps one zoom and place for every map: give it those of the player's map before anything else moves it
@@ -130,7 +143,7 @@ class R3D_MapScreenComponent : R3D_ScopeScreenComponent
 		m_fReach = m_fSize * 0.5;
 		CanvasWidget view = GetMap(slot);
 		SCR_MapEntity atlas = SCR_MapEntity.GetMapInstance();
-		bool open = view && atlas && atlas.R3D_OpenCockpit();
+		bool open = view && atlas && atlas.R3D_OpenCockpit(owner);
 		if (view)
 			view.SetVisible(open);
 		if (!open)
@@ -145,6 +158,13 @@ class R3D_MapScreenComponent : R3D_ScopeScreenComponent
 		Text(RangeText(range * 0.5), m_fMidX + m_fReach * 0.37, m_fMidY - m_fReach * 0.42, color);
 		vector nose = owner.VectorToParent(vector.Forward);
 		Aircraft(m_fMidX, m_fMidY, Math.Atan2(nose[0], nose[2]) * Math.RAD2DEG, color);
+	}
+
+	//! Only for a player inside: two aircraft side by side can't show different places
+	override protected bool IsMyPage(string page)
+	{
+		IEntity player = SCR_PlayerController.GetLocalControlledEntity();
+		return player && player.GetRootParent() == GetOwner().GetRootParent();
 	}
 
 	//! The map widget of this screen, made the first time its page is up
@@ -197,7 +217,7 @@ class R3D_MapScreenComponent : R3D_ScopeScreenComponent
 		m_bOpen = false;
 		SCR_MapEntity atlas = SCR_MapEntity.GetMapInstance();
 		if (atlas)
-			atlas.R3D_CloseCockpit();
+			atlas.R3D_CloseCockpit(GetOwner());
 	}
 
 	override void OnDelete(IEntity owner)

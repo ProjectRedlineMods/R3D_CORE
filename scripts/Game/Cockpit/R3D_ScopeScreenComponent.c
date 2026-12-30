@@ -2,6 +2,7 @@
 class R3D_ScopeScreen
 {
 	string m_sSlot;
+	int m_iPage = -1;		// drawn last
 	CanvasWidget m_wCanvas;
 	ref array<ref CanvasWidgetCommand> m_aCommands = {};
 }
@@ -57,7 +58,7 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
 		m_fTime += timeSlice;
-		if (m_fTime < m_fNext)
+		if (m_fTime < m_fNext && !IsPageNew())
 			return;
 		m_fNext = m_fTime + STEP;
 		if (!m_MFD.IsDrawing())
@@ -69,11 +70,12 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 		bool shown;
 		foreach (R3D_ScopeScreen scope : m_aScopes)
 		{
+			scope.m_iPage = m_MFD.GetShownPage(scope.m_sSlot);
 			if (!scope.m_wCanvas)
 				scope.m_wCanvas = CanvasWidget.Cast(m_MFD.GetScreenWidget(scope.m_sSlot, m_sCanvas));	// null until the screens are set up
 			if (!scope.m_wCanvas || !scope.m_wCanvas.IsVisibleInHierarchy())
 				continue;
-			string page = m_MFD.GetPageName(scope.m_sSlot, m_MFD.GetShownPage(scope.m_sSlot));
+			string page = m_MFD.GetPageName(scope.m_sSlot, scope.m_iPage);
 			if (!IsMyPage(page))
 				continue;
 			shown = true;
@@ -84,6 +86,17 @@ class R3D_ScopeScreenComponent : R3D_MFDTextComponent
 		}
 		if (!shown)
 			OnNothingShown();
+	}
+
+	//! Another page came up on one of the screens: its picture can't wait for the next turn
+	protected bool IsPageNew()
+	{
+		foreach (R3D_ScopeScreen scope : m_aScopes)
+		{
+			if (m_MFD.GetShownPage(scope.m_sSlot) != scope.m_iPage)
+				return true;
+		}
+		return false;
 	}
 
 	//! Which pages it draws, when several components share a canvas

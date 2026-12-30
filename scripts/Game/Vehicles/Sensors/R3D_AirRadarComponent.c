@@ -245,7 +245,7 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 		m_aPilots.Copy(pilots);
 		if (scan)
 			m_fScanned = Now();
-		if (isNew || (scan && (m_bSendAgain || Now() >= m_fNextFull)))
+		if (isNew || Now() >= m_fNextFull || (scan && m_bSendAgain))
 		{
 			m_fNextFull = Now() + FULL;
 			// once more after the next scan: a player who has just joined may not have the aircraft yet

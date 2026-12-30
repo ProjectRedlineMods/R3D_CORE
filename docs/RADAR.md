@@ -114,7 +114,7 @@ where heavy rain hides what is behind it. The game has the same weather everywhe
 `R3D_MapScreenComponent` shows the game's own map on a page, north up, with the aircraft in the middle. In the screen's layout it needs a
 `FrameWidget` named `MapHolder` and over it a square `CanvasWidget` (`m_sCanvas`) with the same middle, both not visible and listed in `m_sShow`
 of the page. The game has one map with one part of it in view: give the map pages of all screens the same `m_sRangeKey`. While
-the player has the normal map open, the page shows NO MAP. For another picture on the same kind of screen, extend `R3D_ScopeScreenComponent`.
+the player has the normal map open, the page shows NO MAP. Only players inside the aircraft see the map. For another picture on the same kind of screen, extend `R3D_ScopeScreenComponent`.
 
 On the radar page: a square is a contact, a ring one that answered as a friend (**Asks Friends**), the line shows where it flies, a diamond
 is the tracked one, filled when locked.
