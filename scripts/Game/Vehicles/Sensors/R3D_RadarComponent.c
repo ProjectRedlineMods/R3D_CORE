@@ -74,6 +74,7 @@ class R3D_RadarComponent : ScriptComponent
 	protected bool m_bStartsOn;
 
 	protected static const float STEP = 0.5;	// seconds between looks at the tracked contact
+	protected static const int MOST_CONTACTS = 128;	// more are not kept; ids go to 255
 	protected static const int MOST_TRIED = 5;		// contacts looked at in one step for one to track
 
 	[RplProp()]
@@ -177,10 +178,11 @@ class R3D_RadarComponent : ScriptComponent
 		float now = Now();
 		if (!CanWork())
 		{
-			if (!m_aContacts.IsEmpty())
+			bool knew = !m_aContacts.IsEmpty();
+			m_aContacts.Clear();
+			DropTrack();
+			if (knew)
 			{
-				m_aContacts.Clear();
-				DropTrack();
 				if (m_OnScan)
 					m_OnScan.Invoke(this);
 			}
@@ -215,6 +217,9 @@ class R3D_RadarComponent : ScriptComponent
 	{
 		for (int i = m_aContacts.Count() - 1; i >= 0; i--)
 		{
+			// the tracked one stays known as long as it is tracked
+			if (m_aContacts[i] == m_Tracked && R3D_RadarTargets.IsThere(m_Tracked.m_Target))
+				continue;
 			if (!R3D_RadarTargets.IsThere(m_aContacts[i].m_Target) || now - m_aContacts[i].m_fLastSeen > m_fMemory)
 				m_aContacts.RemoveOrdered(i);
 		}
@@ -241,6 +246,8 @@ class R3D_RadarComponent : ScriptComponent
 		}
 		if (!contact)
 		{
+			if (m_aContacts.Count() >= MOST_CONTACTS)
+				return;
 			contact = new R3D_RadarContact();
 			contact.m_Target = target;
 			contact.m_fFirstSeen = now;

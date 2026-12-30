@@ -77,7 +77,8 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	protected ref array<float> m_aScales = {};		// metres
 	protected ADM_AirplaneControllerComponent m_Controller;
 	protected int m_iPilot;
-	protected int m_iChosen = -1;		// id of the contact the crew chose, -1 for none
+	protected ref R3D_RadarContact m_Chosen;		// what the crew chose, null for none
+	protected ref R3D_RadarContact m_SentTracked;	// tracked when the list was sent
 	protected float m_fReceived;
 	protected float m_fTrackReceived;
 
@@ -145,34 +146,23 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 		if (!CanTrack() || !IsWorking() || !Replication.IsServer())
 			return;
 		vector here = GetOwner().GetOrigin();
-		float past = -1;
-		R3D_RadarContact chosen = FindContact(m_iChosen);
-		if (chosen)
-			past = vector.DistanceSq(chosen.m_vPosition, here);
+		R3D_RadarContact chosen = GetChosen();
 		R3D_RadarContact next, nearest;
-		float nextDist, nearestDist;
 		foreach (R3D_RadarContact contact : m_aContacts)
 		{
 			if (contact == chosen || !R3D_RadarTargets.IsThere(contact.m_Target))
 				continue;
-			float dist = vector.DistanceSq(contact.m_vPosition, here);
-			if (!nearest || dist < nearestDist)
-			{
+			if (!nearest || IsFarther(nearest, contact, here))
 				nearest = contact;
-				nearestDist = dist;
-			}
-			if (dist > past && (!next || dist < nextDist))
-			{
+			if ((!chosen || IsFarther(contact, chosen, here)) && (!next || IsFarther(next, contact, here)))
 				next = contact;
-				nextDist = dist;
-			}
 		}
 		if (!next)
 			next = nearest;
 		if (!next)
 			return;
 		DropTrack();
-		m_iChosen = next.m_iId;
+		m_Chosen = next;
 	}
 
 	//! Server: stop tracking
@@ -180,18 +170,26 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	{
 		if (!Replication.IsServer())
 			return;
-		m_iChosen = -1;
+		m_Chosen = null;
 		DropTrack();
 	}
 
-	protected R3D_RadarContact FindContact(int id)
+	//! Is a farther away than b? Of two as far, the one with the higher number, so that each gets its turn
+	protected static bool IsFarther(R3D_RadarContact a, R3D_RadarContact b, vector from)
 	{
-		foreach (R3D_RadarContact contact : m_aContacts)
-		{
-			if (contact.m_iId == id)
-				return contact;
-		}
-		return null;
+		float distA = vector.DistanceSq(a.m_vPosition, from);
+		float distB = vector.DistanceSq(b.m_vPosition, from);
+		if (distA == distB)
+			return a.m_iId > b.m_iId;
+		return distA > distB;
+	}
+
+	//! The crew's choice while the radar still knows it
+	protected R3D_RadarContact GetChosen()
+	{
+		if (m_Chosen && !m_aContacts.Contains(m_Chosen))
+			m_Chosen = null;
+		return m_Chosen;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -228,14 +226,14 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	//! With a crew that chooses, anything can be tracked: the radar does not know whose it is
 	override protected bool IsHostile(IEntity target)
 	{
-		if (m_bAutoTrack)
+		if (m_bAutoTrack && !(m_Chosen && m_Chosen.m_Target == target))
 			return super.IsHostile(target);
 		return R3D_RadarTargets.IsThere(target);
 	}
 
 	override protected R3D_RadarContact PickContact(notnull array<R3D_RadarContact> hidden)
 	{
-		R3D_RadarContact chosen = FindContact(m_iChosen);
+		R3D_RadarContact chosen = GetChosen();
 		if (chosen && !hidden.Contains(chosen))
 			return chosen;
 		if (!m_bAutoTrack || chosen)
@@ -250,14 +248,12 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 		super.SetOn(on);
 		if (was == IsOn() || !Replication.IsServer())
 			return;
-		m_iChosen = -1;
+		m_Chosen = null;
 		Publish();
 	}
 
 	override protected void OnStep(bool scan)
 	{
-		if (m_iChosen != -1 && !FindContact(m_iChosen))
-			m_iChosen = -1;		// forgotten: its number may be given to another
 		int pilot = R3D_CrewAccess.GetPilotPlayer(GetOwner());
 		if (pilot != m_iPilot)
 		{
@@ -266,7 +262,8 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 			Replication.BumpMe();
 			scan = true;
 		}
-		if (scan || !HasPower())
+		// another one tracked: the list must have the last known place of the one before
+		if (scan || !HasPower() || m_SentTracked != m_Tracked)
 			Publish();
 		else
 			PublishTrack();
@@ -275,6 +272,7 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	//! Server: the nearest contacts for the pilot flying, nothing when no player does
 	protected void Publish()
 	{
+		m_SentTracked = m_Tracked;
 		array<int> list = {};
 		if (m_iPilot > 0 && IsWorking())
 		{
@@ -361,11 +359,15 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	{
 		R3D_AirRadarBlip blip = new R3D_AirRadarBlip();
 		blip.m_iId = (first >> 22) & 0xFF;
-		blip.m_vPosition[0] = ((first >> 11) & 0x7FF) * PLACE_STEP + PLACE_FIRST;
-		blip.m_vPosition[1] = ((second >> 15) & 0x1FF) * HEIGHT_STEP;
-		blip.m_vPosition[2] = (first & 0x7FF) * PLACE_STEP + PLACE_FIRST;
-		float course = ((second >> 9) & 0x3F) * Math.PI2 / 64;
-		float speed = ((second >> 3) & 0x3F) * SPEED_STEP;
+		// whole numbers first: >> and & do not work inside a float expression
+		int x = (first >> 11) & 0x7FF;
+		int z = first & 0x7FF;
+		int height = (second >> 15) & 0x1FF;
+		int turn = (second >> 9) & 0x3F;
+		int tens = (second >> 3) & 0x3F;
+		blip.m_vPosition = Vector(x * PLACE_STEP + PLACE_FIRST, height * HEIGHT_STEP, z * PLACE_STEP + PLACE_FIRST);
+		float course = turn * Math.PI2 / 64;
+		float speed = tens * SPEED_STEP;
 		blip.m_vVelocity = Vector(Math.Sin(course) * speed, 0, Math.Cos(course) * speed);
 		blip.m_bTracked = (second & 4) != 0;
 		blip.m_bLocked = (second & 2) != 0;
@@ -390,12 +392,6 @@ class R3D_AirRadarComponent : R3D_RadarComponent
 	protected void OnTrackReceived()
 	{
 		m_fTrackReceived = Now();
-	}
-
-	//! World time here of the last change in what the radar knows, s (for a screen: when to draw anew)
-	float GetReceived()
-	{
-		return Math.Max(m_fReceived, m_fTrackReceived);
 	}
 
 	//! On the machine of the pilot flying: everything on the screen, the nearest first. Empty on any other

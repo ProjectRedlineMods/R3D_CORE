@@ -35,6 +35,7 @@ class R3D_AirRadarScreenComponent : R3D_MFDTextComponent
 	protected ref array<CanvasWidget> m_aCanvases = {};
 	protected ref array<ref CanvasWidgetCommand> m_aCommands = {};
 	protected ref array<ref R3D_AirRadarBlip> m_aBlips = {};
+	protected float m_fBlipsAt = -1;	// world time of m_aBlips, s
 	protected float m_fTime;
 	protected float m_fNext;
 	protected float m_fSize;		// of the canvas in pixels
@@ -122,7 +123,7 @@ class R3D_AirRadarScreenComponent : R3D_MFDTextComponent
 		if (side < 180)
 			Ray(GetSweep(side), 0, 1, scale);
 
-		m_Radar.GetBlips(m_aBlips);
+		ReadBlips();
 		float now = owner.GetWorld().GetWorldTime() * 0.001;
 		float range = m_Radar.GetScale();
 		vector nose = owner.VectorToParent(vector.Forward);
@@ -136,10 +137,23 @@ class R3D_AirRadarScreenComponent : R3D_MFDTextComponent
 			if (part > 1)
 				continue;
 			float a = Math.Atan2(to[0], to[2]) - heading;
+			float off = Math.Repeat(a * Math.RAD2DEG + 180, 360) - 180;
+			if (side < 180 && Math.AbsFloat(off) > side)
+				continue;	// still known, but no longer on this part of the screen
 			float x = m_fMidX + Math.Sin(a) * part * m_fReach;
 			float y = m_fBottom - Math.Cos(a) * part * m_fReach;
 			DrawBlip(blip, x, y, heading, color);
 		}
+	}
+
+	//! One reading serves the picture and every text field
+	protected void ReadBlips()
+	{
+		float now = GetOwner().GetWorld().GetWorldTime() * 0.001;
+		if (Math.AbsFloat(now - m_fBlipsAt) < STEP * 0.5)
+			return;
+		m_fBlipsAt = now;
+		m_Radar.GetBlips(m_aBlips);
 	}
 
 	//! The antenna goes to one side and back, once across for each scan
@@ -235,16 +249,15 @@ class R3D_AirRadarScreenComponent : R3D_MFDTextComponent
 			text = Math.Round(m_Radar.GetScale() / 1000).ToString();
 			return true;
 		}
-		array<ref R3D_AirRadarBlip> blips = {};
-		m_Radar.GetBlips(blips);
+		ReadBlips();
 		R3D_AirRadarBlip tracked;
-		foreach (R3D_AirRadarBlip blip : blips)
+		foreach (R3D_AirRadarBlip blip : m_aBlips)
 		{
 			if (blip.m_bTracked)
 				tracked = blip;
 		}
 		if (f == "RADARCOUNT")
-			text = blips.Count().ToString();
+			text = m_aBlips.Count().ToString();
 		else if (f == "RADARMODE")
 			text = GetMode(tracked);
 		else if (tracked)
