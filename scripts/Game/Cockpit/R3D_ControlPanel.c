@@ -38,10 +38,7 @@ class R3D_SwitchState
 		if (m_eState == R3D_EPanelState.SIGNAL)
 			return R3D_SignalToggleAction.IsOn(R3D_CrewAccess.ControllerOf(aircraft), SignalsManagerComponent.Cast(aircraft.FindComponent(SignalsManagerComponent)), m_sSignal) != m_bInvert;
 		if (m_eState == R3D_EPanelState.LIGHT)
-		{
-			BaseLightManagerComponent lights = BaseLightManagerComponent.Cast(aircraft.FindComponent(BaseLightManagerComponent));
-			return lights && lights.GetLightsState(m_eLight);
-		}
+			return R3D_LightInterlockComponent.IsSwitchedOn(aircraft, m_eLight);
 		ADM_AirplaneControllerComponent controller = R3D_CrewAccess.ControllerOf(aircraft);
 		if (!controller)
 			return -1;

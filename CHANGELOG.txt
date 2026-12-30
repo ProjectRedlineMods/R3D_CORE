@@ -1,4 +1,5 @@
 Unreleased (Arma Reforger 1.9.0.42 compatibility)
+Fixed: Light switches show what the crew chose while the gear or the covert switch holds the lights off, so using one no longer does the opposite of what it says (R3D_LightInterlockComponent)
 Added: Radar for aircraft (R3D_AirRadarComponent): finds other aircraft, shows them to both pilots on a cockpit screen, can track and lock one, and is heard by their warning receivers. Each aircraft mod adds its own, see docs/RADAR.md
 Added: Cockpit screens can show rain and the game's own map around the aircraft, with a range for each screen and page (R3D_AirRadarScreenComponent, R3D_MapScreenComponent, R3D_MFDRangeAction), see docs/RADAR.md
 Added: Flare key, left Ctrl + left mouse button with the decoy mode on manual, for every aircraft with decoy flares; it never fires the weapon and a short Ctrl does not move the throttle. In the key binding menu and the controls popup, see docs/COCKPIT_SYSTEMS.md
