@@ -69,6 +69,18 @@ class R3D_StallWarningComponent : ScriptComponent
 		return spare;
 	}
 
+	//! How fast the turn of the aircraft changes the degrees left, degrees a second, negative towards the stall: the pitch rate less the
+	//! part that turns the flight path (load factor and gravity). Early and smooth; the roll of the aircraft is not in it.
+	float GetSpareRate()
+	{
+		Physics physics = GetOwner().GetPhysics();
+		if (!m_Sim || !physics)
+			return 0;
+		float speed = Math.Max(physics.GetVelocity().Length(), 15);
+		float noseUp = -GetOwner().VectorToLocal(physics.GetAngularVelocity())[0];
+		return (9.81 * (m_Sim.GetLoadFactor() - GetOwner().GetTransformAxis(1)[1]) / speed - noseUp) * Math.RAD2DEG;
+	}
+
 	//! Degrees of angle of attack the main wing has left; 1000 below the speed the warning starts at
 	float GetMargin()
 	{
