@@ -53,6 +53,7 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 
 	static const float LOW = 100;			// m above the sea: higher up there is nothing to check
 	static const float PEAK_FADE = 40;		// m/s per second: the nose is slowed by the water before the origin gets there
+	static const float LOW_SERVER = 500;	// m above the sea: the server does not believe a hit from higher up
 	static const float REACH = 0.02;		// s ahead: a fast dive is metres deep one step later
 	protected bool m_bInWater;
 	protected bool m_bStruck;
@@ -163,10 +164,10 @@ class R3D_AircraftDitchingComponent : ScriptComponent
 		IEntity owner = GetOwner();
 		if (m_bLost || (m_Damage && m_Damage.GetState() == EDamageState.DESTROYED))
 			return;
-		// the place here may be a moment old
+		// the place here may be some moments old, and a dive is fast
 		BaseWorld world = owner.GetWorld();
 		vector pos = owner.GetOrigin();
-		if (!world.IsOcean() || pos[1] > world.GetOceanHeight(pos[0], pos[2]) + LOW)
+		if (!world.IsOcean() || pos[1] > world.GetOceanHeight(pos[0], pos[2]) + LOW_SERVER)
 			return;
 		m_fDepth = world.GetOceanHeight(pos[0], pos[2]) - pos[1];
 		Print(string.Format("R3D_AircraftDitchingComponent: %1 hit the water at %2 m/s, going down %3 m/s", owner, Math.Round(speed), Math.Round(sink)), LogLevel.NORMAL);

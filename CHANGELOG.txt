@@ -1,5 +1,6 @@
 Unreleased (Arma Reforger 1.9.0.42 compatibility)
 Added: R3D_PilotGComponent: hard turns dim the player's sight from the edges inwards to a blackout; the pilot then passes out for 8 to 12 seconds with the stick at the trimmed position, see docs/AIRCRAFT_SETUP.md
+Fixed: An aircraft that meets the sea too fast is destroyed at once (R3D_AircraftDitchingComponent, m_fWreckSinkRate 12 m/s and m_fWreckSpeed 90 m/s); slower contact floods and sinks it as before. An aircraft mod without the transport base adds the component to its own prefab
 Added: Controls popup (R3D_ControlsHintComponent): the first time a player flies an aircraft after a server start, a panel lists the basic controls with their own keys for 20 seconds, see docs/CONTROLS_POPUP.md
 Added: Nose trim on left Alt + mouse wheel for all airplanes, and trim reset on left Alt + middle mouse button beside the [ key; zoom and prompts don't react to the wheel while the trim modifier is held. Alt + stick keys still trim
 Added: Control panel close-ups (R3D_OpenPanelAction): one prompt per cockpit panel opens a straight-on picture with all its switches, see docs/CONTROL_PANELS.md
