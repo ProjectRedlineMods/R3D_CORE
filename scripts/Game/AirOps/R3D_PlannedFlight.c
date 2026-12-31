@@ -69,6 +69,7 @@ class R3D_PlannedFlight
 	protected ref R3D_FlightProfile m_Profile;
 	protected R3D_AirMissionEntity m_Mission;
 	protected ref array<ref R3D_FlightTask> m_aTasks = {};
+	protected ref array<int> m_aDropExits = {};	// waypoints that finish the drop and close the ramp
 	protected string m_sAirfield;	// home
 	protected string m_sPlace;		// its taxi node there
 	protected vector m_vHome;
@@ -508,6 +509,7 @@ class R3D_PlannedFlight
 	protected string Launch(bool withTasks)
 	{
 		RemoveMission();
+		m_aDropExits.Clear();
 		m_bReplan = false;
 		m_Mission = R3D_AirMissionEntity.Cast(GetGame().SpawnEntity(R3D_AirMissionEntity, GetGame().GetWorld()));
 		if (!m_Mission)
@@ -857,6 +859,7 @@ class R3D_PlannedFlight
 			wp.m_aActions.Insert(new R3D_AirAction_DropCargo());
 
 		vector clear = p + dir * 2500;
+		m_aDropExits.Insert(m_Mission.m_aWaypoints.Count());
 		wp = AddPoint("Clear", clear, Math.Max(altitude, Ground(clear) + 150) + 100, m_Profile.m_fSpeedKmh);
 		light = new R3D_AirAction_JumpLight();
 		light.m_eLight = R3D_EJumpLight.OFF;
@@ -952,6 +955,9 @@ class R3D_PlannedFlight
 	//! It can be given another way now: between tasks in the air, or on the way to the runway when called back
 	protected bool CanTurn(notnull R3D_AirMissionRun run)
 	{
+		// The load has already left. Finish the ramp and flap actions before replacing this route.
+		if (m_aDropExits.Contains(run.GetIndex()))
+			return false;
 		R3D_EAutopilotMode mode = m_AP.GetMode();
 		if (m_bRecall)
 			return mode == R3D_EAutopilotMode.TAXI || mode == R3D_EAutopilotMode.ROUTE || mode == R3D_EAutopilotMode.ORBIT;
