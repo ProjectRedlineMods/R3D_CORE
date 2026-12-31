@@ -28,6 +28,7 @@ class R3D_FlightStep
 	float m_fMainArea;
 	float m_fMachSqr;
 	ref map<int, float> m_mSlipPressure;
+	float m_fSwirl;
 	float m_fGroundY;
 }
 
@@ -120,7 +121,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected float m_fMainAreaNow;
 	protected float m_fMainWingZ = 1e9;
 	protected float m_fMainWingAR;
-	protected vector m_vPitchTorqueNow;	// the pitching moments applied this step so far (world, N m); read between steps by GetAeroMomentAbout
+	protected vector m_vPitchTorqueNow;	// the pitching moments and the propellers' torque applied this step so far (world, N m); read between steps by GetAeroMomentAbout
 
 	[Attribute("0", UIWidgets.CheckBox, category: "Fixed Wing Simulation", desc: "Measure each wing section's angle of attack against its own surface (the flow across the section's normal), not against the aircraft's up axis. An upright section (a fin) then answers to sideslip, as a fin does; off, it takes the aircraft's pitch for its angle of attack, so a single fin pushes sideways whenever the nose is raised (two mirrored fins cancel). Level sections are unchanged apart from dihedral, which now adds its roll response to sideslip. Off: as before (aircraft tuned around it). Fins need a symmetric lift curve with this on")]
 	protected bool m_bSectionAoA;
@@ -224,6 +225,48 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	//#endif
 	
 	//------------------------------------------------------------------------------------------------
+	// Strength of the propellers' turning effects on this server, for every aircraft: 0 none at all, 1 as each aircraft
+	// sets it. The server's value counts: it is sent to the machine that flies the aircraft.
+	protected static float s_fPropTurnScale = 1;
+	protected static ref array<ADM_FixedWingSimulation> s_aPropTurn = {};	// server: every aircraft, parked ones too (the system only knows those that move)
+	[RplProp()]
+	protected float m_fPropTurnScale = 1;
+
+	//! Server: strength of the propellers' turning effects from now on, for the aircraft there are and those to come (0: off)
+	static void SetPropTurnScale(float scale)
+	{
+		if (!Replication.IsServer())
+			return;
+		s_fPropTurnScale = Math.Max(scale, 0);
+		foreach (ADM_FixedWingSimulation sim : s_aPropTurn)
+		{
+			if (sim)
+				sim.TakePropTurnScale();
+		}
+	}
+
+	//! Server: the setting for every aircraft. A client reads GetOwnPropTurnScale of an aircraft
+	static float GetPropTurnScale()
+	{
+		return s_fPropTurnScale;
+	}
+
+	//! The strength this aircraft flies with, on every machine
+	float GetOwnPropTurnScale()
+	{
+		return m_fPropTurnScale;
+	}
+
+	//! Server: this aircraft takes the server's setting
+	protected void TakePropTurnScale()
+	{
+		if (!Replication.IsServer() || m_fPropTurnScale == s_fPropTurnScale)
+			return;
+		m_fPropTurnScale = s_fPropTurnScale;
+		Replication.BumpMe();
+	}
+
+	//------------------------------------------------------------------------------------------------
 	protected void ConnectToSystem()
 	{
 		if (!m_UpdateSystem) return;
@@ -243,6 +286,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		auto world = ChimeraWorld.CastFrom(owner.GetWorld());
 		m_SignalsManager = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));	
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
+		if (Replication.IsServer())
+			s_aPropTurn.Insert(this);
+		TakePropTurnScale();
 		// test hook: every aircraft with its forces on the physics body (to try an aircraft tuned without it)
 		if (R3D_TestSwitch.IsOn("r3dForcesAtBody"))
 			m_bForcesAtBody = true;
@@ -330,6 +376,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				controller.OnAircraftDestroyed();
 			ClearEventMask(GetOwner(), EntityEvent.FRAME);
 			DisconnectFromSystem();
+			s_aPropTurn.RemoveItem(this);
 		}
 	}
 	
@@ -347,6 +394,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	//------------------------------------------------------------------------------------------------
 	override void OnDelete(IEntity owner)
 	{
+		s_aPropTurn.RemoveItem(this);
 		DisconnectFromSystem();
 		if (m_DamageManager)
 			m_DamageManager.GetOnVehicleDestroyed().Remove(OnDestroyed);
@@ -987,6 +1035,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		float speedOfSound = ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.SpeedOfSound);
 		f.m_fMachSqr = f.m_vFlowVelocity.LengthSq() / speedOfSound / speedOfSound;
 		WorkOutSlipstream(owner, physics, f, timeSlice);
+		PropellerTurn(owner, physics, f, timeSlice);
 		// ground effect: the surface below, looked up once per step
 		f.m_fGroundY = -10000;
 		if (m_fGroundEffect > 0 && !f.m_bLight)
@@ -1071,6 +1120,45 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		}
 	}
 
+	//! The propellers' turning effects (engines with m_ePropRotation): all of them added up and applied as one torque, and
+	//! the swirl for the fin
+	protected void PropellerTurn(IEntity owner, Physics physics, R3D_FlightStep f, float timeSlice)
+	{
+		f.m_fSwirl = 0;
+		if (f.m_bLight || !m_AirplaneController || m_fPropTurnScale <= 0)
+			return;
+		float rollRight, pitchUp, yawRight, swirl;
+		int propellers;
+		foreach (ADM_EngineComponent engine : m_AirplaneController.GetEngines())
+		{
+			if (!engine.HasPropTurn())
+				continue;
+			propellers++;	// (a stopped one counts for the mean swirl)
+			float roll, pitch, yaw, oneSwirl;
+			engine.GetPropTurn(f.m_vFlowVelocityLocal, f.m_fDensity, roll, pitch, yaw, oneSwirl);
+			rollRight += roll * m_fPropTurnScale;
+			pitchUp += pitch * m_fPropTurnScale;
+			yawRight += yaw * m_fPropTurnScale;
+			swirl += oneSwirl * m_fPropTurnScale;
+		}
+		if (propellers == 0)
+			return;
+		// faded in with the airspeed like the slipstream over the wing
+		f.m_fSwirl = swirl / propellers * Math.Clamp((f.m_vFlowVelocity.Length() - 10) / 20, 0, 1);
+		if (!f.m_bSimulates || (rollRight == 0 && pitchUp == 0 && yawRight == 0))
+			return;
+		// a pure torque: pushes 1 m from the centre of mass, and the same back at it
+		vector right = owner.GetTransformAxis(0);
+		vector up = owner.GetTransformAxis(1);
+		vector forward = owner.GetTransformAxis(2);
+		vector atNose = right * yawRight + up * pitchUp;
+		vector atRight = up * -rollRight;
+		m_vPitchTorqueNow += forward * atNose + right * atRight;
+		physics.ApplyImpulseAt(f.m_vCom + forward, atNose * timeSlice);
+		physics.ApplyImpulseAt(f.m_vCom + right, atRight * timeSlice);
+		physics.ApplyImpulseAt(f.m_vCom, (atNose + atRight) * -timeSlice);
+	}
+
 	//! One wing section: its flow, angle of attack, lift and drag
 	protected void SectionForces(IEntity owner, Physics physics, R3D_FlightStep f, int i, int j, ADM_WingSection curSection, float aspectRatio, float timeSlice)
 	{
@@ -1085,6 +1173,9 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		// the rolling gust: air rising on one wing and sinking on the other
 		if (m_fGustRoll != 0)
 			sectionFlowVelocity = sectionFlowVelocity - owner.GetTransformAxis(1) * (m_fGustRoll * curSection.m_vAerodynamicCenter[0]);
+		// the propellers' swirl: air moving sideways over the fin
+		if (f.m_fSwirl != 0 && curSection.m_fSwirlShare != 0)
+			sectionFlowVelocity = sectionFlowVelocity - owner.GetTransformAxis(0) * (f.m_fSwirl * curSection.m_fSwirlShare);
 		vector sectionFlowVelocityLocal = owner.VectorToLocal(sectionFlowVelocity);
 		float sectionDynamicPressure = 1/2 * f.m_fDensity * sectionFlowVelocity.LengthSq(); // [Pa]
 		// the blown share of the span feels the slipstream's pressure too, and with m_bSlipstreamFlow its turn of the flow

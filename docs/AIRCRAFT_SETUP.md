@@ -91,6 +91,14 @@ The example above only loads. Before somebody can fly it, it also needs these. M
    stick pushed forward is positive, so nose up is the elevator's negative side. `m_bInvertInput` turns one of the two ailerons round.
 4. **Engine power.** Thrust alone is enough for a jet; `m_fThrustMachLapse` and `m_fThrustDensityExp` take some away with speed and height. A propeller aircraft
    sets `m_fShaftPower`, `m_fPropEfficiency` and `m_fPropDiameter`, and on the wing sections behind the propeller `m_iSlipstreamEngine` and `m_fSlipstreamShare`.
+   Propellers can also turn the aircraft, off by default. On each `ADM_EngineComponent` set `m_ePropRotation` (seen from
+   behind), `m_fPropTorqueShare` (torque left after the wing has straightened the slipstream, about 0.7) and
+   `m_fPropSolidity` (blade area / disc area; the nose-up pull to one side). It needs `m_fShaftPower`, `m_fPropDiameter` and
+   the propeller's own speed in `m_fMaxRPM`. On the fin's wing section set `m_fSwirlShare` (0.07 to 0.1; needs `m_bSectionAoA`).
+   All clockwise propellers swing the nose left at high power, low speed and nose up; counter-clockwise ones right.
+   Set `m_fRudderTrimRate` (0.06) on `R3D_AutopilotComponent` so the autopilot and AI pilots learn the rudder that holds it.
+   One place on the server scales all of it for every aircraft, or switches it off: `ADM_FixedWingSimulation.SetPropTurnScale` (0 off, 1 as set).
+   Turn the propeller bones the same way in the animation graph (a negative Amount reverses them).
 5. **A pilot seat on the aircraft entity itself.** The stick works only for a player whose seat is a piloting one in the compartment manager of the aircraft,
    not of a part in a slot.
 6. **Switches.** `R3D_ToggleAircraftPower`, `R3D_ToggleAircraftAPU` and `R3D_ToggleAircraftEngineAction` (`idx` is one engine, -1 all of

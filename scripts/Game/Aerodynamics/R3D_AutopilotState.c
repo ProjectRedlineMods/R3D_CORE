@@ -42,6 +42,9 @@ class R3D_AutopilotStateClass : ScriptComponentClass
 //! taxi, landing, and the component itself, which flies it frame by frame. Put R3D_AutopilotComponent on the aircraft, never a layer.
 class R3D_AutopilotState : ScriptComponent
 {
+	[Attribute("0", desc: "Rudder learnt a second (0..1) per degree the takeoff run is off the centreline aim point, and per degree of sideslip in the air: takes out the steady swing of propellers (ADM_EngineComponent m_ePropRotation) or of a failed engine. 0: none of this; the rudder of the takeoff run, of the flare (m_fDecrabHeight) and of an AIM dive (m_fAimRudderGain) are set on their own", category: "Controls")]
+	protected float m_fRudderTrimRate;
+
 	[Attribute("0", UIWidgets.EditBox, "Weight the landing speeds are set for, kg; 0: the prefab's physics mass (empty). Heavier flies faster by sqrt(mass / this)", category: "Landing")]
 	protected float m_fReferenceMass;
 
@@ -165,6 +168,10 @@ class R3D_AutopilotState : ScriptComponent
 	protected float m_fElevatorTrim;	// steady elevator found for the attitude (integrator)
 	protected float m_fElevatorHand;	// the smoothed part of the stick (attitude error and trim); the damping goes on top
 	protected float m_fAileronTrim;	// steady aileron learnt against a pull to one side (m_fAileronTrimRate)
+	protected static const float RUDDER_TRIM_MAX = 1;	// most rudder learnt, share of the pedal travel: an outer engine out takes nearly all of it at low speed
+	protected static const float SLIP_RUDDER = 0.04;	// rudder per degree of SwingNow on top of the learnt part
+	protected float m_fRudderNow;	// rudder sent last, + right (kept with m_fRudderTrimRate only)
+	protected float m_fRudderTrim;	// steady rudder learnt against a pull to one side (m_fRudderTrimRate), + right
 	protected float m_fStallMargin = 30;
 	protected float m_fTurnRate;		// degrees a second, + right
 	protected ADM_FixedWingSimulation m_Sim;
@@ -422,6 +429,39 @@ class R3D_AutopilotState : ScriptComponent
 		if (m_fFlapsUpSpeed > 0 && m_fFlapsUpClimb > 0 && !lowOrLanding && !m_bFlapsWait && m_fTerrainFloor < height && m_Input.AreFlapsClaimed())
 			return Math.Min(m_fMaxClimb, m_fFlapsUpClimb);
 		return m_fMaxClimb;
+	}
+
+	//! Sideslip, degrees, the air from the right positive; 0 while too slow to tell
+	protected float SlipNow(IEntity owner, vector vel)
+	{
+		vector air = vel;
+		if (m_Sim)
+			air += m_Sim.GetWindVector();	// (the simulation adds the wind the same way)
+		air = owner.VectorToLocal(air);
+		if (air[2] < 20)
+			return 0;
+		return Math.Atan2(air[0], air[2]) * Math.RAD2DEG;
+	}
+
+	//! How far the rudder is off, degrees, + right rudder wanted: the sideslip, less the turn the bank does not account for,
+	//! degrees a second. (After an engine failure the low wing and the swinging nose cancel out in the sideslip alone.)
+	protected float SwingNow(IEntity owner, vector vel, float roll)
+	{
+		vector air = vel;
+		if (m_Sim)
+			air += m_Sim.GetWindVector();
+		float speed = Math.Max(air.Length(), 20);
+		float turn = m_fTurnRate - 9.81 * Math.Tan(Math.Clamp(roll, -60, 60) * Math.DEG2RAD) / speed * Math.RAD2DEG;
+		return SlipNow(owner, vel) - Math.Clamp(turn, -10, 10);
+	}
+
+	//! Rudder trim: learnt per degree the nose or the airflow is off to one side; asked: the rudder this asks for
+	//! in all, + right. Not wound further into a stop the pedals are already at.
+	protected void UpdateRudderTrim(float off, float asked, float timeSlice)
+	{
+		if (m_fRudderTrimRate <= 0 || (asked >= 1 && off > 0) || (asked <= -1 && off < 0))
+			return;
+		m_fRudderTrim = Math.Clamp(m_fRudderTrim + Math.Clamp(off, -5, 5) * m_fRudderTrimRate * timeSlice, -RUDDER_TRIM_MAX, RUDDER_TRIM_MAX);
 	}
 
 	//! Aileron trim: learnt in the air, not while rolling into a turn (far off the wanted bank and still rolling; far

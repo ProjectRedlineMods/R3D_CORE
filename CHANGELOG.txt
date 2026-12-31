@@ -1,4 +1,7 @@
 Unreleased (Arma Reforger 1.9.0.42 compatibility)
+Added: Propellers can turn the aircraft: torque roll, uneven blade pull with the nose up, and swirl on the fin. Off by default, set per engine; the server scales it for every aircraft with ADM_FixedWingSimulation.SetPropTurnScale (0: off), see docs/AIRCRAFT_SETUP.md
+Added: m_fRudderTrimRate on R3D_AutopilotComponent: the autopilot learns the rudder against a steady swing (propellers, a failed engine) and hands it to the pilot as rudder trim. Off by default
+Fixed: A propeller engine restarted while still turning fast pulled at up to full power for a moment with the throttle at idle
 Fixed: Lakes and rivers count as water like the sea (R3D_Water): an aircraft that comes down in one floods and sinks, or is destroyed at once if it meets the water too fast; ejection seats and paratroop drops measure height from the water there
 Fixed: Light switches show what the crew chose while the gear or the covert switch holds the lights off, so using one no longer does the opposite of what it says (R3D_LightInterlockComponent)
 Added: Radar for aircraft (R3D_AirRadarComponent): finds other aircraft, shows them to both pilots on a cockpit screen, can track and lock one, and is heard by their warning receivers. Each aircraft mod adds its own, see docs/RADAR.md

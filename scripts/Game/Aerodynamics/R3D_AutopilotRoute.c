@@ -8,7 +8,7 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 	[Attribute("6000", UIWidgets.EditBox, "Length of the straight final approach, metres from the threshold", category: "Landing")]
 	protected float m_fFinalLength;
 
-	[Attribute("0", desc: "Crosswind landing: wheel height (m) below which the flare turns the nose onto the runway heading with the rudder, so the wheels touch pointing down the runway and not across it. 0: no rudder in the flare (the aircraft lands with whatever crab the wind gives it). Set per aircraft: a second or so before touchdown at its flare sink rate")]
+	[Attribute("0", desc: "Crosswind landing: wheel height (m) below which the flare turns the nose onto the runway heading with the rudder, so the wheels touch pointing down the runway and not across it. 0: no rudder for this (the aircraft lands with whatever crab the wind gives it). Set per aircraft: a second or so before touchdown at its flare sink rate")]
 	protected float m_fDecrabHeight;
 
 	[Attribute("0", UIWidgets.CheckBox, "Crosswind landing: hold the centreline with the crab all the way down the flare, instead of letting the track follow the nose as the wheels come down (which drifts a heavy aircraft with a long flare downwind). Use with m_fDecrabHeight", category: "Landing")]
