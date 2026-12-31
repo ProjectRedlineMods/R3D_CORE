@@ -1,3 +1,11 @@
+//! Which way a propeller turns, seen from behind the aircraft
+enum R3D_EPropRotation
+{
+	NONE = 0,
+	CLOCKWISE = 1,
+	COUNTER_CLOCKWISE = -1
+}
+
 [EntityEditorProps(category: "GameScripted/Aerodynamics", description: "")]
 class ADM_EngineComponentClass: R3D_AircraftFrameComponentClass
 {
@@ -40,6 +48,15 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 
 	[Attribute("0.85", UIWidgets.EditBox, "With m_bPropDiscLimit: share of the shaft power the blades turn into ideal disc work (blade drag and swirl lost), 0..1. The disc loss itself comes from momentum theory, so this is above m_fPropEfficiency")]
 	protected float m_fPropProfileEfficiency;
+
+	[Attribute("0", UIWidgets.ComboBox, "Which way the propeller turns, seen from behind. Set, the propeller turns the aircraft too: torque roll, uneven blade pull with the nose up, and swirl on the fin (ADM_WingSection m_fSwirlShare). Needs m_fShaftPower, m_fPropDiameter and m_fMaxRPM (the propeller's own speed). NONE: no turning effects", "", ParamEnumArray.FromEnum(R3D_EPropRotation), category: "Propeller turning effects")]
+	protected R3D_EPropRotation m_ePropRotation;
+
+	[Attribute("1", UIWidgets.EditBox, "Share of the propeller's torque that rolls the aircraft the other way, 0..1. A wing behind the propeller straightens part of the swirl and so gives some of it back; 1: nothing given back", category: "Propeller turning effects")]
+	protected float m_fPropTorqueShare;
+
+	[Attribute("0", UIWidgets.EditBox, "Propeller solidity: blade area over disc area (blades x mean chord / (pi x radius)), 0.15 to 0.3 for a turboprop. The part of the uneven blade pull that does not depend on power. 0: only the part that grows with the pull", category: "Propeller turning effects")]
+	protected float m_fPropSolidity;
 	protected ADM_FixedWingSimulation m_FixedWingSim;
 	
 	// Minimum throttle before engine cannot sustain operation (e.g combustion engines)
@@ -214,6 +231,62 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 		return t / (Math.PI * 0.25 * m_fPropDiameter * m_fPropDiameter);
 	}
 	
+	//! True when this engine's propeller also turns the aircraft (m_ePropRotation)
+	bool HasPropTurn()
+	{
+		return m_ePropRotation != R3D_EPropRotation.NONE && m_fShaftPower > 0 && m_fPropDiameter > 0 && m_fMaxRPM > 0;
+	}
+
+	//! How the propeller turns the aircraft now, N m: rollRight, pitchUp and yawRight (negative: the other way), and the
+	//! speed of the swirl it leaves in its slipstream, m/s, positive to the right above the propeller's axis.
+	//! flowLocal: the aircraft's velocity through the air in its own axes, m/s; density: kg/m^3.
+	//! - Torque: shaft power / shaft speed, also in reverse, where the engine still drives the propeller the same way.
+	//! - Uneven blade pull: with air coming at the disc from the side, the blade that moves against it pulls harder. Blade
+	//!   element theory, small angles: moment per m/s across the disc = pull / shaft speed + density x lift slope x
+	//!   solidity x pi x radius^3 x airspeed / 8, less at speed, where the air meets the blades at a steep angle. The
+	//!   nose goes left with a clockwise propeller and the nose up. Comes in with the shaft speed, gone at feather.
+	//! - Swirl: the torque over the air mass flow through the disc and 0.7 of the radius. None in reverse.
+	void GetPropTurn(vector flowLocal, float density, out float rollRight, out float pitchUp, out float yawRight, out float swirl)
+	{
+		rollRight = 0;
+		pitchUp = 0;
+		yawRight = 0;
+		swirl = 0;
+		if (!HasPropTurn() || density <= 0 || m_fRPM < m_fMaxRPM * 0.2)
+			return;
+		float omega = m_fRPM * 2 * Math.PI / 60;	// rad/s
+		float radius = m_fPropDiameter * 0.5;
+		float pull = GetThrustNewtons();	// (less than 0: reverse, or the drag of an idling propeller)
+		if (density != m_fTurnDensity)
+		{
+			m_fTurnDensity = density;
+			m_fTurnLapse = 1;
+			if (m_fThrustDensityExp > 0)
+				m_fTurnLapse = Math.Pow(Math.Max(density / 1.225, 0.01), m_fThrustDensityExp);
+		}
+		float torque = m_fShaftPower * 1000 * m_fTurnLapse * Math.Min(Math.AbsFloat(GetThrustFraction()), 1) / omega * Math.Clamp(m_fRPM / m_fMaxRPM * 5 - 1, 0, 1);
+		int side = m_ePropRotation;
+		rollRight = -side * torque * m_fPropTorqueShare;
+
+		float speed = Math.Max(flowLocal[2], 0);
+		float disc = density * Math.PI * radius * radius;
+		float through = 0.5 * (speed + Math.Sqrt(speed * speed + 2 * Math.Max(pull, 0) / disc));	// the air's speed at the disc
+		float advance = through / (omega * radius);
+		float uneven = pull / omega + disc * radius * BLADE_LIFT_SLOPE * m_fPropSolidity * speed / 8 / (1 + 0.3 * advance + 0.57 * advance * advance);
+		uneven *= Math.Clamp(m_fRPM / m_fMaxRPM * 2 - 1, 0, 1);
+		if (HasPitch() && m_fFeatherPitch > m_fMaxPitch)
+			uneven *= Math.Clamp((m_fFeatherPitch - m_fPitch) / (m_fFeatherPitch - m_fMaxPitch), 0, 1);
+		yawRight = side * uneven * flowLocal[1];
+		pitchUp = -side * uneven * flowLocal[0];
+
+		// (comes in over the first tenth of the pull, not all at once as the propeller goes from drag to pull)
+		if (pull > 0 && m_fMaxThrust > 0)
+			swirl = side * torque / (disc * through * 0.7 * radius) * Math.Min(pull / (m_fMaxThrust * 0.1), 1);
+	}
+	protected static const float BLADE_LIFT_SLOPE = 5;	// per radian, a blade of finite length
+	protected float m_fTurnDensity = -1;
+	protected float m_fTurnLapse = 1;
+
 	//! Looks up m_sHitzone (not ready yet at OnPostInit, and EOnInit is not in this component's event mask)
 	protected void ResolveHitZone()
 	{
@@ -517,7 +590,9 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 			// with the blades still coming out of feather, pulled up to a quarter of full thrust at zero power)
 			if (m_fFeatherPitch > m_fMaxPitch && m_fPitch > m_fMaxPitch)
 				pitchFrac *= Math.Clamp((m_fFeatherPitch - m_fPitch) / (m_fFeatherPitch - m_fMaxPitch), 0, 1);
-			return pitchFrac * spool;
+			// never more than the engine puts out: restarted while still turning fast, the blades swept from feather through
+			// full pitch on their way to idle and pulled at full power for a moment
+			return Math.Min(pitchFrac, Math.Max(m_fPower, 0)) * spool;
 		}
 		if (m_fPower < 0)
 			return -m_fReverseThrust * GetReverse() * spool;

@@ -154,11 +154,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	{
 		IEntity owner = GetOwner();
 		vector pos = owner.GetOrigin();
-		BaseWorld world = owner.GetWorld();
-		float ground = world.GetSurfaceY(pos[0], pos[2]);
-		if (world.IsOcean())
-			ground = Math.Max(ground, world.GetOceanHeight(pos[0], pos[2]));
-		return pos[1] - ground;
+		return pos[1] - R3D_Water.GetGroundOrWater(owner.GetWorld(), pos);
 	}
 
 	bool IsExitOpen(R3D_ParachuteExit exit)
