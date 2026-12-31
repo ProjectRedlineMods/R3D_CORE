@@ -23,6 +23,8 @@ class R3D_FlightStep
 	int m_iStallSection;
 	bool m_bFlying;
 	float m_fWingStallMargin;
+	float m_fMarginLeft;		// the same for each half of the main wing
+	float m_fMarginRight;
 	float m_fMainArea;
 	float m_fMachSqr;
 	ref map<int, float> m_mSlipPressure;
@@ -186,6 +188,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected bool m_bPerWingOn;		// the frame component works per wing: the root bending is worked out
 	protected int m_iStallSection = -1;		// wing * 100 + section nearest its stall
 	protected float m_fWingStallMargin = 30;	// main wing, pitch-up side only
+	protected float m_fRollStallCost;		// degrees less on one half of the wing than on the other
 	protected bool m_bIsDestroyed = false;
 	protected R3D_AircraftMassComponent m_Mass;
 	protected vector m_vBalanceLastVel;	// ApplyLoadBalance: last step's velocity
@@ -392,6 +395,13 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	float GetWingStallMargin()
 	{
 		return m_fWingStallMargin;
+	}
+
+	//! Of GetWingStallMargin: how many degrees the ailerons and the roll take from one half of the main wing, 0 with both halves alike.
+	//! The margin plus this is that of the better half, about what the wing has left without them.
+	float GetRollStallCost()
+	{
+		return m_fRollStallCost;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -989,6 +999,8 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		// the main wing's pitch-up stall only: wings of at least 3/4 of the largest wing's area, positive side. The
 		// tailplane and a negative angle of attack (pushing over) are left out: easing the nose down does not help them.
 		f.m_fWingStallMargin = 30;
+		f.m_fMarginLeft = 30;
+		f.m_fMarginRight = 30;
 		f.m_fMainArea = 0;
 		foreach (ADM_Wing w : m_Wings)
 			f.m_fMainArea = Math.Max(f.m_fMainArea, w.GetSurfaceArea());
@@ -1031,6 +1043,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		m_fStallMargin = f.m_fStallMargin;
 		m_iStallSection = f.m_iStallSection;
 		m_fWingStallMargin = f.m_fWingStallMargin;
+		m_fRollStallCost = Math.AbsFloat(f.m_fMarginLeft - f.m_fMarginRight);
 		if (m_SignalsManager && m_iStallMarginSignal != -1)
 		{
 			m_SignalsManager.SetSignalValue(m_iStallMarginSignal, Math.Clamp(f.m_fStallMargin, -30, 30));
@@ -1278,6 +1291,10 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				if (angleOfAttack > 0)
 					wingMargin -= 10 * curSection.m_fSeparation;
 				f.m_fWingStallMargin = Math.Min(f.m_fWingStallMargin, wingMargin);
+				if (curSection.m_vAerodynamicCenter[0] < 0)
+					f.m_fMarginLeft = Math.Min(f.m_fMarginLeft, wingMargin);
+				else
+					f.m_fMarginRight = Math.Min(f.m_fMarginRight, wingMargin);
 			}
 		}
 	}

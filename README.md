@@ -34,7 +34,7 @@ Name the colliders soldiers stand on with these names (any of them; a model does
 
 The limits (speed, acceleration, tilt before a soldier is thrown off) are in `Configs/CharacterLinking/R3D_AircraftCargo.conf`. They apply to every vehicle that matches, so aircraft mods should not override this config or `Character_Base`: an override would replace Core's for every aircraft and bring back the conflicts this avoids.
 
-For Core maintainers: the entry is the last `LinkingObject` in `Prefabs/Characters/Core/Character_Base.et`, a full copy of vanilla's. After a Reforger update, re-copy vanilla's file and add that entry back.
+For Core maintainers: the entry is the last `LinkingObject` in `Prefabs/Characters/Core/Character_Base.et`, which holds only that entry; the game adds it to vanilla's own prefab. Nothing has to be copied again after a Reforger update.
 
 ### Loading an aircraft before play (no hitch when the first one appears)
 

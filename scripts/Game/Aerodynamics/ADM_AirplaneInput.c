@@ -458,9 +458,14 @@ class ADM_AirplaneInput : ScriptComponent
 		if (!m_StallWarning)
 			m_StallWarning = R3D_StallWarningComponent.Cast(GetOwner().FindComponent(R3D_StallWarningComponent));
 		if (m_StallWarning && !m_PitchStick.m_bAnalog && IsClearOfGround() && R3D_FlightSettings.IsStallGuardOn())
-			elevator = m_StallGuard.Limit(elevator, m_StallWarning.m_iPullSign, m_StallWarning.GetSpare(), m_StallWarning.GetSpareRate(), m_StallWarning.m_fGuardReach, timeSlice);
+		{
+			m_StallGuard.SetSpeed(m_StallWarning.GetSpeedShare(), m_StallWarning.GetLoadShare(), timeSlice);
+			elevator = m_StallGuard.Limit(elevator, m_StallWarning.m_iPullSign, m_StallWarning.GetSpare(m_StallGuard.HoldRoll(m_StallWarning.GetRollCost(), timeSlice)), m_StallWarning.GetSpareRate(), m_StallWarning.m_fGuardReach, timeSlice);
+		}
 		else
+		{
 			m_StallGuard.Reset();
+		}
 		m_fElevatorInput = elevator;
 	}
 	

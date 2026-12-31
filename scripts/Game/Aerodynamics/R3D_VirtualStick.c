@@ -98,10 +98,35 @@ class R3D_StallGuard
 	static const float LEARN = 0.12;		// stick per second and degree
 	static const float RATE_TIME = 0.04;	// s, smoothing of the turn rate
 	static const float WING_TIME = 0.08;	// s, smoothing of how fast the degrees left change
+	static const float SHARE_TIME = 0.3;	// s, smoothing of the share of the wing the g limit leaves
+	static const float ROLL_MOST = 7;		// degrees
+	static const float ROLL_TIME = 2;		// s, how slowly the degrees kept free for a roll are given back
 	protected float m_fReach = -1;
 	protected float m_fLastSpare = 1000;
 	protected float m_fRate;
 	protected float m_fWingRate;
+	protected float m_fEase = 1;
+	protected float m_fLoadShare = 1;
+	protected float m_fRollHeld;
+
+	//! For high speed, call before Limit. ease: the same stick turns the aircraft quicker there, so how fast the degrees go counts only this
+	//! share, 0..1. loadShare: how much of the wing's lift the g limit allows, 0..1; the stick goes that much less far back.
+	//! Both from R3D_StallWarningComponent
+	void SetSpeed(float ease, float loadShare, float timeSlice)
+	{
+		m_fEase = ease;
+		m_fLoadShare += (loadShare - m_fLoadShare) * Math.Min(timeSlice / SHARE_TIME, 1);
+	}
+
+	//! A roll takes degrees from the wing that goes down, and gives them back when the key is let go: with roll keys tapped in a turn the
+	//! stick would go back and forth with them. So they stay taken for a while. rollCost: degrees the roll takes now. Returns the
+	//! degrees to keep free on top of it
+	float HoldRoll(float rollCost, float timeSlice)
+	{
+		rollCost = Math.Min(rollCost, ROLL_MOST);
+		m_fRollHeld = Math.Max(m_fRollHeld / (1 + timeSlice / ROLL_TIME), rollCost);
+		return m_fRollHeld - rollCost;
+	}
 
 	//! Not limiting now; what it learned stays
 	void Reset()
@@ -109,6 +134,7 @@ class R3D_StallGuard
 		m_fLastSpare = 1000;
 		m_fRate = 0;
 		m_fWingRate = 0;
+		m_fRollHeld = 0;
 	}
 
 	//! stick -1..1, pullSign: its sign for nose up, spare: degrees it can still be pulled, spareRate: how fast the turn of the aircraft
@@ -124,10 +150,10 @@ class R3D_StallGuard
 			m_fWingRate += (Math.Clamp((spare - m_fLastSpare) / timeSlice, -120, 120) - m_fWingRate) * Math.Min(timeSlice / WING_TIME, 1);
 		m_fLastSpare = spare;
 		float pull = stick * pullSign;
-		float limit = m_fReach + spare * PER_DEGREE + Math.Clamp(m_fRate, -60, 60) * PER_RATE;
+		float limit = m_fReach * m_fLoadShare + spare * PER_DEGREE + Math.Clamp(m_fRate, -60, 60) * PER_RATE * m_fEase;
 		// going from push to pull, trim and stability swing the nose up with the stick already in the middle: that needs a push
-		limit += (Math.Clamp(m_fRate + FAST, -70, 0) + Math.Clamp(m_fWingRate + FAST_WING, -70, 0)) * PER_FAST;
-		limit += (Math.Min(spare + Math.Min(m_fRate, 0) * AHEAD, 0) + Math.Min(spare, 0)) * PER_PAST;
+		limit += (Math.Clamp(m_fRate + FAST, -70, 0) + Math.Clamp(m_fWingRate + FAST_WING, -70, 0)) * PER_FAST * m_fEase * m_fEase;
+		limit += (Math.Min(spare + Math.Min(m_fRate, 0) * AHEAD * m_fEase, 0) + Math.Min(spare, 0)) * PER_PAST;
 		limit = Math.Clamp(limit, PUSH, 1);
 		if (pull <= limit)
 		{

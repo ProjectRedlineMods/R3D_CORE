@@ -92,7 +92,7 @@ class R3D_FoldingSeatComponent : R3D_AircraftFrameComponent	// (a plain componen
 	{
 		if (!m_Signals)
 			return false;
-		// what the server last set, the same on every machine: a machine's own copy of the signal can go back to 0
+		// what the server last set, the same on every machine: a machine's own copy of the signal can be behind
 		if (!m_Controller)
 			m_Controller = ADM_AirplaneControllerComponent.Cast(GetOwner().GetRootParent().FindComponent(ADM_AirplaneControllerComponent));
 		if (m_Controller && m_Controller.IsSignalSet(m_sSignal))
