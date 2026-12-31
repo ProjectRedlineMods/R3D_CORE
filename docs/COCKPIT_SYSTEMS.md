@@ -51,4 +51,4 @@ One entry per outlet: its switch signal, the tanks it empties (numbers in the or
 
 ## Formation lights and covert switch
 
-Formation lights are a second `R3D_CabinLightsComponent` with a longer `m_fRange` and its own level signal. `R3D_LightInterlockComponent.m_sOffSignal` names a crew switch that holds a light type off; the lights come back when it is switched back. Using the light's own switch meanwhile changes whether it comes back.
+Formation lights are a second `R3D_CabinLightsComponent` with a longer `m_fRange` and its own level signal. `R3D_LightInterlockComponent.m_sOffSignal` names a crew switch that holds a light type off; the lights come back when it is switched back. Using the light's own switch meanwhile changes whether it comes back. Until then every switch, panel and prompt of that light shows what the crew chose, not the dark light. The gear holds the landing and taxi lights off in the same way (`m_aSignals`).

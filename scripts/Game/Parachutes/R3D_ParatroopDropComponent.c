@@ -154,11 +154,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	{
 		IEntity owner = GetOwner();
 		vector pos = owner.GetOrigin();
-		BaseWorld world = owner.GetWorld();
-		float ground = world.GetSurfaceY(pos[0], pos[2]);
-		if (world.IsOcean())
-			ground = Math.Max(ground, world.GetOceanHeight(pos[0], pos[2]));
-		return pos[1] - ground;
+		return pos[1] - R3D_Water.GetGroundOrWater(owner.GetWorld(), pos);
 	}
 
 	bool IsExitOpen(R3D_ParachuteExit exit)
@@ -179,8 +175,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	{
 		if (signal.IsEmpty())
 			return true;
-		// what the ramp or door was last set to comes first: with a player at the controls the server's own copy of the
-		// signal falls to 0, which reads as open on one aircraft and as closed on another
+		// what the ramp or door was last set to comes first; this machine's own copy of the signal can be behind
 		float v;
 		SignalsManagerComponent signals = SignalsManagerComponent.Cast(GetOwner().FindComponent(SignalsManagerComponent));
 		int s = -1;

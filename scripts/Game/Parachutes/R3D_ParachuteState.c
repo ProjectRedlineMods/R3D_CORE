@@ -340,19 +340,7 @@ class R3D_ParachuteState : ScriptGameComponent
 
 	protected float GroundBelow(vector pos)
 	{
-		BaseWorld world = GetOwner().GetWorld();
-		float ground = world.GetSurfaceY(pos[0], pos[2]);
-		if (world.IsOcean())
-			ground = Math.Max(ground, world.GetOceanHeight(pos[0], pos[2]));
-		// lakes and rivers: only looked up near the ground (the lookup is not free)
-		if (pos[1] - ground < 30)
-		{
-			vector water, waterMat[4], extents;
-			EWaterSurfaceType waterType;
-			if (ChimeraWorldUtils.TryGetWaterSurface(world, Vector(pos[0], ground + 0.1, pos[2]), water, waterType, waterMat, extents))
-				ground = Math.Max(ground, water[1]);
-		}
-		return ground;
+		return R3D_Water.GetGroundOrWater(GetOwner().GetWorld(), pos);
 	}
 
 	//! Height above the ground or the sea: of the jumper's seat, or of the bottom of the cargo
