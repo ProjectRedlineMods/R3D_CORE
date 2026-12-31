@@ -78,7 +78,7 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 			m_Entry = entry;
 			entry.AddTask(m_Task);
 			GetGame().GetCallqueue().CallLater(WatchPlace, 1000, true);
-			if (!isQueue)
+			if (!isQueue && !m_Task.IsGround())
 				GetGame().GetCallqueue().CallLater(entry.CallIn, 500, false, playerID);
 			return this;
 		}
@@ -93,11 +93,11 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 		m_Task = NewTask();
 		R3D_PlannedFlight flight = R3D_PlannedFlight.FindOrMake(m_Aircraft);
 		if (flight.IsUnderWay() && !isQueue && !m_Task.IsGround())
-			flight.ClearTasks();	// this instead of what it was doing
+			flight.ClearTasks(true);	// replace the air tasks, keep the chosen destination
 		flight.AddTask(m_Task);
 		GetGame().GetCallqueue().CallLater(WatchPlace, 1000, true);
-		// a taxi or takeoff point alone starts nothing: the order to fly comes with the task
-		if (!isQueue && (!m_Task.IsGround() || m_eTask == R3D_EFlightTask.PARK))
+		// All ground instructions wait for an air task or an explicit Fly order.
+		if (!isQueue && !m_Task.IsGround())
 			GetGame().GetCallqueue().CallLater(StartFlight, 500, false, playerID);
 		return this;
 	}
@@ -133,7 +133,10 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 		if (!m_Task || !GetOwner())
 			return;
 		vector p = GetOwner().GetOrigin();
-		if (vector.DistanceXZ(p, m_Task.m_vPosition) < MOVED)
+		float threshold = MOVED;
+		if (m_Task.IsGround())
+			threshold = 1;
+		if (vector.DistanceXZ(p, m_Task.m_vPosition) < threshold)
 			return;
 		m_Task.m_vPosition = p;
 		SettingsChanged();

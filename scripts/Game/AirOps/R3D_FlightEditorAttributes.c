@@ -215,6 +215,10 @@ class R3D_FlightPointEditorAttribute : R3D_FlightListEditorAttribute
 
 	protected bool Fits(R3D_EFlightTask task)
 	{
+		if (task == R3D_EFlightTask.TAXI_VIA || task == R3D_EFlightTask.TAKEOFF_FROM)
+			return false;
+		if (task == R3D_EFlightTask.PARK)
+			return m_eSetting == R3D_EFlightSetting.HEADING;
 		bool attack = task == R3D_EFlightTask.ATTACK;
 		switch (m_eSetting)
 		{
@@ -276,7 +280,7 @@ class R3D_FlightPointEditorAttribute : R3D_FlightListEditorAttribute
 	override void WriteVariable(Managed item, SCR_BaseEditorAttributeVar var, SCR_AttributesManagerEditorComponent manager, int playerID)
 	{
 		R3D_EditableFlightPointComponent point = PointOf(item);
-		if (!point || !var || !point.GetSettings())
+		if (!point || !var || !point.GetSettings() || !Fits(point.GetTask()))
 			return;
 		R3D_FlightTask t = point.GetSettings();
 		float value;

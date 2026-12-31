@@ -269,8 +269,8 @@ SCR_EditorModeEntity : "{E56F54E533ACE527}Prefabs/Editor/Modes/EditorModeBase.et
       }
       R3D_FlightPointEditorAttribute "{6B0F31C7A2D4033A}" {
        m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D4033B}" {
-        Name "Run-in direction"
-        Description "Which way the aircraft flies over the place."
+        Name "Heading"
+        Description "Which way the aircraft flies over the point or faces when parked."
        }
        m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
        m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
@@ -525,7 +525,7 @@ SCR_EditorModeEntity : "{E56F54E533ACE527}Prefabs/Editor/Modes/EditorModeBase.et
       R3D_FlightCommandAction "{6B0F31C7A2D4028A}" {
        m_Info SCR_UIInfo "{6B0F31C7A2D4028B}" {
         Name "Land and park here"
-        Description "The aircraft ends its flight here instead of where it started."
+        Description "Place before the task to choose where the aircraft lands and parks. Set its heading in the point's properties."
         Icon "{06E8B9992EF04374}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_SpawnPoint.edds"
        }
        m_ActionGroup COMMAND_WAYPOINT
