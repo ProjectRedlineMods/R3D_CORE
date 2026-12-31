@@ -179,7 +179,7 @@ class R3D_ToggleAircraftRampAction : ScriptedUserAction
 		return -1;
 	}
 
-	//! Where the ramp was last sent. Not read from the signal alone: with a pilot aboard the server's copy falls to 0
+	//! Where the ramp was last sent. The value asked for, not this machine's own copy of the signal
 	float GetValue()
 	{
 		if (!m_Signals)
