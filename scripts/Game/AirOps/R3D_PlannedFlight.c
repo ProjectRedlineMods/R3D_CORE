@@ -61,7 +61,6 @@ class R3D_PlannedFlight
 	protected static const float FINAL_LENGTH = 9000;	// metres before the runway it is lined up for the landing
 	protected static const float FINAL_HEIGHT = 480;	// metres above it there
 	protected static const float DROP_RUN_IN = 4500;	// metres before a drop zone
-	protected static const float CALL_ROOM = 13000;	// metres from where an aircraft appears to the first place it runs in on
 	protected static const float HOME_REACH = 25;		// metres: parked at home
 	protected static const int HOME_TRIES = 3;
 
@@ -78,6 +77,10 @@ class R3D_PlannedFlight
 	protected float m_fDepartureHeading;
 	protected bool m_bFromEntry;
 	protected string m_sFaction;
+	protected ref array<IEntity> m_aCrew = {};
+	protected ref array<IEntity> m_aTroops = {};
+	protected ResourceName m_sSquad;
+	protected ResourceName m_sPallet;
 	protected bool m_bAway;			// came from off the map: goes back out and is gone
 	protected bool m_bSpawned;		// just made, in the air
 	protected ref R3D_FlightTask m_Park;	// the PARK task its home was taken from
@@ -114,6 +117,8 @@ class R3D_PlannedFlight
 			return "Only the server orders flights";
 		if (!CanFly(aircraft))
 			return "This aircraft has no autopilot";
+		if (tasks.IsEmpty())
+			return "Give it a flight task first";
 		R3D_PlannedFlight flight = FindOrMake(aircraft);
 		if (flight.IsUnderWay())
 			return "It is flying already";
@@ -132,16 +137,22 @@ class R3D_PlannedFlight
 		Resource res = Resource.Load(prefab);
 		if (tasks.IsEmpty() || !res || !res.IsValid())
 			return "This aircraft cannot be called in";
-		vector dir = tasks[0].m_vPosition - from;
-		dir[1] = 0;
-		// far enough out for a straight run at the first place
-		float room = dir.Length();
-		if (room < CALL_ROOM && (tasks[0].IsDrop() || tasks[0].m_eTask == R3D_EFlightTask.ATTACK))
+		// Keep the entry point and distance the game master chose. A parking point can come first.
+		R3D_FlightTask first;
+		foreach (R3D_FlightTask next : tasks)
 		{
-			dir.Normalize();
-			from = from - dir * (CALL_ROOM - room);
-			from[1] = Math.Max(from[1], Ground(from) + 300);
+			if (!next.IsGround())
+			{
+				first = next;
+				break;
+			}
 		}
+		if (!first)
+			return "Give it a flight task first";
+		vector dir = first.m_vPosition - from;
+		dir[1] = 0;
+		if (dir.Length() < 1)
+			dir = "0 0 1";
 		EntitySpawnParams sp = new EntitySpawnParams();
 		sp.TransformMode = ETransformMode.WORLD;
 		Math3D.AnglesToMatrix(Vector(dir.ToYaw(), 0, 0), sp.Transform);
@@ -150,14 +161,23 @@ class R3D_PlannedFlight
 		if (!aircraft)
 			return "This aircraft cannot be called in";
 		string why = "This aircraft has no autopilot";
+		array<IEntity> crew = {};
 		if (CanFly(aircraft))
 		{
 			if (loadout >= 0)
-				R3D_AircraftSetup.SetLoadout(aircraft, R3D_FlightProfiles.For(prefab), loadout);
+			{
+				why = R3D_AircraftSetup.SetLoadout(aircraft, R3D_FlightProfiles.For(prefab), loadout);
+				if (!why.IsEmpty())
+				{
+					SCR_EntityHelper.DeleteEntityAndChildren(aircraft);
+					return why;
+				}
+			}
 			R3D_PlannedFlight flight = FindOrMake(aircraft);
 			flight.m_bAway = true;
 			flight.m_bSpawned = true;
 			flight.m_vHome = from;
+			flight.m_fHomeHeading = dir.ToYaw();
 			foreach (R3D_FlightTask t : tasks)
 			{
 				flight.AddTask(t);
@@ -165,12 +185,10 @@ class R3D_PlannedFlight
 					t.m_Point.SetAircraft(aircraft);
 			}
 			why = flight.Start(playerId, faction);
+			crew = flight.m_aCrew;
 		}
 		if (!why.IsEmpty())
-		{
-			array<IEntity> crew = {};
 			R3D_AirCrew.Remove(crew, aircraft);
-		}
 		return why;
 	}
 
@@ -323,6 +341,10 @@ class R3D_PlannedFlight
 		m_vDeparture = m_vHome;
 		m_fDepartureHeading = m_fHomeHeading;
 		m_bFromEntry = m_bAway;
+		m_aCrew.Clear();
+		m_aTroops.Clear();
+		m_sSquad = "";
+		m_sPallet = "";
 		R3D_AircraftSetup.KeepCrewSeated(m_Aircraft);
 		m_iHomeTries = 0;
 		m_sWhy = "";
@@ -490,9 +512,16 @@ class R3D_PlannedFlight
 		m_Mission = R3D_AirMissionEntity.Cast(GetGame().SpawnEntity(R3D_AirMissionEntity, GetGame().GetWorld()));
 		if (!m_Mission)
 			return "The flight could not be set up";
+		if (m_sPlace.IsEmpty())
+		{
+			s_iNext++;
+			m_sPlace = "Entry " + s_iNext;
+		}
 		m_Mission.SetName("R3D_Flight_" + m_sPlace);
 		m_Mission.m_sAircraft = R3D_FlightProfiles.PrefabOf(m_Aircraft);
 		m_Mission.m_UseAircraft = m_Aircraft;
+		m_Mission.m_FlightCrew = m_aCrew;
+		m_Mission.m_FlightTroops = m_aTroops;
 		m_Mission.m_bKeepAircraft = true;
 		m_Mission.m_bDespawnAtEnd = false;
 		m_Mission.m_sFaction = m_sFaction;
@@ -540,6 +569,7 @@ class R3D_PlannedFlight
 		}
 		if (withTasks)
 		{
+			bool cargoOrdered, troopsOrdered;
 			foreach (R3D_FlightTask t : m_aTasks)
 			{
 				if (t.m_bDone || t.IsGround())
@@ -548,8 +578,24 @@ class R3D_PlannedFlight
 				if (!why.IsEmpty())
 					return why;
 				t.m_iLastWaypoint = m_Mission.m_aWaypoints.Count() - 1;
-				if (ground)
-					Load(t);
+				if (t.IsDrop())
+				{
+					if (t.m_eTask == R3D_EFlightTask.DROP_TROOPS)
+					{
+						if (troopsOrdered)
+							return "Only one paratroop group can board per flight";
+						troopsOrdered = true;
+					}
+					else
+					{
+						if (cargoOrdered)
+							return "Only one cargo pallet fits per flight";
+						cargoOrdered = true;
+					}
+					why = Load(t, ground || m_bSpawned);
+					if (!why.IsEmpty())
+						return why;
+				}
 				outward = t.m_vPosition - from;
 				outward[1] = 0;
 				outward.Normalize();
@@ -733,24 +779,46 @@ class R3D_PlannedFlight
 		return AddDrop(t, from, outward);
 	}
 
-	//! What a drop takes along, put aboard when it starts from the ground
-	protected void Load(notnull R3D_FlightTask t)
+	//! Load once at departure, including an entry in the air. A new route uses what is aboard.
+	protected string Load(notnull R3D_FlightTask t, bool departing)
 	{
-		switch (t.m_eTask)
+		if (t.m_eTask == R3D_EFlightTask.DROP_TROOPS)
 		{
-			case R3D_EFlightTask.DROP_SUPPLIES:
-				m_Mission.m_sCargoPrefab = R3D_AirDropCatalog.PalletFor(m_sFaction, false);
-				break;
-			case R3D_EFlightTask.DROP_WEAPONS:
-				m_Mission.m_sCargoPrefab = R3D_AirDropCatalog.PalletFor(m_sFaction, true);
-				break;
-			case R3D_EFlightTask.DROP_TROOPS:
-				R3D_AirDropFaction side = R3D_AirDropCatalog.Find(m_sFaction);
-				if (side)
-					m_Mission.m_sTroopGroup = side.m_sSquad;
-				m_Mission.m_iTroops = 8;
-				break;
+			if (!departing)
+			{
+				R3D_ParatroopDropComponent drop = R3D_ParatroopDropComponent.Cast(m_Aircraft.FindComponent(R3D_ParatroopDropComponent));
+				foreach (IEntity who : m_aTroops)
+				{
+					if (who && drop && drop.IsPassenger(who))
+						return "";
+				}
+				return "No paratroopers aboard";
+			}
+			R3D_AirDropFaction side = R3D_AirDropCatalog.Find(m_sFaction);
+			if (!side || side.m_sSquad.IsEmpty())
+				return "No paratroop squad set for its faction";
+			m_sSquad = side.m_sSquad;
+			m_Mission.m_sTroopGroup = m_sSquad;
+			m_Mission.m_iTroops = 8;
+			return "";
 		}
+		ResourceName pallet = R3D_AirDropCatalog.PalletFor(m_sFaction, t.m_eTask == R3D_EFlightTask.DROP_WEAPONS);
+		if (pallet.IsEmpty())
+			return "No pallet set for its faction";
+		R3D_AircraftCargoComponent hold = R3D_AircraftCargoComponent.Find(m_Aircraft);
+		if (!hold)
+			return "This aircraft has no cargo hold";
+		if (!departing)
+		{
+			if (!hold.GetCargo() || m_sPallet != pallet)
+				return "The requested pallet is not aboard";
+			return "";
+		}
+		if (hold.GetCargo())
+			return "The cargo hold is occupied";
+		m_sPallet = pallet;
+		m_Mission.m_sCargoPrefab = pallet;
+		return "";
 	}
 
 	//! In low with the ramp open, over the place, out and up again
@@ -980,7 +1048,7 @@ class R3D_PlannedFlight
 			{
 				array<IEntity> troops = {};
 				GetRun().GetTroops(troops);
-				GetGame().GetCallqueue().CallLater(FormUp, 3000, false, m_Mission.m_sTroopGroup, t.m_vPosition, troops, m_Aircraft, 60);
+				GetGame().GetCallqueue().CallLater(FormUp, 3000, false, m_sSquad, t.m_vPosition, troops, m_Aircraft, 60);
 			}
 			RemovePoint(t);
 		}

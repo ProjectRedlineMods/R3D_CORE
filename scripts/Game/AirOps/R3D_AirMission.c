@@ -846,6 +846,10 @@ class R3D_AirMissionEntity : GenericEntity
 	//! Set by script before the start: an aircraft that already stands (or flies) in the world is flown, instead of a new one
 	IEntity m_UseAircraft;
 
+	//! A planned flight can change routes. The same people stay aboard across runs.
+	ref array<IEntity> m_FlightCrew;
+	ref array<IEntity> m_FlightTroops;
+
 	//! Set by script before the start: aircraft and crew stay when the flight is over, however it ended
 	bool m_bHotStart;	// m_UseAircraft has just been spawned in the air: it starts flying at the mission's speed
 	bool m_bKeepAircraft;
@@ -1593,7 +1597,13 @@ class R3D_AirMissionRun
 		m_Input = ADM_AirplaneInput.Cast(m_Aircraft.FindComponent(ADM_AirplaneInput));
 		m_Drop = R3D_ParatroopDropComponent.Cast(m_Aircraft.FindComponent(R3D_ParatroopDropComponent));
 		m_Ramp = FindRamp(m_Def.m_sRampSignal);
-		SeatCrew();
+		if (mission.m_FlightCrew)
+			m_aCrew = mission.m_FlightCrew;
+		if (mission.m_FlightTroops)
+			m_aTroops = mission.m_FlightTroops;
+		Vehicle placed = Vehicle.Cast(mission.m_UseAircraft);
+		if (!placed || !placed.GetPilot())
+			SeatCrew();
 		m_AP.SetNoBoarding(true);
 		if (mission.CountWaypoints() >= 4 && mission.GetWaypoint(1).m_aActions)
 		{
@@ -1619,9 +1629,16 @@ class R3D_AirMissionRun
 			R3D_StoresFire.s_OnStoreLaunched.Insert(OnMissionStore);
 		}
 		if (!mission.m_sCargoPrefab.IsEmpty())
-			LoadCargo(mission.m_sCargoPrefab);
+		{
+			if (!LoadCargo(mission.m_sCargoPrefab) && adopted)
+				return "The cargo could not be loaded";
+		}
 		if (!mission.m_sTroopGroup.IsEmpty())
+		{
 			LoadTroops(mission.m_sTroopGroup, mission.m_iTroops);
+			if (adopted && m_aTroops.IsEmpty())
+				return "No paratroopers could board";
+		}
 		if (!mission.m_bStartOnGround && (!adopted || mission.m_bHotStart))
 			m_AP.HotStart(m_Mission.LegSpeed(0, m_fSpeedKmh) * m_AP.WeightFactor());
 		m_fStartedAt = Now();
@@ -2085,14 +2102,14 @@ class R3D_AirMissionRun
 		Log(string.Format("%1 paratroopers seated", m_aTroops.Count()));
 	}
 
-	protected void LoadCargo(ResourceName prefab)
+	protected bool LoadCargo(ResourceName prefab)
 	{
 		R3D_AircraftCargoComponent cargo = R3D_AircraftCargoComponent.Find(m_Aircraft);
 		Resource res = Resource.Load(prefab);
 		if (!cargo || !res || !res.IsValid())
 		{
 			Log("cargo not loaded (no hold or no prefab)");
-			return;
+			return false;
 		}
 		EntitySpawnParams sp = new EntitySpawnParams();
 		sp.TransformMode = ETransformMode.WORLD;
@@ -2103,6 +2120,8 @@ class R3D_AirMissionRun
 			if (e)
 				SCR_EntityHelper.DeleteEntityAndChildren(e);
 			Log("cargo could not be loaded");
+			return false;
 		}
+		return true;
 	}
 }

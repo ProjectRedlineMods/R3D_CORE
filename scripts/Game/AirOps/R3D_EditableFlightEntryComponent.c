@@ -60,6 +60,18 @@ class R3D_EditableFlightEntryComponent : SCR_EditableSystemComponent
 	//------------------------------------------------------------------------------------------------
 	void AddTask(notnull R3D_FlightTask task)
 	{
+		if (task.m_eTask == R3D_EFlightTask.PARK)
+		{
+			foreach (R3D_FlightTask old : m_aTasks)
+			{
+				if (old.m_eTask != R3D_EFlightTask.PARK)
+					continue;
+				if (old.m_Point)
+					old.m_Point.RemoveMarker();
+				m_aTasks.RemoveItemOrdered(old);
+				break;
+			}
+		}
 		m_aTasks.Insert(task);
 	}
 
@@ -92,7 +104,7 @@ class R3D_EditableFlightEntryComponent : SCR_EditableSystemComponent
 	//! Server: one aircraft with the tasks given so far
 	void CallIn(int playerId = 0)
 	{
-		if (m_aTasks.IsEmpty() || !GetOwner())
+		if (!Replication.IsServer() || m_aTasks.IsEmpty() || !GetOwner())
 			return;
 		array<ref R3D_FlightTask> tasks = m_aTasks;
 		m_aTasks = {};
