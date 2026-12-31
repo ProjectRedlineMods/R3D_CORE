@@ -35,7 +35,8 @@ class R3D_StallWarningComponent : ScriptComponent
 	float m_fMinSpeed;
 
 	static const float GUARD_LOAD = 0.95;		// share of the g limit the guard allows
-	static const float DEGREES_PER_G = 3.5;		// about, for the airplanes so far
+	static const float DEGREES_PER_G = 3.5;		// about, for the airplanes so far, up to EASE_SPEED
+	static const float EASE_SPEED = 600;		// km/h
 
 	protected ADM_FixedWingSimulation m_Sim;
 	protected R3D_AircraftOverstressComponent m_Overstress;
@@ -59,14 +60,42 @@ class R3D_StallWarningComponent : ScriptComponent
 	}
 
 	//! Degrees a player with keys or a mouse can still pull: to the guard's margin before the stall, or to the airframe's g limit
-	float GetSpare()
+	//! rollExtra: degrees kept free on top for the next roll key (R3D_StallGuard.HoldRoll)
+	float GetSpare(float rollExtra = 0)
 	{
 		if (!m_Sim)
 			return 1000;
-		float spare = m_Sim.GetWingStallMargin() - m_fGuardMargin;
+		float spare = m_Sim.GetWingStallMargin() - m_fGuardMargin - rollExtra;
 		if (m_Overstress && m_Overstress.GetGLimit() > 0)
-			spare = Math.Min(spare, (m_Overstress.GetGLimit() * GUARD_LOAD - m_Sim.GetLoadFactor()) * DEGREES_PER_G);
+			spare = Math.Min(spare, (m_Overstress.GetGLimit() * GUARD_LOAD - m_Sim.GetLoadFactor()) * DEGREES_PER_G * GetSpeedShare());
 		return spare;
+	}
+
+	//! Degrees of the margin the roll takes now
+	float GetRollCost()
+	{
+		if (!m_Sim)
+			return 0;
+		return m_Sim.GetRollStallCost();
+	}
+
+	//! 1 up to EASE_SPEED, less above it: lift and the quickness of the nose grow with the square of the speed
+	float GetSpeedShare()
+	{
+		Physics physics = GetOwner().GetPhysics();
+		if (!physics)
+			return 1;
+		float share = EASE_SPEED / Math.Max(physics.GetVelocity().Length() * 3.6, EASE_SPEED);
+		return share * share;
+	}
+
+	//! How much of the lift the wing could give at this speed the g limit allows, 0..1
+	float GetLoadShare()
+	{
+		if (!m_Sim || !m_Overstress || m_Overstress.GetGLimit() <= 0)
+			return 1;
+		float most = m_Sim.GetLoadFactor() + (m_Sim.GetWingStallMargin() + m_Sim.GetRollStallCost() - m_fGuardMargin) / (DEGREES_PER_G * GetSpeedShare());
+		return Math.Clamp(m_Overstress.GetGLimit() * GUARD_LOAD / Math.Max(most, 0.1), 0.2, 1);
 	}
 
 	//! How fast the turn of the aircraft changes the degrees left, degrees a second, negative towards the stall: the pitch rate less the
