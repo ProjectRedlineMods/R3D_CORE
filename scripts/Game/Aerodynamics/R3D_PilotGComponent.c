@@ -51,6 +51,8 @@ class R3D_PilotGComponent : R3D_AircraftFrameComponent
 			m_fNextCheck = CHECK_TIME;
 			LookAround(owner);
 		}
+		if (m_Model && !IsOn())
+			Stop();
 		if (!m_Model)
 			return;
 		m_Model.Step(GetFeltG(), timeSlice);
@@ -73,11 +75,7 @@ class R3D_PilotGComponent : R3D_AircraftFrameComponent
 		bool alive = character && character.GetCharacterController() && !character.GetCharacterController().IsDead();
 		if (m_Model && (player != m_Player || !alive))
 			Stop();
-		// the server's flight model can leave it out: a player it dims or has passed out sees again at once
-		bool on = R3D_FlightModel.Get(R3D_EFlightOption.BLACKOUT) > 0;
-		if (m_Model && !on)
-			Stop();
-		if (!m_Model && m_bAboard && alive && m_Sim && on)
+		if (!m_Model && m_bAboard && alive && m_Sim && IsOn())
 		{
 			m_Player = player;
 			m_Model = new R3D_PilotGModel(m_fProtection);
@@ -86,6 +84,12 @@ class R3D_PilotGComponent : R3D_AircraftFrameComponent
 			SetLimits();
 		if (m_Model)
 			m_bOnWheels = m_Wheels && m_Wheels.HasAnyGroundContact();
+	}
+
+	//! The server's flight model can leave it out: a player it dims or has passed out sees again at once
+	protected bool IsOn()
+	{
+		return R3D_FlightModel.Get(R3D_EFlightOption.BLACKOUT) > 0;
 	}
 
 	//! The aircraft's limits with the server's changes

@@ -85,6 +85,7 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 	protected float m_fNextHint;
 	protected bool m_bWarning;
 	protected bool m_bOver;
+	protected bool m_bBreakWaits;		// the break-up was off: once on again it counts after the load has been below it once
 
 	//------------------------------------------------------------------------------------------------
 	override void OnPostInit(IEntity owner)
@@ -361,13 +362,6 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 		// the server's flight model: without damage and break-up the limit means nothing, so there is no warning either
 		bool breaks = R3D_FlightModel.Get(R3D_EFlightOption.G_BREAKUP) > 0;
 		bool matters = breaks || R3D_FlightModel.Get(R3D_EFlightOption.G_DAMAGE) > 0;
-		if (!breaks)
-		{
-			// (nothing kept for the moment it is switched on again)
-			ultimate = false;
-			m_fUltimateTime[0] = 0;
-			m_fUltimateTime[1] = 0;
-		}
 		bool warning = matters && frac >= m_fWarnFraction;
 		bool over = matters && frac > 1;
 		if (m_Signals)
@@ -391,7 +385,12 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 		// per wing: the timed check of each wing's unsmoothed load; otherwise the smoothed load, as before
 		if (m_bPerWing)
 			frac = Math.Min(frac, m_fUltimateFactor - 0.001);
-		if (breaks && m_fUltimateFactor > 0 && (frac >= m_fUltimateFactor || ultimate))
+		bool past = m_fUltimateFactor > 0 && (frac >= m_fUltimateFactor || ultimate);
+		if (!breaks)
+			m_bBreakWaits = true;
+		else if (!past && m_fUltimateTime[0] == 0 && m_fUltimateTime[1] == 0)
+			m_bBreakWaits = false;
+		if (past && !m_bBreakWaits)
 		{
 			Print(string.Format("R3D_AircraftOverstressComponent: %1 airframe broke at %2 g", owner, m_fLoad.ToString(-1, 2)), LogLevel.NORMAL);
 			m_Damage.Kill(Instigator.CreateInstigator(null));
@@ -543,7 +542,7 @@ class R3D_AircraftOverstressComponent : R3D_AircraftFrameComponent
 		m_fNextHint = now + 2;
 		float limit = DamageLimit(m_fLoad);
 		string text = string.Format("%1 g (limit %2 g)", m_fLoad.ToString(-1, 1), limit.ToString(-1, 1));
-		if (over)
+		if (over && R3D_FlightModel.Get(R3D_EFlightOption.G_DAMAGE) > 0)
 			SCR_HintManagerComponent.ShowCustomHint(WidgetManager.Translate("#R3D-UI_AirframeDamage", text), "#R3D-UI_Overstress", 2, false);
 		else
 			SCR_HintManagerComponent.ShowCustomHint(text, "G LIMIT", 2, true);

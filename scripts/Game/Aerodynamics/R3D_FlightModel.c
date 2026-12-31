@@ -81,6 +81,7 @@ class R3D_FlightModel
 	protected static float s_fAt = -1;		// world time of the last look, ms
 	protected static bool s_bKnown;			// the server's values are here (before: Advanced)
 	protected static string s_sShown;		// the text the player saw last
+	protected static BaseWorld s_ShownWorld;	// and in which scenario
 
 	// server
 	protected static string s_sFilePreset;
@@ -218,8 +219,9 @@ class R3D_FlightModel
 	static void TellPilot()
 	{
 		string title = GetTitle();
-		if (s_sShown.IsEmpty())
+		if (s_sShown.IsEmpty() || s_ShownWorld != GetGame().GetWorld())
 			s_sShown = "Advanced";
+		s_ShownWorld = GetGame().GetWorld();
 		if (title == s_sShown)
 			return;
 		s_sShown = title;
@@ -446,9 +448,10 @@ modded class SCR_BaseGameMode
 
 	protected override void OnGameStart()
 	{
-		super.OnGameStart();
+		// first, so a mission script can change it from its own game start
 		if (Replication.IsServer())
 			R3D_FlightModel.Start(this);
+		super.OnGameStart();
 	}
 }
 

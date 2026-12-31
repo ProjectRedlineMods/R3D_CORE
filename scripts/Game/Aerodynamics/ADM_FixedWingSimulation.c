@@ -959,11 +959,16 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		// turbulence: the gusts are air moving, the flow here is the aircraft's velocity plus this wind term (minus the air's)
 		// (where the aircraft is not simulated, as on the server for a player-flown one, its load factor has no gusts in it)
 		m_fGustRoll = 0;
-		float gusts = 0;
+		float gusts = 0;	// the server's flight model
 		if (m_fTurbulence > 0)
-			gusts = m_fTurbulence * R3D_FlightModel.GetFaded(R3D_EFlightOption.GUSTS);
+			gusts = R3D_FlightModel.GetFaded(R3D_EFlightOption.GUSTS);
 		if (gusts > 0 && f.m_bSimulates)
-			f.m_vWind = f.m_vWind - Turbulence(owner, f.m_vAbsoluteVelocity + f.m_vWind, gusts, timeSlice);
+		{
+			// (the gusts themselves are scaled, not their strength, which the air follows only after a while)
+			f.m_vWind = f.m_vWind - Turbulence(owner, f.m_vAbsoluteVelocity + f.m_vWind, timeSlice) * gusts;
+			m_fGustRoll *= gusts;
+			m_fGustSigma *= gusts;
+		}
 		else if (m_fTurbulence > 0)
 		{
 			m_vGust = vector.Zero;	// starts calm when it simulates again
@@ -1761,10 +1766,12 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		{
 			float side;
 			float area = m_Mass.GetStoresDrag(side);
+			float lean = R3D_FlightModel.GetFaded(R3D_EFlightOption.LOAD_BALANCE);
+			side *= lean;
 			if (area > 0)
 				ph.ApplyImpulseAt(com + right * side, dragDir * (dynamicPressure * area * timeSlice));
 			// the aircraft's whole mass sits at its centre: the uneven part is added as a pair of forces, no net weight
-			float uneven = m_Mass.GetStoresImbalance() * R3D_FlightModel.GetFaded(R3D_EFlightOption.LOAD_BALANCE);
+			float uneven = m_Mass.GetStoresImbalance() * lean;
 			if (Math.AbsFloat(uneven) > 1)
 			{
 				// it weighs as much as the aircraft's load factor says (last step's)
@@ -1903,7 +1910,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 
 	//! m_fTurbulence: the gust (the air's own velocity, m/s, world axes) this step, from first-order Dryden filters along
 	//! the track, across it and up, discretised exactly (the same gusts at any frame rate). Sets m_fGustRoll
-	protected vector Turbulence(IEntity owner, vector flow, float strength, float dt)
+	protected vector Turbulence(IEntity owner, vector flow, float dt)
 	{
 		float now = owner.GetWorld().GetWorldTime();
 		if (now >= m_fTurbAt + 5000 || now < m_fTurbAt)
@@ -1914,7 +1921,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		vector pos = owner.GetOrigin();
 		float agl = pos[1] - SurfaceUnder(owner, pos);
 		float speed = flow.Length();
-		float k = strength;
+		float k = Math.Max(m_fTurbulence, 0);
 		float calm = 0.1 * m_fTurbWind * (1 + 2 * m_fTurbRain) + m_fTurbSigmaHigh;
 		m_fGustSigma = 0;
 		if (dt <= 0 || agl < 3 || speed < 20 || m_fTurbSigmaHigh < 0 || calm * k < 0.01)
