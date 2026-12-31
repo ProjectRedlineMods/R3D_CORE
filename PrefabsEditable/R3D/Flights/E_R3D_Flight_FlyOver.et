@@ -1,0 +1,22 @@
+GenericEntity {
+ ID "6B0F31C7A2D40250"
+ components {
+  R3D_EditableFlightPointComponent "{6B0F31C7A2D40251}" {
+   m_EntityType SYSTEM
+   m_UIInfo SCR_EditableEntityUIInfo "{6B0F31C7A2D40252}" {
+    Name "Fly over"
+    Description "The aircraft flies over this place on its way. Ctrl + click places several, one after another; the last click without Ctrl starts the flight."
+    Icon "{2006D8738EA93571}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Waypoint_Move.edds"
+   }
+   m_EntityInteraction SCR_EditableEntityInteraction "{6B0F31C7A2D40253}" {
+   }
+   m_bAutoRegister ALWAYS
+   m_Flags 20544
+   m_eTask FLY_OVER
+  }
+  SCR_FactionAffiliationComponent "{6B0F31C7A2D40254}" {
+  }
+  RplComponent "{6B0F31C7A2D40255}" {
+  }
+ }
+}

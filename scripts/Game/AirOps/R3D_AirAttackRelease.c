@@ -5,6 +5,9 @@ class R3D_AirAttackRelease : R3D_AirAttackTargets
 	[Attribute("0", UIWidgets.ComboBox, "How the weapon group is fired", "", ParamEnumArray.FromEnum(R3D_EAirAttackWeapon))]
 	R3D_EAirAttackWeapon m_eWeapon;
 
+	[Attribute("", UIWidgets.ResourceNamePicker, "Single press: required store prefab on the selected stations (empty accepts any)", "et")]
+	ResourceName m_sStorePrefab;
+
 	[Attribute("2400", UIWidgets.EditBox, "Firing window: farthest slant range, metres (single press: the release range)")]
 	float m_fFireMax;
 
@@ -29,7 +32,8 @@ class R3D_AirAttackRelease : R3D_AirAttackTargets
 	protected ref R3D_GunImpactTracker m_Impacts;
 	protected bool m_bGunAimed;		// the miss is the predicted impact's (else the nose line's)
 	protected vector m_vPassCorr;	// aim point shift from the earlier passes' misses (horizontal)
-	protected vector m_vGunOffset;	// where the rounds come down less where the flight path meets the ground (horizontal)
+	protected vector m_vGunOffset;	// steering offset from the predicted direction relative to the flight path
+	protected vector m_vGunTrim;	// remaining predicted miss trimmed out this pass, in horizontal metres
 	protected vector m_vMissDbg;	// (log) the predicted impact's offset from the aim point, world x/z
 	protected int m_iMissileGroup = -2;	// -2 not looked up yet, -1 none
 	protected bool m_bGuardHold;
@@ -104,16 +108,16 @@ class R3D_AirAttackRelease : R3D_AirAttackTargets
 		int group = MissileGroup(run);
 		if (group < 0 || m_iMissilesFired >= m_iMissiles)
 			return false;
-		return !m_bRadio || (Seeker(run) && GroupLoaded(run, group));
+		return Seeker(run) && GroupLoaded(run, group);
 	}
 
 	override protected bool MissileTarget(R3D_AirMissionRun run)
 	{
-		return Vehicle.Cast(m_Target) && MissilesAvailable(run) && Seeker(run);
+		return Vehicle.Cast(m_Target) && MissilesAvailable(run);
 	}
 
 	//! The rack really is on this group and has something left in it. A group change is only a request.
-	protected static bool GroupReady(R3D_AirMissionRun run, int group)
+	protected static bool GroupReady(R3D_AirMissionRun run, int group, ResourceName storePrefab = "")
 	{
 		SCR_FireModeManagerComponent modes;
 		if (!R3D_StoresFire.FindRack(run.GetAircraft(), modes) || !modes || group < 0)
@@ -132,7 +136,7 @@ class R3D_AirAttackRelease : R3D_AirAttackTargets
 			if (!current.Contains(id))
 				return false;
 		}
-		return GroupLoaded(run, group);
+		return GroupLoaded(run, group, false, storePrefab);
 	}
 
 	protected IEntity m_LaunchFrom;	// waiting for this aircraft's missile to leave the rack
@@ -254,15 +258,30 @@ class R3D_AirAttackRelease : R3D_AirAttackTargets
 		return false;
 	}
 
-	//! Where the nose line meets the aim point's height, as a distance from the aim point (-1: nose not below the
-	//! horizon). For the gun, the error is also fed back into m_vBias, a slow correction of the point the
-	//! autopilot steers to, so a steady offset between the nose and the flight path is trimmed out over the dive.
-	protected float NoseMiss(IEntity aircraft)
+	//! Only learn from a settled prediction. Early in the dive even a well aligned path can
+	//! predict a miss of hundreds of metres. Add at most 10 m/s and bleed off old trim.
+	protected void UpdateGunTrim(vector err, float dt)
+	{
+		m_vGunTrim = m_vGunTrim * (1 - 0.08 * dt);
+		float miss = err.Length();
+		if (miss > 60)
+			return;
+		if (miss > 25)
+			err = err * (25 / miss);
+		m_vGunTrim = m_vGunTrim + err * (0.4 * dt);
+		if (m_vGunTrim.Length() > 40)
+			m_vGunTrim = m_vGunTrim.Normalized() * 40;
+	}
+
+	//! Horizontal miss of the predicted impact when available, otherwise the nose line
+	//! at aim height (-1 if too shallow). Steering trim never moves the scoring point.
+	protected float NoseMiss(IEntity aircraft, float dt)
 	{
 		vector o = aircraft.GetOrigin();
 		vector nose = aircraft.GetTransformAxis(2);
 		m_bGunAimed = false;
 		m_bHitKnown = false;
+		m_vMissDbg = vector.Zero;
 		if (nose[1] > -0.05)
 			return -1;
 		vector hit = o + nose * ((m_vAim[1] - o[1]) / nose[1]);
@@ -317,12 +336,17 @@ class R3D_AirAttackRelease : R3D_AirAttackTargets
 		if (m_bGunAimed)
 			err = err + m_vPassCorr;	// the walked-on aim point
 		err[1] = 0;
-		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD && !m_bGunAimed && vector.Distance(o, m_vAim) < m_fFireMax + 1500)
+		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD && vector.Distance(o, m_vAim) < m_fFireMax + 1500)
 		{
-			float range = Math.Max(vector.Distance(o, m_vAim), 300);
-			m_vBias = m_vBias + err * (0.15 / range);
-			if (m_vBias.Length() > 0.1)
-				m_vBias = m_vBias.Normalized() * 0.1;
+			if (!m_bGunAimed)
+			{
+				float range = Math.Max(vector.Distance(o, m_vAim), 300);
+				m_vBias = m_vBias + err * (0.15 / range);
+				if (m_vBias.Length() > 0.1)
+					m_vBias = m_vBias.Normalized() * 0.1;
+			}
+			else if (!m_bRadio)
+				UpdateGunTrim(err, dt);
 		}
 		return err.Length();
 	}
@@ -393,7 +417,7 @@ class R3D_AirAttackRelease : R3D_AirAttackTargets
 
 	//! Check the whole group without changing the rack selection. A spent station can have a loaded partner.
 	//! gunsOnly: released stores (R3D_StoresFire) do not count
-	protected static bool GroupLoaded(R3D_AirMissionRun run, int group, bool gunsOnly = false)
+	protected static bool GroupLoaded(R3D_AirMissionRun run, int group, bool gunsOnly = false, ResourceName storePrefab = "")
 	{
 		SCR_FireModeManagerComponent modes;
 		TurretControllerComponent rack = R3D_StoresFire.FindRack(run.GetAircraft(), modes);
@@ -402,7 +426,7 @@ class R3D_AirAttackRelease : R3D_AirAttackTargets
 		FireModeManagerComponentClass data = modes.GetPrefabData();
 		if (!data || group >= data.GetNumberOfWeaponsGroups())
 			return false;
-		bool guns;
+		bool loaded;
 		array<int> ids = {};
 		data.GetWeaponIndices(group, ids);
 		array<WeaponSlotComponent> slots = {};
@@ -420,11 +444,12 @@ class R3D_AirAttackRelease : R3D_AirAttackTargets
 				return false;
 			if (muzzle.GetAmmoCount() <= 0)
 				continue;
-			if (!gunsOnly)
-				return true;
-			guns = true;
+			// A different loadout can put different stores in the same group. A press can fire any loaded station.
+			if (!storePrefab.IsEmpty() && R3D_FlightProfiles.PrefabOf(slots[id].GetWeaponEntity()) != storePrefab)
+				return false;
+			loaded = true;
 		}
-		return guns;
+		return loaded;
 	}
 
 	//! Rounds left in the selected group's first weapon (log)

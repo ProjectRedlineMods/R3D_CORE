@@ -843,6 +843,13 @@ class R3D_AirMissionEntity : GenericEntity
 	//! Set by script before the start: the crew takes m_sFaction's side, whatever its prefab says
 	bool m_bCrewJoinsFaction;
 
+	//! Set by script before the start: an aircraft that already stands (or flies) in the world is flown, instead of a new one
+	IEntity m_UseAircraft;
+
+	//! Set by script before the start: aircraft and crew stay when the flight is over, however it ended
+	bool m_bHotStart;	// m_UseAircraft has just been spawned in the air: it starts flying at the mission's speed
+	bool m_bKeepAircraft;
+
 	[Attribute("", UIWidgets.ResourceNamePicker, "Cargo loaded in the hold at the start (e.g. an airdrop pallet; empty: none)", "et", category: "Aircraft")]
 	ResourceName m_sCargoPrefab;
 
@@ -1438,6 +1445,7 @@ class R3D_AirMissionRun
 	bool m_bAirborneAfterFail;	//!< a landing was given up in the air: the rest of its waypoint, on the ground, is left out
 	protected bool m_bNoLanding;	// given up once in this mission
 	protected bool m_bOver;
+	protected bool m_bKeep;	// the aircraft and its crew stay when it is over
 	protected R3D_AirAction_Attack m_RadioAttack;
 	protected FuelManagerComponent m_RadioFuel;
 	protected bool m_bEgressRequested;
@@ -1553,8 +1561,10 @@ class R3D_AirMissionRun
 		m_Mission = mission;
 		m_fSpeedKmh = mission.m_fSpeedKmh;
 		m_Def = FindDef(mission.m_sAircraft);
+		m_bKeep = mission.m_bKeepAircraft;
+		bool adopted = mission.m_UseAircraft != null;
 		Resource res = Resource.Load(mission.m_sAircraft);
-		if (!res || !res.IsValid())
+		if (!adopted && (!res || !res.IsValid()))
 			return "Cannot load the aircraft " + mission.m_sAircraft;
 		BaseWorld world = GetGame().GetWorld();
 		vector p = mission.GetWaypointWorld(0);
@@ -1571,7 +1581,10 @@ class R3D_AirMissionRun
 		sp.TransformMode = ETransformMode.WORLD;
 		Math3D.AnglesToMatrix(Vector(yaw, 0, 0), sp.Transform);
 		sp.Transform[3] = p;
-		m_Aircraft = GetGame().SpawnEntityPrefab(res, world, sp);
+		if (adopted)
+			m_Aircraft = mission.m_UseAircraft;
+		else
+			m_Aircraft = GetGame().SpawnEntityPrefab(res, world, sp);
 		if (!m_Aircraft)
 			return "The aircraft could not be spawned";
 		m_AP = R3D_AutopilotComponent.Cast(m_Aircraft.FindComponent(R3D_AutopilotComponent));
@@ -1609,7 +1622,7 @@ class R3D_AirMissionRun
 			LoadCargo(mission.m_sCargoPrefab);
 		if (!mission.m_sTroopGroup.IsEmpty())
 			LoadTroops(mission.m_sTroopGroup, mission.m_iTroops);
-		if (!mission.m_bStartOnGround)
+		if (!mission.m_bStartOnGround && (!adopted || mission.m_bHotStart))
 			m_AP.HotStart(m_Mission.LegSpeed(0, m_fSpeedKmh) * m_AP.WeightFactor());
 		m_fStartedAt = Now();
 		m_iIndex = 0;
@@ -1882,6 +1895,18 @@ class R3D_AirMissionRun
 		m_bFlying = true;
 	}
 
+	//! On its way to a waypoint, none of whose actions has begun
+	bool IsOnLeg()
+	{
+		return m_bFlying;
+	}
+
+	//! The paratroopers it was loaded with
+	void GetTroops(notnull array<IEntity> troops)
+	{
+		troops.Copy(m_aTroops);
+	}
+
 	//! Seated in this mission's aircraft (someone who got out may be sitting in another vehicle), and not a player's
 	protected bool IsAboard(IEntity who)
 	{
@@ -1892,6 +1917,12 @@ class R3D_AirMissionRun
 			return false;
 		BaseCompartmentSlot seat = ch.GetCompartmentAccessComponent().GetCompartment();
 		return seat && seat.GetOwner() && seat.GetOwner().GetRootParent() == m_Aircraft;
+	}
+
+	//! An aircraft that was to stay in the world goes with the mission after all
+	void ReleaseAircraft()
+	{
+		m_bKeep = false;
 	}
 
 	//! The mission is over: the aircraft and crew are removed when `remove`
@@ -1910,7 +1941,9 @@ class R3D_AirMissionRun
 		GetGame().GetCallqueue().Remove(Tick);
 		if (m_Mission)
 			Log("over: " + why);
-		if (!remove)
+		if (m_bKeep && m_AP)
+			m_AP.SetNoBoarding(false);
+		if (!remove || m_bKeep)
 			return;
 		foreach (IEntity t : m_aTroops)
 		{

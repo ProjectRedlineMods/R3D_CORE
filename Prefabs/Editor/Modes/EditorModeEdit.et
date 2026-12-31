@@ -5,6 +5,398 @@ SCR_EditorModeEntity : "{E56F54E533ACE527}Prefabs/Editor/Modes/EditorModeBase.et
    m_AttributeLists {
     SCR_EditorAttributeList "{6A7D20F4C1E50301}" {
      m_aAttributes {
+      R3D_FlightEntryEditorAttribute "{6B0F31C7A2D40401}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40402}" {
+        Name "Aircraft"
+        Description "Which aircraft comes from here."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_eSetting AIRCRAFT
+      }
+      R3D_FlightEntryEditorAttribute "{6B0F31C7A2D40403}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40404}" {
+        Name "Ordnance"
+        Description "What it carries. After choosing another aircraft, open this window again for its choices."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_eSetting LOADOUT
+      }
+      R3D_FlightEntryEditorAttribute "{6B0F31C7A2D40405}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40406}" {
+        Name "Side"
+        Description "Whom it flies for."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_eSetting SIDE
+      }
+      R3D_FlightEntryEditorAttribute "{6B0F31C7A2D40407}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40408}" {
+        Name "Appears"
+        Description "How far out from this point the aircraft appears, away from the middle of the map."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40409}" {
+         m_sEntryName "Right here"
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4040A}" {
+         m_sEntryName "3 km out"
+         m_fEntryFloatValue 3
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4040B}" {
+         m_sEntryName "6 km out"
+         m_fEntryFloatValue 6
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4040C}" {
+         m_sEntryName "10 km out"
+         m_fEntryFloatValue 10
+        }
+       }
+       m_eSetting DISTANCE
+      }
+      R3D_FlightEntryEditorAttribute "{6B0F31C7A2D4040D}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D4040E}" {
+        Name "Height"
+        Description "Above the ground."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4040F}" {
+         m_sEntryName "As usual"
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40410}" {
+         m_sEntryName "300 m"
+         m_fEntryFloatValue 300
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40411}" {
+         m_sEntryName "600 m"
+         m_fEntryFloatValue 600
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40412}" {
+         m_sEntryName "1000 m"
+         m_fEntryFloatValue 1000
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40413}" {
+         m_sEntryName "1500 m"
+         m_fEntryFloatValue 1500
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40414}" {
+         m_sEntryName "2500 m"
+         m_fEntryFloatValue 2500
+        }
+       }
+       m_eSetting HEIGHT
+      }
+      R3D_FlightOrderEditorAttribute "{6B0F31C7A2D40311}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40312}" {
+        Name "AI flight"
+        Description "Fly: the aircraft starts up, taxies out, does its flight points in order and comes back to where it was parked. Come home: the points left are called off."
+       }
+       m_CategoryConfig "{7FA3F309CBFCDACF}Configs/Editor/AttributeCategories/Vehicle.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40313}" {
+         m_sEntryName "Waiting"
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40314}" {
+         m_sEntryName "Fly"
+         m_fEntryFloatValue 1
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40315}" {
+         m_sEntryName "Come home"
+         m_fEntryFloatValue 2
+        }
+       }
+      }
+      R3D_LoadoutEditorAttribute "{6B0F31C7A2D40316}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40317}" {
+        Name "Ordnance"
+        Description "What the aircraft carries. Choosing puts on a full, fresh set. Not while it is flying or with a player aboard."
+       }
+       m_CategoryConfig "{7FA3F309CBFCDACF}Configs/Editor/AttributeCategories/Vehicle.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+      }
+      R3D_RepairEditorAttribute "{6B0F31C7A2D40318}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40319}" {
+        Name "Repair state"
+        Description "How badly the aircraft is damaged."
+       }
+       m_CategoryConfig "{7FA3F309CBFCDACF}Configs/Editor/AttributeCategories/Vehicle.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4031A}" {
+         m_sEntryName "Undamaged"
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4031B}" {
+         m_sEntryName "Light damage"
+         m_fEntryFloatValue 1
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4031C}" {
+         m_sEntryName "Heavy damage"
+         m_fEntryFloatValue 2
+        }
+       }
+      }
+      R3D_CrewEditorAttribute "{6B0F31C7A2D4031D}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D4031E}" {
+        Name "AI crew"
+        Description "Seats an AI crew or takes it away. Without one, the aircraft gets its crew when it is sent on a flight."
+       }
+       m_CategoryConfig "{7FA3F309CBFCDACF}Configs/Editor/AttributeCategories/Vehicle.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4031F}" {
+         m_sEntryName "None"
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40320}" {
+         m_sEntryName "Pilot only"
+         m_fEntryFloatValue 1
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40321}" {
+         m_sEntryName "Full crew"
+         m_fEntryFloatValue 2
+        }
+       }
+      }
+      R3D_FlightPointEditorAttribute "{6B0F31C7A2D40322}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40323}" {
+        Name "Attack with"
+        Description "Which of its attacks the aircraft flies."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_eSetting WEAPON
+      }
+      R3D_FlightPointEditorAttribute "{6B0F31C7A2D40324}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40325}" {
+        Name "Attack what"
+        Description "The place itself, or the nearest enemy within 400 m of it (the place when there is none)."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40326}" {
+         m_sEntryName "As usual"
+         m_fEntryFloatValue -1
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40327}" {
+         m_sEntryName "This place"
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40328}" {
+         m_sEntryName "Enemy vehicle"
+         m_fEntryFloatValue 1
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40329}" {
+         m_sEntryName "Any enemy"
+         m_fEntryFloatValue 2
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4032A}" {
+         m_sEntryName "Enemy troops"
+         m_fEntryFloatValue 3
+        }
+       }
+       m_eSetting TARGET
+      }
+      R3D_FlightPointEditorAttribute "{6B0F31C7A2D4032B}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D4032C}" {
+        Name "Passes"
+        Description "How often it attacks."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4032D}" {
+         m_sEntryName "As usual"
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4032E}" {
+         m_sEntryName "1"
+         m_fEntryFloatValue 1
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4032F}" {
+         m_sEntryName "2"
+         m_fEntryFloatValue 2
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40330}" {
+         m_sEntryName "3"
+         m_fEntryFloatValue 3
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40331}" {
+         m_sEntryName "4"
+         m_fEntryFloatValue 4
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40332}" {
+         m_sEntryName "5"
+         m_fEntryFloatValue 5
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40333}" {
+         m_sEntryName "6"
+         m_fEntryFloatValue 6
+        }
+       }
+       m_eSetting PASSES
+      }
+      R3D_FlightPointEditorAttribute "{6B0F31C7A2D40334}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40335}" {
+        Name "Circle for"
+        Description "How long it stays."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40336}" {
+         m_sEntryName "2 minutes"
+         m_fEntryFloatValue 2
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40337}" {
+         m_sEntryName "5 minutes"
+         m_fEntryFloatValue 5
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40338}" {
+         m_sEntryName "10 minutes"
+         m_fEntryFloatValue 10
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40339}" {
+         m_sEntryName "20 minutes"
+         m_fEntryFloatValue 20
+        }
+       }
+       m_eSetting MINUTES
+      }
+      R3D_FlightPointEditorAttribute "{6B0F31C7A2D4033A}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D4033B}" {
+        Name "Run-in direction"
+        Description "Which way the aircraft flies over the place."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4033C}" {
+         m_sEntryName "Automatic"
+         m_fEntryFloatValue -1
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4033D}" {
+         m_sEntryName "North"
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4033E}" {
+         m_sEntryName "North-east"
+         m_fEntryFloatValue 45
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4033F}" {
+         m_sEntryName "East"
+         m_fEntryFloatValue 90
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40340}" {
+         m_sEntryName "South-east"
+         m_fEntryFloatValue 135
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40341}" {
+         m_sEntryName "South"
+         m_fEntryFloatValue 180
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40342}" {
+         m_sEntryName "South-west"
+         m_fEntryFloatValue 225
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40343}" {
+         m_sEntryName "West"
+         m_fEntryFloatValue 270
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40344}" {
+         m_sEntryName "North-west"
+         m_fEntryFloatValue 315
+        }
+       }
+       m_eSetting HEADING
+      }
+      R3D_FlightPointEditorAttribute "{6B0F31C7A2D40345}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40346}" {
+        Name "Height"
+        Description "Above the ground here."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40347}" {
+         m_sEntryName "As usual"
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40348}" {
+         m_sEntryName "120 m"
+         m_fEntryFloatValue 120
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40349}" {
+         m_sEntryName "200 m"
+         m_fEntryFloatValue 200
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4034A}" {
+         m_sEntryName "300 m"
+         m_fEntryFloatValue 300
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4034B}" {
+         m_sEntryName "450 m"
+         m_fEntryFloatValue 450
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4034C}" {
+         m_sEntryName "600 m"
+         m_fEntryFloatValue 600
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4034D}" {
+         m_sEntryName "1000 m"
+         m_fEntryFloatValue 1000
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4034E}" {
+         m_sEntryName "1500 m"
+         m_fEntryFloatValue 1500
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4034F}" {
+         m_sEntryName "2500 m"
+         m_fEntryFloatValue 2500
+        }
+       }
+       m_eSetting HEIGHT
+      }
+      R3D_FlightPointEditorAttribute "{6B0F31C7A2D40350}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40351}" {
+        Name "Speed"
+        Description "To this point."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40352}" {
+         m_sEntryName "As usual"
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40353}" {
+         m_sEntryName "240 km/h"
+         m_fEntryFloatValue 240
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40354}" {
+         m_sEntryName "280 km/h"
+         m_fEntryFloatValue 280
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40355}" {
+         m_sEntryName "320 km/h"
+         m_fEntryFloatValue 320
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40356}" {
+         m_sEntryName "400 km/h"
+         m_fEntryFloatValue 400
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40357}" {
+         m_sEntryName "500 km/h"
+         m_fEntryFloatValue 500
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40358}" {
+         m_sEntryName "600 km/h"
+         m_fEntryFloatValue 600
+        }
+       }
+       m_eSetting SPEED
+      }
       R3D_RadarOnEditorAttribute "{6A7D20F4C1E50302}" {
        m_UIInfo SCR_EditorAttributeUIInfo "{6A7D20F4C1E50303}" {
         Name "Radar on"
@@ -38,8 +430,117 @@ SCR_EditorModeEntity : "{E56F54E533ACE527}Prefabs/Editor/Modes/EditorModeBase.et
     }
    }
   }
+  SCR_CommandActionsEditorComponent "{54A0CA1864DC7D5C}" {
+   m_ActionsLists {
+    SCR_EditorActionList "{6B0F31C7A2D40301}" {
+     m_Actions {
+      R3D_FlightCommandAction "{6B0F31C7A2D40208}" {
+       m_Info SCR_UIInfo "{6B0F31C7A2D40209}" {
+        Name "Attack"
+        Description "The aircraft attacks this place, or an enemy near it, then goes home."
+        Icon "{36106BA9CF5483B0}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Waypoint_Attack.edds"
+       }
+       m_ActionGroup COMMAND_WAYPOINT
+       m_iOrder 1
+       m_CommandPrefab "{6B0F31C7A2D40200}PrefabsEditable/R3D/Flights/E_R3D_Flight_Attack.et"
+       m_eTask ATTACK
+      }
+      R3D_FlightCommandAction "{6B0F31C7A2D40218}" {
+       m_Info SCR_UIInfo "{6B0F31C7A2D40219}" {
+        Name "Drop supplies"
+        Description "The aircraft drops a supply pallet here, then goes home."
+        Icon "{8083D425A749EE46}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Objective_Custom.edds"
+       }
+       m_ActionGroup COMMAND_WAYPOINT
+       m_iOrder 2
+       m_CommandPrefab "{6B0F31C7A2D40210}PrefabsEditable/R3D/Flights/E_R3D_Flight_Supplies.et"
+       m_eTask DROP_SUPPLIES
+      }
+      R3D_FlightCommandAction "{6B0F31C7A2D40228}" {
+       m_Info SCR_UIInfo "{6B0F31C7A2D40229}" {
+        Name "Drop weapons"
+        Description "The aircraft drops a pallet of weapons and ammunition here, then goes home."
+        Icon "{BFEFCFCAE49617F3}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Objective_Attack.edds"
+       }
+       m_ActionGroup COMMAND_WAYPOINT
+       m_iOrder 3
+       m_CommandPrefab "{6B0F31C7A2D40220}PrefabsEditable/R3D/Flights/E_R3D_Flight_Weapons.et"
+       m_eTask DROP_WEAPONS
+      }
+      R3D_FlightCommandAction "{6B0F31C7A2D40238}" {
+       m_Info SCR_UIInfo "{6B0F31C7A2D40239}" {
+        Name "Drop paratroopers"
+        Description "A squad jumps here and holds the place. The aircraft goes home."
+        Icon "{F26F67F2F0A4E838}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Objective_GetOut.edds"
+       }
+       m_ActionGroup COMMAND_WAYPOINT
+       m_iOrder 4
+       m_CommandPrefab "{6B0F31C7A2D40230}PrefabsEditable/R3D/Flights/E_R3D_Flight_Troops.et"
+       m_eTask DROP_TROOPS
+      }
+      R3D_FlightCommandAction "{6B0F31C7A2D40248}" {
+       m_Info SCR_UIInfo "{6B0F31C7A2D40249}" {
+        Name "Circle"
+        Description "The aircraft circles over this place for a while, then goes home."
+        Icon "{6FAED0D746483096}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Waypoint_Defend.edds"
+       }
+       m_ActionGroup COMMAND_WAYPOINT
+       m_iOrder 5
+       m_CommandPrefab "{6B0F31C7A2D40240}PrefabsEditable/R3D/Flights/E_R3D_Flight_Orbit.et"
+       m_eTask ORBIT
+      }
+      R3D_FlightCommandAction "{6B0F31C7A2D40258}" {
+       m_Info SCR_UIInfo "{6B0F31C7A2D40259}" {
+        Name "Fly over"
+        Description "The aircraft flies over this place on its way."
+        Icon "{2006D8738EA93571}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Waypoint_Move.edds"
+       }
+       m_ActionGroup COMMAND_WAYPOINT
+       m_iOrder 6
+       m_CommandPrefab "{6B0F31C7A2D40250}PrefabsEditable/R3D/Flights/E_R3D_Flight_FlyOver.et"
+       m_eTask FLY_OVER
+      }
+      R3D_FlightCommandAction "{6B0F31C7A2D4026A}" {
+       m_Info SCR_UIInfo "{6B0F31C7A2D4026B}" {
+        Name "Taxi via"
+        Description "The aircraft taxies over the taxiway point nearest to this on its way to the runway. Place it before the task."
+        Icon "{5022BCD0494A90E6}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Waypoint_RelaxedMove.edds"
+       }
+       m_ActionGroup COMMAND_WAYPOINT
+       m_iOrder 7
+       m_CommandPrefab "{6B0F31C7A2D40260}PrefabsEditable/R3D/Flights/E_R3D_Flight_TaxiVia.et"
+       m_eTask TAXI_VIA
+      }
+      R3D_FlightCommandAction "{6B0F31C7A2D4027A}" {
+       m_Info SCR_UIInfo "{6B0F31C7A2D4027B}" {
+        Name "Take off here"
+        Description "The aircraft takes off from the runway end nearest to this. Place it before the task."
+        Icon "{87265C14C67EDDE7}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Waypoint_ForcedMove.edds"
+       }
+       m_ActionGroup COMMAND_WAYPOINT
+       m_iOrder 8
+       m_CommandPrefab "{6B0F31C7A2D40270}PrefabsEditable/R3D/Flights/E_R3D_Flight_TakeoffFrom.et"
+       m_eTask TAKEOFF_FROM
+      }
+      R3D_FlightCommandAction "{6B0F31C7A2D4028A}" {
+       m_Info SCR_UIInfo "{6B0F31C7A2D4028B}" {
+        Name "Land and park here"
+        Description "The aircraft ends its flight here instead of where it started."
+        Icon "{06E8B9992EF04374}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_SpawnPoint.edds"
+       }
+       m_ActionGroup COMMAND_WAYPOINT
+       m_iOrder 9
+       m_CommandPrefab "{6B0F31C7A2D40280}PrefabsEditable/R3D/Flights/E_R3D_Flight_Park.et"
+       m_eTask PARK
+      }
+     }
+    }
+   }
+  }
   SCR_PlacingEditorComponent "{5145484399BAA2E7}" {
    m_Registries {
+    SCR_PlaceableEntitiesRegistry "{6B0F31C7A2D40302}" : "{6B0F31C7A2D40300}Configs/Editor/PlaceableEntities/R3DCORE_Flights.conf" {
+    }
     SCR_PlaceableEntitiesRegistry "{5E4428E5C7188A3C}" : "{C83A53726A0146F3}Configs/Editor/PlaceableEntities/R3DCORE_Props.conf" {
      m_Prefabs +{
      }

@@ -1,0 +1,22 @@
+GenericEntity {
+ ID "6B0F31C7A2D40260"
+ components {
+  R3D_EditableFlightPointComponent "{6B0F31C7A2D40261}" {
+   m_EntityType SYSTEM
+   m_UIInfo SCR_EditableEntityUIInfo "{6B0F31C7A2D40262}" {
+    Name "Taxi via"
+    Description "The aircraft taxies over the taxiway point nearest to this on its way to the runway. Place it before its task, with Ctrl for several."
+    Icon "{6FAED0D746483096}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Waypoint_Defend.edds"
+   }
+   m_EntityInteraction SCR_EditableEntityInteraction "{6B0F31C7A2D40263}" {
+   }
+   m_bAutoRegister ALWAYS
+   m_Flags 20544
+   m_eTask TAXI_VIA
+  }
+  SCR_FactionAffiliationComponent "{6B0F31C7A2D40264}" {
+  }
+  RplComponent "{6B0F31C7A2D40265}" {
+  }
+ }
+}

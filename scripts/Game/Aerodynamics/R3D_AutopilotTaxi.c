@@ -16,6 +16,8 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 	[Attribute("0", UIWidgets.EditBox, "Taxi after a landing: when the way off lies behind, roll on and turn round at the runway's end across its width on a circle of this radius, m (the nose wheel's tightest turn), instead of turning on the spot where it stopped. 0: off", category: "Taxi")]
 	protected float m_fGroundTurnRadius;
 
+	float GetGroundTurnRadius() { return m_fGroundTurnRadius; }
+
 	[Attribute("2.5", UIWidgets.EditBox, "Runway-end turn: half the distance across the outer main wheels, m, used only when no wheel is on the ground to measure (the turn measures each wheel's swept circle and tightens its radius to fit a narrow runway)", category: "Taxi")]
 	protected float m_fGroundHalfTrack;
 
@@ -196,17 +198,19 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 	protected void PreparePath(R3D_AirfieldData af, string node, notnull array<vector> path)
 	{
 		AddLineupTurn(af, node, path);
-		AddParkingTurn(af, node, path);
+		bool turned = AddParkingTurn(af, node, path);
+		if (!turned && AddPlaceTurn(af, node, path))
+			return;	// rounded already
 		RoundTaxiCorners(af, path);
 	}
 
 	//! The path ends on a parking spot with a set heading, coming in across it: along the apron behind the spot, then a
 	//! quarter turn onto the spot, so the aircraft stands with its nose to the way out
-	protected void AddParkingTurn(R3D_AirfieldData af, string node, notnull array<vector> path)
+	protected bool AddParkingTurn(R3D_AirfieldData af, string node, notnull array<vector> path)
 	{
 		R3D_AirfieldSpot spot = af.FindHeadingSpot(node);
 		if (!spot || path.IsEmpty())
-			return;
+			return false;
 		vector p = path[path.Count() - 1];
 		p[1] = 0;
 		vector from = GetOwner().GetOrigin();
@@ -219,7 +223,7 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 			across = -across;
 		float r = spot.m_fTurnRoom - PARK_STRAIGHT;
 		if (r < R3D_AirfieldData.ROUND_MIN || vector.Dot(p - from, across) < r + 30)
-			return;	// no room, or it comes from ahead or behind: it stops as it arrives
+			return false;	// no room, or it comes from ahead or behind: it stops as it arrives
 		vector s = p - h * PARK_STRAIGHT;
 		vector c = s - across * r;
 		array<vector> turn = {};
@@ -235,11 +239,188 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 		foreach (vector t : turn)
 		{
 			if (af.HasPavedAreas() && !af.IsPavedStrip(at, t, m_fGroundHalfTrack))
-				return;	// not enough tarmac for it: it stops as it arrives
+				return false;	// not enough tarmac for it: it stops as it arrives
 			at = t;
 		}
 		path.RemoveOrdered(path.Count() - 1);
 		path.InsertAll(turn);
+		return true;
+	}
+
+	protected static const float PLACE_TURN_REACH = 160;	// metres of the way in, from the place back, where the turn may begin
+
+	//! The path ends on a place an aircraft was put by hand (R3D_AirfieldData.AddPlace), which may face any way: leave the
+	//! way in somewhere along its last part, on two curves with a straight between, so that it stands there as it did.
+	//! Where the tarmac has no room for that, as near to that heading as it goes. False: it stops as it arrives.
+	protected bool AddPlaceTurn(R3D_AirfieldData af, string node, notnull array<vector> path)
+	{
+		R3D_AirfieldSpot spot = af.FindHeadingSpot(node);
+		int at = af.FindNode(node);
+		if (!spot || at < 0 || !af.m_aTaxiNodes[at].m_bPlace || path.IsEmpty() || !af.HasPavedAreas())
+			return false;
+		vector goal = path[path.Count() - 1];
+		goal[1] = 0;
+		array<vector> way = {};
+		way.Copy(path);
+		RoundTaxiCorners(af, way);
+		way.InsertAt(GetOwner().GetOrigin(), 0);
+
+		// points along the way in where the turn may begin, the first ones furthest from the place, and the direction there
+		array<vector> from = {};
+		array<vector> dirs = {};
+		array<int> legs = {};
+		float left = 0;
+		for (int i = way.Count() - 1; i > 0 && left < PLACE_TURN_REACH; i--)
+		{
+			vector d = way[i] - way[i - 1];
+			d[1] = 0;
+			float len = d.Length();
+			if (len < 0.5)
+				continue;
+			d = d * (1 / len);
+			for (float back = 0; back < len && left + back < PLACE_TURN_REACH; back += 6)
+			{
+				vector b = way[i] - d * back;
+				b[1] = 0;
+				from.Insert(b);
+				dirs.Insert(d);
+				legs.Insert(i);
+			}
+			left += len;
+		}
+
+		float full = m_fGroundTurnRadius;
+		if (full <= 0)
+			full = LINEUP_TURN_RADIUS;
+		array<float> radii = {full, Math.Max(full * 0.8, R3D_AirfieldData.ROUND_MIN)};
+		array<vector> best = {};
+		array<vector> turn = {};
+		int bestLeg;
+		for (int off = 0; off <= 75 && best.IsEmpty(); off += 15)
+		{
+			float bestLength = 1e12;
+			for (int side = -1; side <= 1; side += 2)
+			{
+				float h = (spot.m_fHeading + off * side) * Math.DEG2RAD;
+				vector nose = Vector(Math.Sin(h), 0, Math.Cos(h));
+				foreach (int k, vector b : from)
+				{
+					foreach (float r : radii)
+					{
+						for (int shape = 0; shape < 4; shape++)
+						{
+							float length = CurvesTo(b, dirs[k], goal - nose * PARK_STRAIGHT, nose, r, shape, turn);
+							// the way in up to there counts too; a tighter turn only where the usual one has no room
+							if (length < 0)
+								continue;
+							length = length - vector.DistanceXZ(b, goal);
+							if (r < full)
+								length = length + 40;
+							if (length >= bestLength || length > 250)
+								continue;
+							turn.Insert(goal);
+							if (!IsWayPaved(af, b, turn))
+								continue;
+							bestLength = length;
+							bestLeg = legs[k];
+							best.Copy(turn);
+							best.InsertAt(b, 0);
+						}
+					}
+				}
+				if (off == 0)
+					break;
+			}
+		}
+		if (best.IsEmpty())
+			return false;
+		path.Clear();
+		for (int i = 1; i < bestLeg; i++)
+			path.Insert(way[i]);
+		path.InsertAll(best);
+		return true;
+	}
+
+	protected bool IsWayPaved(R3D_AirfieldData af, vector from, notnull array<vector> way)
+	{
+		foreach (vector p : way)
+		{
+			if (vector.DistanceXZ(from, p) > 0.2 && !af.IsPavedStrip(from, p, m_fGroundHalfTrack))
+				return false;
+			from = p;
+		}
+		return true;
+	}
+
+	//! Curve, straight, curve from a (heading da) to b (heading db), all flat. shape: bit 0 the first curve to the left, bit 1
+	//! the second one. Metres long, points every 4 m or so into `outPoints` (not a itself); -1: no such way
+	protected static float CurvesTo(vector a, vector da, vector b, vector db, float r, int shape, notnull array<vector> outPoints)
+	{
+		outPoints.Clear();
+		int s1 = 1;	// to the right
+		if (shape & 1)
+			s1 = -1;
+		int s2 = 1;
+		if (shape & 2)
+			s2 = -1;
+		vector c1 = a + Vector(da[2], 0, -da[0]) * (r * s1);
+		vector c2 = b + Vector(db[2], 0, -db[0]) * (r * s2);
+		vector between = c2 - c1;
+		between[1] = 0;
+		float dist = between.Length();
+		vector dir;		// of the straight
+		if (s1 == s2)
+		{
+			if (dist < 0.5)
+				return -1;
+			dir = between * (1 / dist);
+		}
+		else
+		{
+			if (dist < 2 * r + 0.1)
+				return -1;
+			// the straight crosses the line between the centres
+			vector u = between * (1 / dist);
+			vector right = Vector(u[2], 0, -u[0]);
+			float sinA = 2 * r / dist;
+			dir = u * Math.Sqrt(1 - sinA * sinA) + right * (sinA * s1);
+		}
+		float turn1 = TurnBetween(da, dir, s1);
+		float turn2 = TurnBetween(dir, db, s2);
+		if (turn1 + turn2 > 400)
+			return -1;
+		AddCurve(outPoints, c1, da, turn1, r, s1);
+		vector leave = c1 - Vector(dir[2], 0, -dir[0]) * (r * s1);
+		vector join = c2 - Vector(dir[2], 0, -dir[0]) * (r * s2);
+		outPoints.Insert(leave);
+		if (vector.DistanceXZ(leave, join) > 1)
+			outPoints.Insert(join);
+		AddCurve(outPoints, c2, dir, turn2, r, s2);
+		outPoints.Insert(b);
+		return (turn1 + turn2) * Math.DEG2RAD * r + vector.DistanceXZ(leave, join);
+	}
+
+	//! Degrees to turn from one direction to the other, to the right (side 1) or the left (-1), 0..360
+	protected static float TurnBetween(vector from, vector to, int side)
+	{
+		float turn = (to.ToYaw() - from.ToYaw()) * side;
+		while (turn < 0)
+			turn = turn + 360;
+		while (turn >= 359.5)
+			turn = turn - 360;
+		return Math.Max(turn, 0);
+	}
+
+	//! The points inside a curve about c that begins in direction d
+	protected static void AddCurve(notnull array<vector> points, vector c, vector d, float turn, float r, int side)
+	{
+		int steps = Math.Ceil(turn * Math.DEG2RAD * r / 4);
+		float yaw = d.ToYaw();
+		for (int i = 1; i < steps; i++)
+		{
+			float h = (yaw + turn * side * i / steps) * Math.DEG2RAD;
+			points.Insert(c - Vector(Math.Cos(h), 0, -Math.Sin(h)) * (r * side));
+		}
 	}
 
 	//! The path ends on a runway's line-up node coming the wrong way along that runway: turn round there across its

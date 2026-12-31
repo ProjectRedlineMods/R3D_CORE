@@ -22,7 +22,7 @@ enum R3D_EAirAttackPhase
 	SETUP,
 	INBOUND,	//!< to the roll-in point
 	AIM,		//!< on the line to the target
-	OUTBOUND,	//!< after the pull-out, around for the next pass
+	OUTBOUND,	//!< turning onto the attack line, waiting for the final approach leg
 	FLYOVER		//!< unarmed look at the radio grid before the first pass
 }
 
@@ -73,11 +73,23 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 
 	[Attribute("40", UIWidgets.EditBox, "Trigger held: fire while the rounds' predicted impact is within this many metres of the aim point (at most the fire radius)")]
 	float m_fGunFireRadius;
+
+	protected bool m_bGivenTarget;
+	protected vector m_vGivenTarget;
+
+	//! From script: this place on the map is the target, whatever waypoint the attack is started at
+	void SetTargetPosition(vector pos)
+	{
+		m_bGivenTarget = true;
+		m_vGivenTarget = pos;
+	}
+
 	protected int m_iReturnRouteLastIndex;
 	protected int m_iPass;
 	protected float m_fGiveUp;
 	protected float m_fNextGuard;
 	protected float m_fNextDebug;
+	protected float m_fLastAimUpdate;
 	protected bool m_bReleased;
 	protected bool m_bPressed;
 	protected vector m_vSpread;
@@ -85,7 +97,7 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 	protected vector m_vRollIn;
 	protected bool m_bWeaponReady;
 	protected bool m_bRadioCleared;
-	protected bool m_bRadioPrimaryLoaded;
+	protected bool m_bPrimaryLoaded;
 	protected bool m_bFlyover;
 
 	//! Radio options belong to this sortie only. Placed missions keep their configured guard.
@@ -212,7 +224,7 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 					vector rel = run.GetAircraft().GetOrigin() - m_vAim;
 					run.Log(string.Format("Attack around: %1 m along / %2 m beside the attack line from the aim point, %3 km/h, mode %4", Math.Round(vector.Dot(rel, m_vDir)), Math.Round(rel[0] * m_vDir[2] - rel[2] * m_vDir[0]), Math.Round(run.GetAircraft().GetPhysics().GetVelocity().Length() * 3.6), typename.EnumToString(R3D_EAutopilotMode, ap.GetMode())));
 				}
-				// Only test the roll-in plane on the final leg. We start the circuit beyond it.
+				// A turn onto the line may start beyond the roll-in plane. Wait for the final leg.
 				if (ap.GetRouteIndex() >= m_iReturnRouteLastIndex || ap.GetMode() != R3D_EAutopilotMode.ROUTE)
 					UpdateInbound(run, ap);
 				return false;
@@ -235,6 +247,20 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 			run.Log("CAS: flyover, weapons safe");
 			return;
 		}
+		if (!m_bRadio)
+		{
+			IEntity aircraft = run.GetAircraft();
+			float beside = vector.Dot(aircraft.GetOrigin() - m_vRollIn, AttackRight());
+			vector heading = aircraft.GetTransformAxis(2);
+			heading[1] = 0;
+			heading.Normalize();
+			if (Math.AbsFloat(beside) > 300 || vector.Dot(heading, m_vDir) < Math.Cos(10 * Math.DEG2RAD))
+			{
+				array<vector> approach = {};
+				EngageTurnIn(run, run.GetAutopilot(), approach, beside);
+				return;
+			}
+		}
 		run.GetAutopilot().EngageRoute({lineUp, m_vRollIn, m_vAim + Vector(0, m_fRollInHeight, 0)}, Speed(run));
 		m_ePhase = R3D_EAirAttackPhase.INBOUND;
 	}
@@ -256,24 +282,34 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 		ReturnToRollIn(run, ap);
 	}
 
+	protected vector AttackRight()
+	{
+		return Vector(m_vDir[2], 0, -m_vDir[0]);
+	}
+
 	protected void ReturnToRollIn(R3D_AirMissionRun run, R3D_AutopilotComponent ap)
 	{
-		vector side = Vector(m_vDir[2], 0, -m_vDir[0]);
+		vector side = AttackRight();
 		vector outPt = m_vAim + m_vDir * 2000 + side * 1500;
-		vector back = m_vRollIn - m_vDir * 6500 + side * 2500;
-		// Lead the turn by the route's turn-radius allowance. Aiming at the line itself
-		// carries us across it, still banking back right as the dive starts.
-		float lead = Math.Min(ap.TurnRadius(Speed(run)) * 0.4, 1250);
-		vector lineUp = m_vRollIn - m_vDir * 5000 + side * lead;
+		float beside = 2500;
+		vector back = m_vRollIn - m_vDir * 6500 + side * beside;
 		// out at the pull-out height (a point far above would make the autopilot ease its bank), the climb after
 		outPt[1] = Math.Max(run.GetAircraft().GetOrigin()[1], m_vAim[1] + 150);
 		back[1] = m_vAim[1] + m_fRollInHeight;
-		lineUp[1] = back[1];
+		array<vector> returnRoute = {outPt, back};
+		EngageTurnIn(run, ap, returnRoute, beside);
+	}
+
+	protected void EngageTurnIn(R3D_AirMissionRun run, R3D_AutopilotComponent ap, array<vector> route, float beside)
+	{
+		// Lead on the side we approach from. A heading error alone needn't send us further off the line.
+		float lead = Math.Min(ap.TurnRadius(Speed(run)) * 0.4, 1250);
+		route.Insert(m_vRollIn - m_vDir * 5000 + AttackRight() * Math.Clamp(beside, -lead, lead));
 		// Track the bearing to the target through roll-in. Chasing a nearby waypoint
 		// magnifies any remaining cross-track error into a last-second heading change.
-		array<vector> returnRoute = {outPt, back, lineUp, m_vAim + Vector(0, m_fRollInHeight, 0)};
-		m_iReturnRouteLastIndex = returnRoute.Count() - 1;
-		ap.EngageRoute(returnRoute, Speed(run));
+		route.Insert(m_vAim + Vector(0, m_fRollInHeight, 0));
+		m_iReturnRouteLastIndex = route.Count() - 1;
+		ap.EngageRoute(route, Speed(run));
 		m_ePhase = R3D_EAirAttackPhase.OUTBOUND;
 	}
 
@@ -283,7 +319,9 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 	{
 		int wp = run.GetIndex();
 		vector p = run.GetWaypointPos(wp);
-		if (m_iTargetPoint == -2)
+		if (m_bGivenTarget)
+			p = m_vGivenTarget;
+		else if (m_iTargetPoint == -2)
 			p = run.GetMission().GetOrigin();
 		else if (m_iTargetPoint >= 0 && m_iTargetPoint < run.GetMission().CountWaypoints())
 			p = run.GetWaypointPos(m_iTargetPoint);
@@ -312,7 +350,7 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 		else
 		{
 			vector from = run.GetAircraft().GetOrigin();
-			if (m_iTargetPoint == -1 && wp > 0)
+			if (m_iTargetPoint == -1 && wp > 0 && !m_bGivenTarget)
 				from = run.GetWaypointPos(wp - 1);
 			m_vDir = m_vAim - from;
 			m_vDir[1] = 0;
@@ -344,7 +382,10 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 			PickTarget(run, true);
 		if (!CanFlyPass(run))
 		{
-			run.RequestEgress();
+			if (m_bRadio)
+				run.RequestEgress();
+			else
+				m_bWeaponReady = false;	// finish on the next update if the group emptied on approach
 			return;
 		}
 		if (m_bRadio && m_Target)
@@ -360,6 +401,8 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 		m_fNextGuard = 0;
 		m_vBias = vector.Zero;
 		m_vGunOffset = vector.Zero;
+		m_vGunTrim = vector.Zero;
+		m_fLastAimUpdate = run.Now();
 		m_fBurstUntil = 0;
 		m_fNextDebug = 0;
 		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
@@ -381,11 +424,19 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 			m_vAim = GroundAim(run.GetAircraft().GetWorld(), TargetPoint(m_Target) + m_vSpread);
 		bool hitBefore = m_bHitKnown;
 		vector hitWas = m_vHit;
-		float miss = NoseMiss(run.GetAircraft());
-		vector steer = NoseOnAim(run.GetAircraft());
+		float now = run.Now();
+		float miss = NoseMiss(run.GetAircraft(), Math.Clamp(now - m_fLastAimUpdate, 0, 0.5));
+		m_fLastAimUpdate = now;
+		float slant = vector.Distance(run.GetAircraft().GetOrigin(), m_vAim);
+		vector correction = vector.Zero;
 		if (!m_bGunAimed)
-			steer = steer + m_vBias * vector.Distance(run.GetAircraft().GetOrigin(), m_vAim);	// the nose line's slow correction
-		ap.SetAimPoint(steer);
+		{
+			m_vGunTrim = vector.Zero;	// a new solution must settle again
+			correction = m_vBias * slant;
+		}
+		else if (!m_bRadio)
+			correction = m_vGunTrim;
+		ap.SetAimPoint(NoseOnAim(run.GetAircraft()) + correction);
 		bool aiming = ap.GetMode() == R3D_EAutopilotMode.AIM && !ap.IsAimPullingOut();
 		if (!aiming)
 		{
@@ -450,7 +501,6 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 				run.Log("Attack: friendlies near the target, holding fire");
 			m_bGuardHold = hold;
 		}
-		float slant = vector.Distance(run.GetAircraft().GetOrigin(), m_vAim);	// to the target, not the corrected point steered to
 		if (run.Now() >= m_fNextDebug)
 		{
 			m_fNextDebug = run.Now() + 5;
@@ -461,11 +511,15 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 			vector vn = v.Normalized();
 			float dPitch = (Math.Asin(nose[1]) - Math.Asin(vn[1])) * Math.RAD2DEG;
 			float dYaw = SCR_Math.DeltaAngle(vn.ToYaw(), nose.ToYaw());
-			run.Log(string.Format("Attack aim: slant %1 m, path off %2 deg, nose %3 deg up / %4 deg right of the path, nose line meets the ground %5 m from the aim point, aimed %6, rounds predicted %7, steering correction %8 m, %9", Math.Round(slant), off, dPitch, dYaw, Math.Round(miss), ap.IsAimed(m_fAimTolerance), m_bGunAimed, Math.Round(m_vBias.Length() * to.Length()), m_vMissDbg));
+			string source = "nose line";
+			if (m_bGunAimed)
+				source = "predicted impact";
+			string missText = string.Format("%1 miss %2 m", source, Math.Round(miss));
+			run.Log(string.Format("Attack aim: slant %1 m, path off %2 deg, nose %3 deg up / %4 deg right of the path, %5, aimed %6, rounds predicted %7, steering correction %8 m, %9", Math.Round(slant), off, dPitch, dYaw, missText, ap.IsAimed(m_fAimTolerance), m_bGunAimed, Math.Round(correction.Length()), m_vMissDbg));
 		}
 		if (UpdateMissile(run, slant))
 			return false;	// the missile has the trigger this moment
-		if (m_bRadio && !m_bRadioPrimaryLoaded)
+		if (!m_bPrimaryLoaded)
 			return false;
 		bool onTarget = ap.IsAimed(m_fAimTolerance);
 		if (m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD)
@@ -506,7 +560,7 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 				Trigger(run, false);
 				m_bPressed = false;
 			}
-			else if (inWindow && !m_bReleased && GroupReady(run, m_iWeaponGroup))
+			else if (inWindow && !m_bReleased && GroupReady(run, m_iWeaponGroup, m_sStorePrefab))
 			{
 				Trigger(run, true);
 				m_bPressed = true;
@@ -525,17 +579,20 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 
 	protected bool CanFlyPass(R3D_AirMissionRun run)
 	{
-		if (!m_bRadio)
-			return m_eTarget != R3D_EAirAttackTarget.ENEMY_BUILDING;
-		if (!RadioTargetValid(run))
+		if (!m_bRadio && m_eTarget == R3D_EAirAttackTarget.ENEMY_BUILDING)
+			return false;
+		if (m_bRadio && !RadioTargetValid(run))
 		{
 			run.Log("Attack: no matching target, leaving the area");
 			return false;
 		}
-		m_bRadioPrimaryLoaded = GroupLoaded(run, m_iWeaponGroup, m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD);
-		if (m_bRadioPrimaryLoaded || (Vehicle.Cast(m_Target) && MissilesAvailable(run)))
+		m_bPrimaryLoaded = GroupLoaded(run, m_iWeaponGroup, m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD, m_sStorePrefab);
+		if (m_bPrimaryLoaded || MissileTarget(run))
 			return true;
-		run.Log("Attack: no usable ammunition, leaving the area");
+		if (m_bRadio)
+			run.Log("Attack: no usable ammunition, leaving the area");
+		else
+			run.Fail(string.Format("Attack: no matching ammunition in weapon group %1", m_iWeaponGroup));
 		return false;
 	}
 

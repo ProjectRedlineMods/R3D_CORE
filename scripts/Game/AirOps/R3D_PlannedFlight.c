@@ -1,0 +1,1039 @@
+//! AI flights ordered for an aircraft that is already in the world (Arma Reforger), above all by a game master: from where it
+//! is parked it starts up, taxies out, takes off, does its tasks, comes back, lands and taxies to the place it left. The
+//! aircraft stays afterwards. Built on air missions (R3D_AirMissionEntity) and the airfield data. Server only.
+
+enum R3D_EFlightTask
+{
+	FLY_OVER,		//!< a point on the way
+	ORBIT,			//!< circle it for a time
+	ATTACK,			//!< an attack on it or on a target near it
+	DROP_SUPPLIES,
+	DROP_WEAPONS,
+	DROP_TROOPS,
+	TAXI_VIA,		//!< on the ground, before takeoff: taxi over the taxiway point nearest to it
+	TAKEOFF_FROM,	//!< on the ground: take off from the runway end nearest to it
+	PARK			//!< at the end: land at the airfield nearest to it and park there
+}
+
+enum R3D_EFlightState
+{
+	READY,		//!< nothing ordered yet
+	OUTBOUND,	//!< from starting up to the last task
+	RETURNING,	//!< tasks done or called off, on the way home
+	HOME,		//!< parked where it started
+	STOPPED		//!< over, but not at home
+}
+
+//! One thing to do
+class R3D_FlightTask
+{
+	R3D_EFlightTask m_eTask;
+	vector m_vPosition;
+	float m_fHeight;		// metres above the ground there; 0: the aircraft's usual height for it
+	float m_fSpeedKmh;		// 0: the aircraft's usual speed for it
+	float m_fSeconds = 120;	// ORBIT
+	int m_iPasses;			// ATTACK; 0: as the aircraft's profile has it
+	int m_iAttack;			// ATTACK: which of the profile's attacks
+	int m_iTarget = -1;		// ATTACK: R3D_EAirAttackTarget; -1: as the profile has it
+	float m_fHeading = -1;	// ATTACK and drops: direction of the run, degrees; -1: chosen
+	bool m_bDone;
+	int m_iLastWaypoint;	// of the mission flown now
+	R3D_EditableFlightPointComponent m_Point;	// the game master's marker for it
+
+	//! Says how it gets to the runway or where it ends, not something to do in the air
+	bool IsGround()
+	{
+		return m_eTask == R3D_EFlightTask.TAXI_VIA || m_eTask == R3D_EFlightTask.TAKEOFF_FROM || m_eTask == R3D_EFlightTask.PARK;
+	}
+
+	bool IsDrop()
+	{
+		return m_eTask == R3D_EFlightTask.DROP_SUPPLIES || m_eTask == R3D_EFlightTask.DROP_WEAPONS || m_eTask == R3D_EFlightTask.DROP_TROOPS;
+	}
+}
+
+class R3D_PlannedFlight
+{
+	protected static ref array<ref R3D_PlannedFlight> s_aAll = {};
+	protected static int s_iNext;
+
+	protected static const float AIRFIELD_REACH = 1500;	// metres from an airfield's nearest taxi node: further off it is not on it
+	protected static const float FINAL_LENGTH = 9000;	// metres before the runway it is lined up for the landing
+	protected static const float FINAL_HEIGHT = 480;	// metres above it there
+	protected static const float DROP_RUN_IN = 4500;	// metres before a drop zone
+	protected static const float CALL_ROOM = 13000;	// metres from where an aircraft appears to the first place it runs in on
+	protected static const float HOME_REACH = 25;		// metres: parked at home
+	protected static const int HOME_TRIES = 3;
+
+	protected IEntity m_Aircraft;
+	protected R3D_AutopilotComponent m_AP;
+	protected ref R3D_FlightProfile m_Profile;
+	protected R3D_AirMissionEntity m_Mission;
+	protected ref array<ref R3D_FlightTask> m_aTasks = {};
+	protected string m_sAirfield;	// home
+	protected string m_sPlace;		// its taxi node there
+	protected vector m_vHome;
+	protected float m_fHomeHeading;
+	protected string m_sFaction;
+	protected bool m_bAway;			// came from off the map: goes back out and is gone
+	protected bool m_bSpawned;		// just made, in the air
+	protected ref R3D_FlightTask m_Park;	// the PARK task its home was taken from
+	protected string m_sRunway;		// asked for, takeoff; empty: chosen
+	protected R3D_EFlightState m_eState;
+	protected int m_iHomeTries;
+	protected string m_sWhy;		// how it ended
+	protected bool m_bReplan;		// tasks changed: a new route as soon as it is between tasks
+	protected bool m_bRecall;		// called back while it could not turn round yet
+	protected int m_iPlayer;		// who ordered it and hears of it
+	protected ref ScriptInvoker m_OnState = new ScriptInvoker();
+
+	//------------------------------------------------------------------------------------------------
+	static R3D_PlannedFlight Find(IEntity aircraft)
+	{
+		foreach (R3D_PlannedFlight f : s_aAll)
+		{
+			if (aircraft && f.m_Aircraft == aircraft)
+				return f;
+		}
+		return null;
+	}
+
+	//! An aircraft the AI can be ordered to fly
+	static bool CanFly(IEntity aircraft)
+	{
+		return aircraft && aircraft.FindComponent(R3D_AutopilotComponent) && aircraft.FindComponent(ADM_AirplaneInput);
+	}
+
+	//! Server: order a flight. "" when it is on its way, else why not.
+	static string Order(IEntity aircraft, notnull array<ref R3D_FlightTask> tasks, string runway = "", string faction = "", int playerId = 0)
+	{
+		if (!CanFly(aircraft))
+			return "This aircraft has no autopilot";
+		R3D_PlannedFlight flight = FindOrMake(aircraft);
+		if (flight.IsUnderWay())
+			return "It is flying already";
+		foreach (R3D_FlightTask t : tasks)
+			flight.AddTask(t);
+		flight.SetRunway(runway);
+		return flight.Start(playerId, faction);
+	}
+
+	//! Server: an aircraft appears in the air at `from` (off the map, say), does its tasks and leaves the way it came, or
+	//! lands when one of them is PARK. "" when it is on its way, else why not.
+	static string Call(ResourceName prefab, vector from, notnull array<ref R3D_FlightTask> tasks, string faction = "", int loadout = -1, int playerId = 0)
+	{
+		if (!Replication.IsServer())
+			return "Only the server orders flights";
+		Resource res = Resource.Load(prefab);
+		if (tasks.IsEmpty() || !res || !res.IsValid())
+			return "This aircraft cannot be called in";
+		vector dir = tasks[0].m_vPosition - from;
+		dir[1] = 0;
+		// far enough out for a straight run at the first place
+		float room = dir.Length();
+		if (room < CALL_ROOM && (tasks[0].IsDrop() || tasks[0].m_eTask == R3D_EFlightTask.ATTACK))
+		{
+			dir.Normalize();
+			from = from - dir * (CALL_ROOM - room);
+			from[1] = Math.Max(from[1], Ground(from) + 300);
+		}
+		EntitySpawnParams sp = new EntitySpawnParams();
+		sp.TransformMode = ETransformMode.WORLD;
+		Math3D.AnglesToMatrix(Vector(dir.ToYaw(), 0, 0), sp.Transform);
+		sp.Transform[3] = from;
+		IEntity aircraft = GetGame().SpawnEntityPrefab(res, GetGame().GetWorld(), sp);
+		if (!aircraft)
+			return "This aircraft cannot be called in";
+		string why = "This aircraft has no autopilot";
+		if (CanFly(aircraft))
+		{
+			if (loadout >= 0)
+				R3D_AircraftSetup.SetLoadout(aircraft, R3D_FlightProfiles.For(prefab), loadout);
+			R3D_PlannedFlight flight = FindOrMake(aircraft);
+			flight.m_bAway = true;
+			flight.m_bSpawned = true;
+			flight.m_vHome = from;
+			foreach (R3D_FlightTask t : tasks)
+			{
+				flight.AddTask(t);
+				if (t.m_Point)
+					t.m_Point.SetAircraft(aircraft);
+			}
+			why = flight.Start(playerId, faction);
+		}
+		if (!why.IsEmpty())
+		{
+			array<IEntity> crew = {};
+			R3D_AirCrew.Remove(crew, aircraft);
+		}
+		return why;
+	}
+
+	static R3D_PlannedFlight FindOrMake(notnull IEntity aircraft)
+	{
+		R3D_PlannedFlight flight = Find(aircraft);
+		if (flight)
+			return flight;
+		flight = new R3D_PlannedFlight();
+		flight.m_Aircraft = aircraft;
+		s_aAll.Insert(flight);
+		return flight;
+	}
+
+	//! One more thing to do, after the others; also while it flies
+	void AddTask(notnull R3D_FlightTask task)
+	{
+		m_aTasks.Insert(task);
+		m_bReplan = true;
+	}
+
+	//! Its place or settings changed
+	void TaskChanged(notnull R3D_FlightTask task)
+	{
+		if (!task.m_bDone)
+			m_bReplan = true;
+	}
+
+	void RemoveTask(R3D_FlightTask task)
+	{
+		if (!task || !m_aTasks.Contains(task))
+			return;
+		if (!task.m_bDone)
+			m_bReplan = true;
+		m_aTasks.RemoveItem(task);
+	}
+
+	//! Everything not done yet is called off (it goes on with what is added next, or comes home)
+	void ClearTasks()
+	{
+		array<ref R3D_FlightTask> old = m_aTasks;
+		m_aTasks = {};
+		m_bReplan = true;
+		foreach (R3D_FlightTask t : old)
+			RemovePoint(t);
+	}
+
+	protected static void RemovePoint(notnull R3D_FlightTask t)
+	{
+		R3D_EditableFlightPointComponent point = t.m_Point;
+		t.m_Point = null;
+		if (point)
+			point.RemoveMarker();
+	}
+
+	int CountTasksLeft()
+	{
+		int left;
+		foreach (R3D_FlightTask t : m_aTasks)
+		{
+			if (!t.m_bDone && !t.IsGround())
+				left++;
+		}
+		return left;
+	}
+
+	void SetRunway(string runway)
+	{
+		m_sRunway = runway;
+	}
+
+	string GetRunway() { return m_sRunway; }
+
+	//! Server: off it goes with its tasks. "" or why not.
+	string Start(int playerId = 0, string faction = "")
+	{
+		if (!Replication.IsServer())
+			return "Only the server orders flights";
+		if (IsUnderWay())
+			return "It is flying already";
+		m_iPlayer = playerId;
+		string why = Begin(faction);
+		if (!why.IsEmpty())
+			Clear();
+		return why;
+	}
+
+	bool IsUnderWay()
+	{
+		return m_eState == R3D_EFlightState.OUTBOUND || m_eState == R3D_EFlightState.RETURNING;
+	}
+
+	R3D_EFlightState GetState() { return m_eState; }
+	IEntity GetAircraft() { return m_Aircraft; }
+	string GetEndReason() { return m_sWhy; }
+
+	//! (R3D_PlannedFlight flight): the state changed
+	ScriptInvoker GetOnState() { return m_OnState; }
+
+	R3D_AirMissionRun GetRun()
+	{
+		if (m_Mission)
+			return m_Mission.GetRun();
+		return null;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected string Begin(string faction)
+	{
+		if (CountTasksLeft() == 0 && !FindTask(R3D_EFlightTask.PARK))
+			return "Nothing to do";
+		Vehicle vehicle = Vehicle.Cast(m_Aircraft);
+		if (vehicle && vehicle.GetPilot() && SCR_PossessingManagerComponent.GetPlayerIdFromControlledEntity(vehicle.GetPilot()) > 0)
+			return "A player is at the controls";
+		if (IsDestroyed())
+			return "The aircraft is destroyed";
+		m_AP = R3D_AutopilotComponent.Cast(m_Aircraft.FindComponent(R3D_AutopilotComponent));
+		m_Profile = R3D_FlightProfiles.For(R3D_FlightProfiles.PrefabOf(m_Aircraft));
+		m_sFaction = faction;
+		if (m_sFaction.IsEmpty())
+			m_sFaction = SideOf(m_Aircraft);
+		if (m_sFaction.IsEmpty())
+			m_sFaction = m_Profile.m_sFaction;
+		string why;
+		m_Park = null;
+		if (!m_bAway)
+			why = SetHome(m_Aircraft.GetOrigin(), m_Aircraft.GetTransformAxis(2).ToYaw());
+		if (!why.IsEmpty())
+			return why;
+		R3D_AircraftSetup.KeepCrewSeated(m_Aircraft);
+		m_iHomeTries = 0;
+		m_sWhy = "";
+		m_bRecall = false;
+		why = Launch(true);
+		if (!why.IsEmpty())
+			return why;
+		SetState(R3D_EFlightState.OUTBOUND);
+		GetGame().GetCallqueue().Remove(Tick);
+		GetGame().GetCallqueue().CallLater(Tick, 1000, true);
+		return "";
+	}
+
+	protected bool IsDestroyed()
+	{
+		SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.Cast(m_Aircraft.FindComponent(SCR_DamageManagerComponent));
+		return damage && damage.GetState() == EDamageState.DESTROYED;
+	}
+
+	static string SideOf(IEntity aircraft)
+	{
+		SCR_EditableEntityComponent editable = SCR_EditableEntityComponent.GetEditableEntity(aircraft);
+		if (editable && editable.GetFaction())
+			return editable.GetFaction().GetFactionKey();
+		return "";
+	}
+
+	//! The first one of a kind that is not done
+	protected R3D_FlightTask FindTask(R3D_EFlightTask kind)
+	{
+		foreach (R3D_FlightTask t : m_aTasks)
+		{
+			if (!t.m_bDone && t.m_eTask == kind)
+				return t;
+		}
+		return null;
+	}
+
+	//! A PARK task: that is where it comes back to
+	protected string SetPark()
+	{
+		R3D_FlightTask park = FindTask(R3D_EFlightTask.PARK);
+		if (!park || (park == m_Park && vector.DistanceXZ(park.m_vPosition, m_vHome) < 1))
+			return "";
+		R3D_AirfieldData old = R3D_Airfields.Find(m_sAirfield);
+		// its nose the way it stands now, unless the run-in direction of the point says otherwise
+		float heading = park.m_fHeading;
+		if (heading < 0)
+			heading = m_fHomeHeading;
+		vector wasHome = m_vHome;
+		float wasHeading = m_fHomeHeading;
+		string wasField = m_sAirfield;
+		string why = SetHome(park.m_vPosition, heading, true);
+		if (!why.IsEmpty())
+		{
+			m_vHome = wasHome;
+			m_fHomeHeading = wasHeading;
+			m_sAirfield = wasField;
+			GetHomeField();
+			return why;
+		}
+		if (old && old.m_sName != m_sAirfield)
+			old.RemovePlace(m_sPlace);
+		m_Park = park;
+		m_bAway = false;
+		return "";
+	}
+
+	//! This is where it comes back to
+	protected string SetHome(vector pos, float heading, bool moved = false)
+	{
+		R3D_AirfieldData best;
+		float bestDist = AIRFIELD_REACH;
+		foreach (R3D_AirfieldData af : R3D_Airfields.GetAll())
+		{
+			if (!af.m_aTaxiNodes)
+				continue;
+			foreach (R3D_AirfieldTaxiNode n : af.m_aTaxiNodes)
+			{
+				float d = vector.DistanceXZ(n.m_vPosition, pos);
+				if (d >= bestDist)
+					continue;
+				bestDist = d;
+				best = af;
+			}
+		}
+		if (!best)
+		{
+			if (moved)
+				return "There is no airfield at the parking place";
+			return "There is no airfield here that AI aircraft know";
+		}
+		m_sAirfield = best.m_sName;
+		m_vHome = pos;
+		m_fHomeHeading = heading;
+		if (m_sPlace.IsEmpty())
+		{
+			s_iNext++;
+			m_sPlace = "Place " + s_iNext;
+		}
+		best.RemovePlace(m_sPlace);
+		if (!best.AddPlace(m_sPlace, m_vHome, m_fHomeHeading, m_AP.GetSpan(), m_AP.GetGroundTurnRadius()))
+		{
+			if (moved)
+				return "No taxiway leads to the parking place";
+			return "No taxiway leads to where it stands";
+		}
+		if (!m_sRunway.IsEmpty() && !best.FindRunway(m_sRunway))
+			return "No runway " + m_sRunway + " here";
+		return "";
+	}
+
+	//! The airfield with this flight's place in it (the list is made anew when airfield markers come or go)
+	R3D_AirfieldData GetHomeField()
+	{
+		R3D_AirfieldData af = R3D_Airfields.Find(m_sAirfield);
+		if (af && af.FindNode(m_sPlace) < 0)
+			af.AddPlace(m_sPlace, m_vHome, m_fHomeHeading, m_AP.GetSpan(), m_AP.GetGroundTurnRadius());
+		return af;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The route
+
+	protected R3D_AirWaypoint AddPoint(string name, vector pos, float altitude, float speedKmh)
+	{
+		R3D_AirWaypoint wp = new R3D_AirWaypoint();
+		wp.m_sName = name;
+		wp.m_vPosition = m_Mission.CoordToLocal(pos);
+		wp.m_eAltRef = R3D_EAirAltRef.ASL;
+		wp.m_fAltitude = altitude;
+		wp.m_fSpeedKmh = speedKmh;
+		wp.m_aActions = {};
+		m_Mission.m_aWaypoints.Insert(wp);
+		return wp;
+	}
+
+	protected static float Ground(vector p)
+	{
+		return Math.Max(GetGame().GetWorld().GetSurfaceY(p[0], p[2]), 0);
+	}
+
+	//! A mission for what is ahead: all tasks and the way home, or only that. "" when it is flying.
+	protected string Launch(bool withTasks)
+	{
+		RemoveMission();
+		m_bReplan = false;
+		m_Mission = R3D_AirMissionEntity.Cast(GetGame().SpawnEntity(R3D_AirMissionEntity, GetGame().GetWorld()));
+		if (!m_Mission)
+			return "The flight could not be set up";
+		m_Mission.SetName("R3D_Flight_" + m_sPlace);
+		m_Mission.m_sAircraft = R3D_FlightProfiles.PrefabOf(m_Aircraft);
+		m_Mission.m_UseAircraft = m_Aircraft;
+		m_Mission.m_bKeepAircraft = true;
+		m_Mission.m_bDespawnAtEnd = false;
+		m_Mission.m_sFaction = m_sFaction;
+		m_Mission.m_bCrewJoinsFaction = true;
+		m_Mission.m_sCrewPrefab = m_Profile.m_sCrewPrefab;
+		m_Mission.m_fSpeedKmh = m_Profile.m_fSpeedKmh;
+		m_Mission.m_fMaxSeconds = 0;
+		m_Mission.m_fDropOffset = 400;
+		m_Mission.m_eStart = R3D_EAirMissionStart.MANUAL;
+		m_Mission.m_aWaypoints = {};
+
+		vector from = m_Aircraft.GetOrigin();
+		bool ground = from[1] - Ground(from) < 6;
+		m_Mission.m_bStartOnGround = ground;
+		m_Mission.m_bHotStart = m_bSpawned;
+		R3D_AirWaypoint first = AddPoint("Start", from, from[1], 0);
+		R3D_AirfieldData af;
+		if (ground)
+			af = GetFieldAt(from);	// where it leaves from; with a PARK task it comes back to another place
+		if (ground && !af)
+			return "Its airfield is gone";
+		string parkWhy = SetPark();
+		if (!parkWhy.IsEmpty())
+			return parkWhy;
+		vector outward = m_Aircraft.GetTransformAxis(2);
+		if (ground && withTasks)
+		{
+			R3D_AirfieldRunway rwy;
+			R3D_FlightTask position = FindTask(R3D_EFlightTask.TAKEOFF_FROM);
+			AddTaxi(af, first, from);
+			if (position)
+				rwy = RunwayAt(af, position.m_vPosition);
+			else if (!m_sRunway.IsEmpty())
+				rwy = af.FindRunway(m_sRunway);
+			else
+				rwy = af.FindTakeoffRunway(from, outward, m_AP.GetSpan());
+			if (!rwy)
+				return "No way to a runway from where it stands";
+			R3D_AirAction_Takeoff takeoff = new R3D_AirAction_Takeoff();
+			takeoff.m_sAirfield = af.m_sName;
+			takeoff.m_sRunway = rwy.m_sName;
+			first.m_aActions.Insert(takeoff);
+			outward = rwy.GetDir();
+			from = rwy.GetPoint(rwy.m_fLength);
+		}
+		if (withTasks)
+		{
+			foreach (R3D_FlightTask t : m_aTasks)
+			{
+				if (t.m_bDone || t.IsGround())
+					continue;
+				string why = PlanTask(t, from, outward);
+				if (!why.IsEmpty())
+					return why;
+				t.m_iLastWaypoint = m_Mission.m_aWaypoints.Count() - 1;
+				if (ground)
+					Load(t);
+				outward = t.m_vPosition - from;
+				outward[1] = 0;
+				outward.Normalize();
+				from = t.m_vPosition;
+			}
+		}
+		if (ground && !withTasks)
+			first.m_aActions.Insert(TaxiHome());
+		else if (m_bAway)
+			AddLeaving();
+		else if (GetHomeField())
+			AddLanding(GetHomeField(), from);
+		else
+			return "Its airfield is gone";
+		string started = m_Mission.StartMission();
+		if (started.IsEmpty())
+			m_bSpawned = false;
+		return started;
+	}
+
+	//! The airfield it stands on
+	protected R3D_AirfieldData GetFieldAt(vector pos)
+	{
+		R3D_AirfieldData best;
+		float bestDist = AIRFIELD_REACH;
+		foreach (R3D_AirfieldData af : R3D_Airfields.GetAll())
+		{
+			string node = NearestNode(af, pos);
+			if (node.IsEmpty())
+				continue;
+			float d = vector.DistanceXZ(af.GetNodePosition(node), pos);
+			if (d >= bestDist)
+				continue;
+			bestDist = d;
+			best = af;
+		}
+		return best;
+	}
+
+	//! The taxiway point nearest to a place, "" when there is none
+	protected static string NearestNode(notnull R3D_AirfieldData af, vector pos)
+	{
+		string best;
+		float bestDist = 1e12;
+		if (!af.m_aTaxiNodes)
+			return "";
+		foreach (R3D_AirfieldTaxiNode n : af.m_aTaxiNodes)
+		{
+			float d = vector.DistanceXZ(n.m_vPosition, pos);
+			if (n.m_bPlace || d >= bestDist)
+				continue;
+			bestDist = d;
+			best = n.m_sName;
+		}
+		return best;
+	}
+
+	//! The way to the runway a game master laid out
+	protected void AddTaxi(notnull R3D_AirfieldData af, notnull R3D_AirWaypoint start, vector from)
+	{
+		string last = NearestNode(af, from);
+		if (last.IsEmpty() || vector.DistanceXZ(af.GetNodePosition(last), from) > R3D_AutopilotComponent.TAXI_REACH)
+			last = "";
+		foreach (R3D_FlightTask t : m_aTasks)
+		{
+			if (t.m_bDone || t.m_eTask != R3D_EFlightTask.TAXI_VIA)
+				continue;
+			string node = NearestNode(af, t.m_vPosition);
+			if (node.IsEmpty() || node == last)
+				continue;
+			last = node;
+			R3D_AirAction_Taxi taxi = new R3D_AirAction_Taxi();
+			taxi.m_sAirfield = af.m_sName;
+			taxi.m_sNode = node;
+			start.m_aActions.Insert(taxi);
+		}
+	}
+
+	//! The runway direction whose takeoff begins nearest to a place
+	protected static R3D_AirfieldRunway RunwayAt(notnull R3D_AirfieldData af, vector pos)
+	{
+		R3D_AirfieldRunway best;
+		float bestDist = 1e12;
+		foreach (R3D_AirfieldRunway r : af.m_aRunways)
+		{
+			if (!af.FindSpotOfType(R3D_EAirfieldSpot.RUNWAY_HOLD, r.m_sName))
+				continue;
+			float d = vector.DistanceXZ(r.GetPoint(0), pos);
+			if (d >= bestDist)
+				continue;
+			bestDist = d;
+			best = r;
+		}
+		return best;
+	}
+
+	//! Back out to where it came from, and gone
+	protected void AddLeaving()
+	{
+		float altitude = Math.Max(m_vHome[1], Ground(m_vHome) + m_Profile.m_fHeight);
+		AddPoint("Off the map", m_vHome, altitude, 0).m_aActions.Insert(new R3D_AirAction_LeaveMap());
+	}
+
+	protected R3D_AirAction_Taxi TaxiHome()
+	{
+		R3D_AirAction_TaxiHome taxi = new R3D_AirAction_TaxiHome();
+		taxi.m_sAirfield = m_sAirfield;
+		taxi.m_sNode = m_sPlace;
+		taxi.m_Flight = this;
+		return taxi;
+	}
+
+	//! Lined up on the runway nearest to come to that is long enough, land, taxi home, engines off
+	protected void AddLanding(notnull R3D_AirfieldData af, vector from)
+	{
+		R3D_AircraftLandingProfile landing = R3D_AircraftLandingProfile.Get(R3D_FlightProfiles.PrefabOf(m_Aircraft));
+		float mass;
+		if (m_Aircraft.GetPhysics())
+			mass = m_Aircraft.GetPhysics().GetMass();
+		R3D_AirfieldRunway best;
+		float bestCost = 1e12;
+		foreach (R3D_AirfieldRunway r : af.m_aRunways)
+		{
+			if (!r.m_bLanding)
+				continue;
+			float cost = vector.DistanceXZ(from, r.GetPoint(-FINAL_LENGTH));
+			if (landing && landing.PredictStop(mass, r.m_fLength, r.m_fTouchdownAlong) > r.m_fLength)
+				cost += 100000;	// only when no other is longer
+			if (cost >= bestCost)
+				continue;
+			bestCost = cost;
+			best = r;
+		}
+		if (!best)
+			return;
+		vector entry = best.GetPoint(-FINAL_LENGTH);
+		float altitude = Math.Max(Ground(best.GetPoint(0)) + FINAL_HEIGHT, Ground(entry) + 200);
+		R3D_AirWaypoint wp = AddPoint("Landing", entry, altitude, 0);
+		R3D_AirAction_Land land = new R3D_AirAction_Land();
+		land.m_sAirfield = m_sAirfield;
+		land.m_sRunway = best.m_sName;
+		land.m_fTimeout = 900;	// an object made in script does not get its attributes' defaults
+		wp.m_aActions.Insert(land);
+		wp.m_aActions.Insert(TaxiHome());
+		R3D_AirAction_Engines engines = new R3D_AirAction_Engines();
+		engines.m_bOn = false;
+		wp.m_aActions.Insert(engines);
+	}
+
+	//! `from`: where it comes from; `outward`: the way it flies there
+	protected string PlanTask(notnull R3D_FlightTask t, vector from, vector outward)
+	{
+		float height = t.m_fHeight;
+		if (height <= 0)
+			height = m_Profile.m_fHeight;
+		vector p = t.m_vPosition;
+		float altitude = Ground(p) + height;
+		switch (t.m_eTask)
+		{
+			case R3D_EFlightTask.FLY_OVER:
+				AddPoint("Point", p, altitude, t.m_fSpeedKmh);
+				return "";
+			case R3D_EFlightTask.ORBIT:
+				R3D_AirAction_Orbit orbit = new R3D_AirAction_Orbit();
+				orbit.m_fSeconds = t.m_fSeconds;
+				AddPoint("Orbit", p, altitude, t.m_fSpeedKmh).m_aActions.Insert(orbit);
+				return "";
+			case R3D_EFlightTask.ATTACK:
+				return AddAttack(t, from, outward);
+		}
+		return AddDrop(t, from, outward);
+	}
+
+	//! What a drop takes along, put aboard when it starts from the ground
+	protected void Load(notnull R3D_FlightTask t)
+	{
+		switch (t.m_eTask)
+		{
+			case R3D_EFlightTask.DROP_SUPPLIES:
+				m_Mission.m_sCargoPrefab = R3D_AirDropCatalog.PalletFor(m_sFaction, false);
+				break;
+			case R3D_EFlightTask.DROP_WEAPONS:
+				m_Mission.m_sCargoPrefab = R3D_AirDropCatalog.PalletFor(m_sFaction, true);
+				break;
+			case R3D_EFlightTask.DROP_TROOPS:
+				R3D_AirDropFaction side = R3D_AirDropCatalog.Find(m_sFaction);
+				if (side)
+					m_Mission.m_sTroopGroup = side.m_sSquad;
+				m_Mission.m_iTroops = 8;
+				break;
+		}
+	}
+
+	//! In low with the ramp open, over the place, out and up again
+	protected string AddDrop(notnull R3D_FlightTask t, vector from, vector outward)
+	{
+		if (m_Profile.m_fDropSpeedKmh <= 0 || !m_Aircraft.FindComponent(R3D_ParatroopDropComponent))
+			return "This aircraft drops no cargo or paratroopers";
+		if (t.m_eTask == R3D_EFlightTask.DROP_TROOPS && !R3D_AirDropCatalog.Find(m_sFaction))
+			return "No paratroop squad set for its faction";
+		float height = t.m_fHeight;
+		if (height <= 0)
+			height = m_Profile.m_fDropHeight;
+		float speed = t.m_fSpeedKmh;
+		if (speed <= 0)
+			speed = m_Profile.m_fDropSpeedKmh;
+		vector p = t.m_vPosition;
+		float altitude = Ground(p) + height;
+		vector dir = RunDirection(t, from, outward, DROP_RUN_IN + 1500);
+
+		vector runIn = p - dir * DROP_RUN_IN;
+		R3D_AirWaypoint wp = AddRunStart("Run-in", runIn, dir, from, Math.Max(altitude, Ground(runIn) + 150), speed);
+		R3D_AirAction_SetFlaps flaps = new R3D_AirAction_SetFlaps();
+		flaps.m_fLever = 0.5;
+		wp.m_aActions.Insert(flaps);
+		R3D_AirAction_SetRamp ramp = new R3D_AirAction_SetRamp();
+		ramp.m_bOpen = true;
+		wp.m_aActions.Insert(ramp);
+		R3D_AirAction_JumpLight light = new R3D_AirAction_JumpLight();
+		light.m_eLight = R3D_EJumpLight.RED;
+		wp.m_aActions.Insert(light);
+
+		wp = AddPoint("Drop zone", p - dir * 150, altitude, speed);
+		if (t.m_eTask == R3D_EFlightTask.DROP_TROOPS)
+			wp.m_aActions.Insert(new R3D_AirAction_Paradrop());
+		else
+			wp.m_aActions.Insert(new R3D_AirAction_DropCargo());
+
+		vector clear = p + dir * 2500;
+		wp = AddPoint("Clear", clear, Math.Max(altitude, Ground(clear) + 150) + 100, m_Profile.m_fSpeedKmh);
+		light = new R3D_AirAction_JumpLight();
+		light.m_eLight = R3D_EJumpLight.OFF;
+		wp.m_aActions.Insert(light);
+		ramp = new R3D_AirAction_SetRamp();
+		ramp.m_bOpen = false;
+		wp.m_aActions.Insert(ramp);
+		flaps = new R3D_AirAction_SetFlaps();
+		flaps.m_fLever = 0;
+		wp.m_aActions.Insert(flaps);
+		return "";
+	}
+
+	//! The point a run along dir begins at. Unless it comes that way already, the aircraft gets on the line of the run well
+	//! before it: a full turn's room beside the line when it flies the other way, and one and a half turn radii to settle.
+	protected R3D_AirWaypoint AddRunStart(string name, vector start, vector dir, vector from, float altitude, float speedKmh)
+	{
+		vector come = start - from;
+		come[1] = 0;
+		float room = come.Length();
+		come.Normalize();
+		float along = vector.Dot(come, dir);
+		float fly = speedKmh;
+		if (fly <= 0)
+			fly = m_Profile.m_fSpeedKmh;
+		float radius = m_AP.TurnRadius(fly);
+		if (along > 0.85 && room > radius)
+			return AddPoint(name, start, altitude, speedKmh);
+		vector line = start - dir * (radius * 1.5);
+		if (along < 0.3)
+		{
+			vector side = Vector(dir[2], 0, -dir[0]);
+			if (vector.Dot(side, from - start) < 0)
+				side = -side;
+			// out beside the line, round, and onto it
+			AddPoint("Out", line + side * (radius * 2), altitude, speedKmh);
+			AddPoint("Round", line - dir * radius + side * radius, altitude, speedKmh);
+		}
+		AddPoint("Line", line, altitude, speedKmh);
+		return AddPoint(name, start, altitude, speedKmh);
+	}
+
+	//! The way a run at a place is flown: as asked, else on from where it comes from, else (that is too near) back at it
+	//! after flying out the way it goes
+	protected static vector RunDirection(notnull R3D_FlightTask t, vector from, vector outward, float room)
+	{
+		if (t.m_fHeading >= 0)
+			return Vector(Math.Sin(t.m_fHeading * Math.DEG2RAD), 0, Math.Cos(t.m_fHeading * Math.DEG2RAD));
+		vector dir = t.m_vPosition - from;
+		dir[1] = 0;
+		if (dir.Length() > room)
+			return dir.Normalized();
+		dir = -outward;
+		dir[1] = 0;
+		return dir.Normalized();
+	}
+
+	protected string AddAttack(notnull R3D_FlightTask t, vector from, vector outward)
+	{
+		// a copy of its own: an attack keeps what happens during the run
+		R3D_FlightProfile profile = R3D_FlightProfiles.For(R3D_FlightProfiles.PrefabOf(m_Aircraft));
+		if (!profile.m_aAttacks || profile.m_aAttacks.IsEmpty())
+			return "This aircraft has no attack set up";
+		int which = Math.ClampInt(t.m_iAttack, 0, profile.m_aAttacks.Count() - 1);
+		R3D_AirAction_Attack attack = profile.m_aAttacks[which].m_Attack;
+		if (!attack)
+			return "This attack is not set up";
+		float runIn = attack.m_fRollInDistance + 5500;	// before the point the attack itself lines up at (5 km before the roll-in)
+		vector dir = RunDirection(t, from, outward, runIn * 0.6);
+		attack.m_fHeading = dir.ToYaw();
+		if (attack.m_fHeading < 0)
+			attack.m_fHeading = attack.m_fHeading + 360;
+		attack.SetTargetPosition(t.m_vPosition);
+		if (t.m_iPasses > 0)
+			attack.m_iPasses = t.m_iPasses;
+		if (t.m_iTarget >= 0)
+			attack.m_eTarget = t.m_iTarget;
+		vector ip = t.m_vPosition - dir * runIn;
+		float altitude = Math.Max(Ground(t.m_vPosition) + attack.m_fRollInHeight, Ground(ip) + 300);
+		AddRunStart("Attack", ip, dir, from, altitude, t.m_fSpeedKmh).m_aActions.Insert(attack);
+		return "";
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Call it off: it comes home (or taxies back, if it is still on the ground)
+	void Recall()
+	{
+		ClearTasks();
+		if (m_eState == R3D_EFlightState.OUTBOUND)
+			m_bRecall = true;
+	}
+
+	//! It can be given another way now: between tasks in the air, or on the way to the runway when called back
+	protected bool CanTurn(notnull R3D_AirMissionRun run)
+	{
+		R3D_EAutopilotMode mode = m_AP.GetMode();
+		if (m_bRecall)
+			return mode == R3D_EAutopilotMode.TAXI || mode == R3D_EAutopilotMode.ROUTE || mode == R3D_EAutopilotMode.ORBIT;
+		return run.IsOnLeg() && mode == R3D_EAutopilotMode.ROUTE;
+	}
+
+	protected void GoHome()
+	{
+		m_bRecall = false;
+		m_iHomeTries++;
+		string why = Launch(false);
+		if (why.IsEmpty())
+			SetState(R3D_EFlightState.RETURNING);
+		else
+			End(R3D_EFlightState.STOPPED, why);
+	}
+
+	protected void Tick()
+	{
+		if (!IsUnderWay())
+			return;
+		if (!m_Aircraft || !m_AP)
+		{
+			if (m_bAway && m_eState == R3D_EFlightState.RETURNING)
+				End(R3D_EFlightState.HOME, "");
+			else
+				End(R3D_EFlightState.STOPPED, "The aircraft is gone");
+			return;
+		}
+		R3D_AirMissionRun run = GetRun();
+		if (run && !run.IsOver())
+		{
+			NoteDone(run.GetIndex());
+			if ((m_bReplan || m_bRecall) && CanTurn(run))
+			{
+				run.Finish("new orders", false);
+				if (m_bRecall || CountTasksLeft() == 0)
+				{
+					GoHome();
+					return;
+				}
+				string why = Launch(true);
+				if (why.IsEmpty())
+				{
+					SetState(R3D_EFlightState.OUTBOUND);
+					return;
+				}
+				Tell(why);
+				ClearTasks();
+				GoHome();
+				return;
+			}
+			if (m_eState == R3D_EFlightState.OUTBOUND && CountTasksLeft() == 0)
+				SetState(R3D_EFlightState.RETURNING);
+			return;
+		}
+		if (IsDestroyed())
+		{
+			End(R3D_EFlightState.STOPPED, "The aircraft was destroyed");
+			return;
+		}
+		vector p = m_Aircraft.GetOrigin();
+		bool airborne = p[1] - Ground(p) > 6;
+		if (!airborne && vector.DistanceXZ(p, m_vHome) < HOME_REACH)
+		{
+			End(R3D_EFlightState.HOME, "");
+			return;
+		}
+		if (airborne && m_iHomeTries < HOME_TRIES)
+		{
+			GoHome();
+			return;
+		}
+		End(R3D_EFlightState.STOPPED, "It could not come back to where it was parked");
+	}
+
+	//! Tasks behind it
+	protected void NoteDone(int waypoint)
+	{
+		foreach (R3D_FlightTask t : m_aTasks)
+		{
+			if (t.m_bDone || t.m_iLastWaypoint <= 0 || waypoint <= t.m_iLastWaypoint)
+				continue;
+			t.m_bDone = true;
+			if (t.m_eTask == R3D_EFlightTask.DROP_TROOPS && GetRun())
+			{
+				array<IEntity> troops = {};
+				GetRun().GetTroops(troops);
+				GetGame().GetCallqueue().CallLater(FormUp, 3000, false, m_Mission.m_sTroopGroup, t.m_vPosition, troops, m_Aircraft, 60);
+			}
+			RemovePoint(t);
+		}
+		if (waypoint < 1)
+			return;
+		foreach (R3D_FlightTask g : m_aTasks)
+		{
+			if (g.m_bDone || !g.IsGround() || g.m_eTask == R3D_EFlightTask.PARK)
+				continue;
+			g.m_bDone = true;	// it is off the ground
+			RemovePoint(g);
+		}
+	}
+
+	//! The paratroopers: once they are down they are a squad and hold the drop zone. The flight may be over by then.
+	protected static void FormUp(ResourceName squad, vector place, array<IEntity> troops, IEntity aircraft, int triesLeft)
+	{
+		R3D_ParatroopDropComponent drop;
+		if (aircraft)
+			drop = R3D_ParatroopDropComponent.Cast(aircraft.FindComponent(R3D_ParatroopDropComponent));
+		bool down = true;
+		foreach (IEntity who : troops)
+		{
+			if (who && !(drop && drop.IsPassenger(who)) && who.GetOrigin()[1] - Ground(who.GetOrigin()) > 3)
+				down = false;
+		}
+		if (!down && triesLeft > 0)
+		{
+			GetGame().GetCallqueue().CallLater(FormUp, 3000, false, squad, place, troops, aircraft, triesLeft - 1);
+			return;
+		}
+		R3D_AirDropFlight.FormSquad(squad, place, troops, drop);
+	}
+
+	protected void Tell(string text)
+	{
+		if (m_iPlayer > 0 && m_Profile)
+			R3D_AirResupplySystem.NotifyPlayer(m_iPlayer, m_Profile.m_sDisplayName + ": " + text);
+	}
+
+	protected void End(R3D_EFlightState state, string why)
+	{
+		m_sWhy = why;
+		GetGame().GetCallqueue().Remove(Tick);
+		Print(string.Format("R3D_PlannedFlight: %1 over, %2 %3", m_sPlace, typename.EnumToString(R3D_EFlightState, state), why), LogLevel.NORMAL);
+		if (state == R3D_EFlightState.HOME && m_bAway)
+			Tell("done, it has left the area");
+		else if (state == R3D_EFlightState.HOME)
+			Tell("back at its parking place");
+		else
+			Tell(why);
+		SetState(state);
+		// ordered on while it was landing
+		if (state == R3D_EFlightState.HOME && m_Aircraft && CountTasksLeft() > 0)
+		{
+			why = Start(m_iPlayer, m_sFaction);
+			if (!why.IsEmpty())
+				Tell(why);
+			return;
+		}
+		Clear();
+	}
+
+	protected void SetState(R3D_EFlightState state)
+	{
+		if (m_eState == state)
+			return;
+		m_eState = state;
+		m_OnState.Invoke(this);
+	}
+
+	protected void RemoveMission()
+	{
+		if (m_Mission)
+			SCR_EntityHelper.DeleteEntityAndChildren(m_Mission);
+		m_Mission = null;
+	}
+
+	//! No tasks, no mission; its place at the airfield is free again
+	protected void Clear()
+	{
+		RemoveMission();
+		ClearTasks();
+		m_bReplan = false;
+		m_bRecall = false;
+		R3D_AirfieldData af = R3D_Airfields.Find(m_sAirfield);
+		if (af)
+			af.RemovePlace(m_sPlace);
+		s_aAll.RemoveItem(this);
+	}
+}
+
+//! Back where it came in from: aircraft and crew are gone
+class R3D_AirAction_LeaveMap : R3D_AirAction_Despawn
+{
+	override void Begin(R3D_AirMissionRun run)
+	{
+		run.ReleaseAircraft();
+		super.Begin(run);
+	}
+}
+
+//! Back to the place a planned flight left
+class R3D_AirAction_TaxiHome : R3D_AirAction_Taxi
+{
+	R3D_PlannedFlight m_Flight;
+
+	override string GetNode(notnull R3D_AirfieldData af)
+	{
+		if (m_Flight)
+			m_Flight.GetHomeField();	// its place is in the airfield again if that was made anew
+		return m_sNode;
+	}
+
+	override string Describe()
+	{
+		return "Taxi home";
+	}
+}

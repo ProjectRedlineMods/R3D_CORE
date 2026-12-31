@@ -89,6 +89,8 @@ class R3D_AirfieldTaxiNode
 
 	[Attribute(UIWidgets.EditBox, desc: "Points reachable in a straight line from here (links work both ways, so naming one end is enough)")]
 	ref array<string> m_aLinks;
+
+	bool m_bPlace;	//!< added by R3D_AirfieldData.AddPlace: an aircraft may stand there, so only that aircraft's way leads over it
 }
 
 enum R3D_EAirfieldSpot
@@ -404,6 +406,8 @@ class R3D_AirfieldData
 			if (best < 0 || dist[best] >= 1e12)
 				break;
 			done[best] = true;
+			if (m_aTaxiNodes[best].m_bPlace && best != target)
+				continue;	// no way through an aircraft's own place
 			for (int o = 0; o < count; o++)
 			{
 				if (done[o] || onRunway[o] || !Linked(best, o) || !LinkFits(best, o, span))
@@ -674,6 +678,74 @@ class R3D_AirfieldData
 		return null;
 	}
 
+	static const float PLACE_JOIN_SLACK = 60;	//!< a place is joined to nodes up to this much further away than its nearest one
+
+	//! While the game runs: a place an aircraft stands on becomes a parking spot with a taxi node of this name, joined to the
+	//! nodes near it (over the tarmac where there is any, off the runway where there is a choice). False: no taxi network.
+	bool AddPlace(string name, vector pos, float heading, float span = 0, float turnRadius = 12)
+	{
+		if (!m_aTaxiNodes || m_aTaxiNodes.IsEmpty() || FindNode(name) >= 0)
+			return FindNode(name) >= 0;
+		R3D_AirfieldTaxiNode place = new R3D_AirfieldTaxiNode();
+		place.m_sName = name;
+		place.m_vPosition = pos;
+		place.m_bPlace = true;
+		place.m_aLinks = {};
+		bool onRunway = IsOnRunway(pos);
+		// first over the tarmac and off the runway, then with less asked of the way
+		for (int pass = 0; pass < 4 && place.m_aLinks.IsEmpty(); pass++)
+		{
+			bool paved = pass == 0 || pass == 1;
+			bool offRunway = !onRunway && (pass == 0 || pass == 2);
+			if (paved && !HasPavedAreas())
+				continue;
+			float nearest = 1e12;
+			array<float> dist = {};
+			foreach (R3D_AirfieldTaxiNode n : m_aTaxiNodes)
+			{
+				float d = vector.DistanceXZ(n.m_vPosition, pos);
+				if (n.m_bPlace || (offRunway && IsOnRunway(n.m_vPosition)) || (paved && !IsPavedLine(pos, n.m_vPosition)) || !JoinFits(pos, n.m_vPosition, span))
+					d = 1e12;
+				dist.Insert(d);
+				nearest = Math.Min(nearest, d);
+			}
+			if (nearest >= 1e12)
+				continue;
+			foreach (int i, R3D_AirfieldTaxiNode near : m_aTaxiNodes)
+			{
+				// over the grass only the one way, the shortest
+				if (dist[i] <= nearest || (paved && dist[i] <= nearest + PLACE_JOIN_SLACK))
+					place.m_aLinks.Insert(near.m_sName);
+			}
+		}
+		if (place.m_aLinks.IsEmpty())
+			return false;
+		m_aTaxiNodes.Insert(place);
+		if (!m_aSpots)
+			m_aSpots = {};
+		R3D_AirfieldSpot spot = new R3D_AirfieldSpot();
+		spot.m_sName = name;
+		spot.m_eType = R3D_EAirfieldSpot.PARKING;
+		spot.m_sNode = name;
+		spot.m_fHeading = heading;
+		if (spot.m_fHeading < 0)
+			spot.m_fHeading = spot.m_fHeading + 360;
+		spot.m_fTurnRoom = Math.Max(turnRadius, 12) + 4;
+		m_aSpots.Insert(spot);
+		return true;
+	}
+
+	//! Takes a place added by AddPlace away again
+	void RemovePlace(string name)
+	{
+		int node = FindNode(name);
+		if (node >= 0)
+			m_aTaxiNodes.RemoveOrdered(node);
+		R3D_AirfieldSpot spot = FindSpot(name);
+		if (spot)
+			m_aSpots.RemoveItemOrdered(spot);
+	}
+
 	int FindNode(string name)
 	{
 		if (!m_aTaxiNodes)
@@ -714,7 +786,7 @@ class R3D_AirfieldData
 			join[1] = 0;
 			vector leg = join - here;
 			float length = leg.Length();
-			if (length < 10 || vector.Dot(leg.Normalized(), fwd) < 0.7 || !IsPavedLine(here, join) || !JoinFits(here, join, span))
+			if ((n.m_bPlace && n.m_sName != targetNode) || length < 10 || vector.Dot(leg.Normalized(), fwd) < 0.7 || !IsPavedLine(here, join) || !JoinFits(here, join, span))
 				continue;
 			array<vector> way = {};
 			if (n.m_sName != targetNode && !FindTaxiPath(join, leg, targetNode, way, span))
@@ -774,7 +846,7 @@ class R3D_AirfieldData
 		float best = 1e12;
 		foreach (int o, R3D_AirfieldTaxiNode next : m_aTaxiNodes)
 		{
-			if (o == at || !Linked(at, o) || !LinkFits(at, o, span))
+			if (o == at || !Linked(at, o) || !LinkFits(at, o, span) || (next.m_bPlace && next.m_sName != targetNode))
 				continue;
 			vector leg = next.m_vPosition - here;
 			leg[1] = 0;
@@ -851,6 +923,8 @@ class R3D_AirfieldData
 			if (best < 0 || dist[best] >= 1e12)
 				break;
 			done[best] = true;
+			if (m_aTaxiNodes[best].m_bPlace && best != target)
+				continue;	// no way through an aircraft's own place
 			for (int o = 0; o < count; o++)
 			{
 				if (done[o] || o == avoided || !Linked(best, o) || !LinkFits(best, o, span))
@@ -867,6 +941,15 @@ class R3D_AirfieldData
 			}
 		}
 
+		// another aircraft's place is no point to join at
+		array<bool> taken = {};
+		for (int tn = 0; tn < count; tn++)
+		{
+			taken.Insert(m_aTaxiNodes[tn].m_bPlace && tn != target && vector.DistanceXZ(m_aTaxiNodes[tn].m_vPosition, from) > 15);
+			if (taken[tn])
+				dist[tn] = 1e12;
+		}
+
 		// where to join the network: one of the nodes close by (the nearest, or up to JOIN_SLACK metres further), never
 		// a far one straight across the grass
 		vector fwd = forward;
@@ -876,7 +959,8 @@ class R3D_AirfieldData
 		float nearestAny = 1e12;	// ... of all nodes, also those with no way to the target
 		for (int n = 0; n < count; n++)
 		{
-			nearestAny = Math.Min(nearestAny, vector.DistanceXZ(m_aTaxiNodes[n].m_vPosition, from));
+			if (!taken[n])
+				nearestAny = Math.Min(nearestAny, vector.DistanceXZ(m_aTaxiNodes[n].m_vPosition, from));
 			if (dist[n] < 1e12)
 				nearest = Math.Min(nearest, vector.DistanceXZ(m_aTaxiNodes[n].m_vPosition, from));
 		}
