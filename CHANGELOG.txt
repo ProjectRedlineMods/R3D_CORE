@@ -4,6 +4,7 @@ Added: Airdrop platforms for vehicles, with lashings that fit the vehicle on the
 Added: Weapons drop on the VF-17 panel, a pallet with the faction's arsenal and resupply, see docs/AIR_DROP_REQUESTS.md
 Changed: New supply pallets with crates and netting, which keep the supplies themselves after landing; slings, risers and harness are joined from the load to the canopy, heavy loads hang on several canopies, and loads roll out over the ramp
 Fixed: Supplies on a dropped pallet can be used by arsenals and loaded by trucks
+Fixed: Light switches show what the crew chose while the gear or the covert switch holds the lights off, so using one no longer does the opposite of what it says (R3D_LightInterlockComponent)
 Added: Radar for aircraft (R3D_AirRadarComponent): finds other aircraft, shows them to both pilots on a cockpit screen, can track and lock one, and is heard by their warning receivers. Each aircraft mod adds its own, see docs/RADAR.md
 Added: Cockpit screens can show rain and the game's own map around the aircraft, with a range for each screen and page (R3D_AirRadarScreenComponent, R3D_MapScreenComponent, R3D_MFDRangeAction), see docs/RADAR.md
 Added: Flare key, left Ctrl + left mouse button with the decoy mode on manual, for every aircraft with decoy flares; it never fires the weapon and a short Ctrl does not move the throttle. In the key binding menu and the controls popup, see docs/COCKPIT_SYSTEMS.md
@@ -13,6 +14,7 @@ Added: Controls popup (R3D_ControlsHintComponent): the first time a player flies
 Added: Nose trim on left Alt + mouse wheel for all airplanes, and trim reset on left Alt + middle mouse button beside the [ key; zoom and prompts don't react to the wheel while the trim modifier is held. Alt + stick keys still trim
 Added: Control panel close-ups (R3D_OpenPanelAction): one prompt per cockpit panel opens a straight-on picture with all its switches, see docs/CONTROL_PANELS.md
 Added: m_fCameraNear on R3D_OpenPanelAction, so that levers moving in front of a panel are left out of its close-up
+Fixed: multiplayer with a player flying: the server kept ramps, doors, canopies and cabin switches at 0 instead of where they were set, so a closed cargo ramp hung open on the server, hit the runway on takeoff and damaged the aircraft
 Fixed: multiplayer with a player flying: display brightness, wipers and head-up display stow switches step from the value last set (the server's own copy of the signal goes back to 0)
 Fixed: script error on every frame when an aircraft is destroyed with its wipers running; rain drops and wipers now end with the aircraft
 Added: R3D_MovingPartSoundComponent, sounds for moving ramps, doors and canopies that start and stop with the part; each aircraft names its own sound events
