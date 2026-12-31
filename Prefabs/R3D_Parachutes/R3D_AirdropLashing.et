@@ -1,0 +1,10 @@
+GenericEntity {
+ ID "A52784F18FA9E6E8"
+ components {
+  MeshObject "{D5D635F00EA54DAC}" {
+   Object "{5F3833ECFB37E5C3}Assets/R3D_Parachutes/R3D_AirdropPlatform/R3D_AirdropLashing.xob"
+  }
+  Hierarchy "{BA56F7F90DF28CF1}" {
+  }
+ }
+}

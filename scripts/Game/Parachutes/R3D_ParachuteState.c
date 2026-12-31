@@ -95,17 +95,17 @@ class R3D_ParachuteState : ScriptGameComponent
 		Replication.BumpMe();
 	}
 
-	//! Cargo: the canopy sits on top of its load, centred. Every machine sets this itself once the canopy is attached
+	//! Cargo: the canopy sits on top of its load, centred (one with slings: see R3D_ParachuteCloth). Every machine sets this itself once the canopy is attached
 	//! there: the attachment replicates but kept, on each other machine, wherever the canopy happened to be against its
 	//! copy of the load at that moment (the load drawn a little behind, so the canopy rode ahead of it all the way down).
 	protected bool m_bPlacedOnLoad;
 	protected void PlaceOnLoad(IEntity load)
 	{
 		IEntity canopy = GetOwner();
-		vector mins, maxs;
-		load.GetBounds(mins, maxs);
 		vector local[4];
 		Math3D.MatrixIdentity4(local);
+		vector mins, maxs;
+		load.GetBounds(mins, maxs);
 		local[3] = Vector(0, maxs[1], 0);
 		canopy.SetLocalTransform(local);
 		canopy.Update();

@@ -1,0 +1,16 @@
+GenericEntity {
+ ID "311454ACBBE1ADA2"
+ components {
+  MeshObject "{88D68758AC465D39}" {
+   Object "{CA3167AF7D555DB3}Assets/R3D_Parachutes/R3D_Parachute_G12/R3D_Parachute_G12.xob"
+  }
+  Hierarchy "{DA618A7E9112BD8B}" {
+  }
+  BaseItemAnimationComponent "{A43DDCDCDC20C634}" {
+   AnimGraph "{967CA6802A19C2BD}Assets/R3D_Parachutes/workspace/R3D_Canopy.agr"
+   AnimInstance "{B0C51B23751960A1}Assets/R3D_Parachutes/workspace/R3D_Parachute_G12.asi"
+   AlwaysActive 1
+   StartNode "MasterControl"
+  }
+ }
+}

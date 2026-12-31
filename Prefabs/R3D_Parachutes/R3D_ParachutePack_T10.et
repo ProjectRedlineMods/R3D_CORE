@@ -1,0 +1,48 @@
+GenericEntity : "{93690AE7A4BAD926}Prefabs/Characters/Core/Vest_Base.et" {
+ ID "A584ADB8B142E46A"
+ components {
+  MeshObject "{5312D798A817A294}" {
+   Object "{9EF8153B7A17204A}Assets/R3D_Parachutes/R3D_JumperHarness/R3D_ParachutePack_T10_item.xob"
+  }
+  RigidBody "{5312D798AF7A9E28}" {
+   Mass 18
+   ModelGeometry 1
+  }
+  InventoryItemComponent "{D45DAFCF5608A1CC}" {
+   Attributes SCR_ItemAttributeCollection "{F4A7BD8C8A6BC741}" {
+    ItemDisplayName UIInfo "{D970E86A77C4B758}" {
+     Name "#R3D-UI_ParachutePack_T10"
+     Description "#R3D-UI_ParachutePack_Description"
+    }
+    ItemPhysAttributes ItemPhysicalAttributes "{83342578882EFBB4}" {
+     Weight 18
+     SizeSetupStrategy Volume
+     ItemVolume 60000
+    }
+    CustomAttributes {
+     PreviewRenderAttributes "{139F0F0DEBCD3B8F}" {
+      CameraOrbitAngles 25 -25 180
+      CameraDistanceToItem 4
+      FOV 12
+     }
+    }
+    m_Size SLOT_2x2
+    m_bRefundable 0
+   }
+  }
+  BaseLoadoutClothComponent "{5312D798A71DFBB1}" {
+   AreaType R3D_LoadoutParachuteArea "{7FA1F09FFA01A1A9}" {
+   }
+   WornModel "{85CA929AD251EA6A}Assets/R3D_Parachutes/R3D_JumperHarness/R3D_ParachutePack_T10.xob"
+   ItemModel "{9EF8153B7A17204A}Assets/R3D_Parachutes/R3D_JumperHarness/R3D_ParachutePack_T10_item.xob"
+   VisibleInVehicle 1
+   DepthBack 0.2
+   DepthFront 0.12
+  }
+  R3D_ParachutePackComponent "{958E8E38097827FF}" {
+   m_sCanopy "{C5FF185AFD9DFF1A}Prefabs/R3D_Parachutes/R3D_Parachute_T10.et"
+   m_sStraps "{D71549DEB06D4728}Assets/R3D_Parachutes/R3D_JumperHarness/R3D_JumperRuckStraps_T10.xob"
+   m_sRadioCase "{9221CB9EDEA4AD92}Assets/R3D_Parachutes/R3D_JumperHarness/R3D_RadioCase_US.xob"
+  }
+ }
+}

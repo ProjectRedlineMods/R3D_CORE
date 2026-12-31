@@ -46,7 +46,7 @@ and the leg into Land is within 60 degrees of the runway heading.
 | Orbit | circle the waypoint (radius 0: twice the turn radius) | seconds passed |
 | Wait | hold heading and altitude | seconds passed |
 | JumpLight | jump light OFF / RED / GREEN | at once |
-| DropCargo | release the cargo in the hold | at once |
+| DropCargo | the cargo in the hold rolls out and is let go; first at its waypoint, it starts early enough to leave the ramp there | when it has left |
 | Paradrop | green light: every passenger jumps | the stick is out (30 s cap) |
 | Land | land on an airfield runway (tried twice if called off) | stopped on the runway |
 | Taxi | taxi to an airfield taxi node or spot (e.g. Supply dump) | arrived |

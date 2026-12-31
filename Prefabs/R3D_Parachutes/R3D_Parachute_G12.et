@@ -18,7 +18,10 @@ GenericEntity {
    m_fCollapseTime 3
    m_fRemoveDelay 2
    m_fCollapseGround 0
-   m_fLandHeight 0.5
+   m_sClusterCanopy "{D65C45838F0CBCAF}Prefabs/R3D_Parachutes/R3D_Parachute_G12_Cluster.et"
+   m_iClusterMost 6
+   m_fClusterSpread 33
+   m_fLandHeight 0.15
    m_fStartArea 0.02
    m_fPackedArea 3
   }

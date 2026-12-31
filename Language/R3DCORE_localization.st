@@ -842,5 +842,89 @@ StringTable {
    Comment "Cockpit and vehicle action texts"
    Modified 346299304
   }
+  CustomStringTableItem "{69927A54DC32694C}" {
+   Id "R3D-UI_LashVehicle"
+   Target_en_us "Lash nearest vehicle on"
+   Comment "Airdrop loads and parachutes"
+   Modified 346299304
+  }
+  CustomStringTableItem "{5E4519E895299D31}" {
+   Id "R3D-UI_ReleaseVehicle"
+   Target_en_us "Release the vehicle"
+   Comment "Airdrop loads and parachutes"
+   Modified 346299304
+  }
+  CustomStringTableItem "{3C1C3E542C4892C0}" {
+   Id "R3D-UI_NoVehicleNearby"
+   Target_en_us "No vehicle nearby"
+   Comment "Airdrop loads and parachutes"
+   Modified 346299304
+  }
+  CustomStringTableItem "{01ED688234B39346}" {
+   Id "R3D-UI_PlatformTaken"
+   Target_en_us "The platform already carries a vehicle"
+   Comment "Airdrop loads and parachutes"
+   Modified 346299304
+  }
+  CustomStringTableItem "{3CDCDE93D61CF8A3}" {
+   Id "R3D-UI_DoesNotFitPlatform"
+   Target_en_us "Does not fit on this platform"
+   Comment "Airdrop loads and parachutes"
+   Modified 346299304
+  }
+  CustomStringTableItem "{785CAAD610F20907}" {
+   Id "R3D-UI_SupplyPallet"
+   Target_en_us "Supply pallet"
+   Comment "Airdrop loads and parachutes"
+   Modified 346299304
+  }
+  CustomStringTableItem "{40AE6E12CC86C036}" {
+   Id "R3D-UI_ArmsPallet"
+   Target_en_us "Weapons and ammunition pallet"
+   Comment "Airdrop loads and parachutes"
+   Modified 346299304
+  }
+  CustomStringTableItem "{386FD651C50C461C}" {
+   Id "R3D-UI_VehiclePlatform"
+   Target_en_us "Vehicle platform"
+   Comment "Airdrop loads and parachutes"
+   Modified 346299304
+  }
+  CustomStringTableItem "{3D18E30A106DEF15}" {
+   Id "R3D-UI_PutOnParachute"
+   Target_en_us "Put on a parachute"
+   Comment "Airdrop loads and parachutes"
+   Modified 346299304
+  }
+  CustomStringTableItem "{DE545E0B39905F06}" {
+   Id "R3D-UI_HandBackParachute"
+   Target_en_us "Hand back the parachute"
+   Comment "Airdrop loads and parachutes"
+   Modified 346299304
+  }
+  CustomStringTableItem "{F070811F0B1A075B}" {
+   Id "R3D-UI_ParachutePack_T10"
+   Target_en_us "T-10 parachute"
+   Comment "Airdrop loads and parachutes"
+   Modified 346299304
+  }
+  CustomStringTableItem "{5D73B64264894484}" {
+   Id "R3D-UI_ParachutePack_D1"
+   Target_en_us "D-1 parachute"
+   Comment "Airdrop loads and parachutes"
+   Modified 346299304
+  }
+  CustomStringTableItem "{84BEA495C0FF638B}" {
+   Id "R3D-UI_ParachutePack_Description"
+   Target_en_us "Worn on the back. Your own backpack hangs in front while you wear it."
+   Comment "Airdrop loads and parachutes"
+   Modified 346299304
+  }
+  CustomStringTableItem "{EB157D6BF843CB55}" {
+   Id "R3D-UI_CargoLeaving"
+   Target_en_us "The cargo is on its way out"
+   Comment "Airdrop loads and parachutes"
+   Modified 346299304
+  }
  }
 }

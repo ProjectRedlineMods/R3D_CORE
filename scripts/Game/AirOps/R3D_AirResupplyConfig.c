@@ -170,18 +170,20 @@ class R3D_AirResupplyCatalog
 	}
 }
 
-//! What a faction's air drops leave: its squad and its supply pallet
+//! What a faction's air drops leave: its squad and its pallets
 class R3D_AirDropFaction
 {
 	string m_sFaction;
 	ResourceName m_sSquad;		// group prefab whose members jump; empty: no paradrop for this faction
 	ResourceName m_sPallet;		// supply pallet; empty: Core's
+	ResourceName m_sArms;		// weapons and ammunition pallet; empty: no weapons drop for this faction
 
-	void R3D_AirDropFaction(string faction, ResourceName squad, ResourceName pallet = "")
+	void R3D_AirDropFaction(string faction, ResourceName squad, ResourceName pallet = "", ResourceName arms = "")
 	{
 		m_sFaction = faction;
 		m_sSquad = squad;
 		m_sPallet = pallet;
+		m_sArms = arms;
 	}
 }
 
@@ -200,9 +202,9 @@ class R3D_AirDropCatalog
 
 	void Collect(notnull array<ref R3D_AirDropFaction> factions)
 	{
-		factions.Insert(new R3D_AirDropFaction("US", "{DDF3799FA1387848}Prefabs/Groups/BLUFOR/Group_US_RifleSquad.et"));
-		factions.Insert(new R3D_AirDropFaction("USSR", "{E552DABF3636C2AD}Prefabs/Groups/OPFOR/Group_USSR_RifleSquad.et"));
-		factions.Insert(new R3D_AirDropFaction("FIA", "{CE41AF625D05D0F0}Prefabs/Groups/INDFOR/Group_FIA_RifleSquad.et"));
+		factions.Insert(new R3D_AirDropFaction("US", "{DDF3799FA1387848}Prefabs/Groups/BLUFOR/Group_US_RifleSquad.et", R3D_AirDropSystem.PALLET_PREFAB, "{088B7ADC20950713}Prefabs/R3D_Parachutes/R3D_ArmsPallet_Airdrop_US.et"));
+		factions.Insert(new R3D_AirDropFaction("USSR", "{E552DABF3636C2AD}Prefabs/Groups/OPFOR/Group_USSR_RifleSquad.et", "{9BF3274929444513}Prefabs/R3D_Parachutes/R3D_SupplyPallet_Airdrop_USSR.et", "{0920DF317A38FB35}Prefabs/R3D_Parachutes/R3D_ArmsPallet_Airdrop_USSR.et"));
+		factions.Insert(new R3D_AirDropFaction("FIA", "{CE41AF625D05D0F0}Prefabs/Groups/INDFOR/Group_FIA_RifleSquad.et", R3D_AirDropSystem.PALLET_PREFAB, "{AD85AF864EAC65EB}Prefabs/R3D_Parachutes/R3D_ArmsPallet_Airdrop_FIA.et"));
 	}
 
 	static array<ref R3D_AirDropFaction> GetAll()
@@ -228,9 +230,15 @@ class R3D_AirDropCatalog
 		return null;
 	}
 
-	static ResourceName PalletFor(string factionKey)
+	static ResourceName PalletFor(string factionKey, bool arms = false)
 	{
 		R3D_AirDropFaction faction = Find(factionKey);
+		if (arms)
+		{
+			if (faction)
+				return faction.m_sArms;
+			return "";
+		}
 		if (faction && !faction.m_sPallet.IsEmpty())
 			return faction.m_sPallet;
 		return R3D_AirDropSystem.PALLET_PREFAB;

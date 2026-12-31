@@ -1,6 +1,16 @@
 SCR_ChimeraCharacter {
  ID "520EC961A090B1EE"
  components {
+  BaseLoadoutManagerComponent "{520EA1D2DB11821E}" {
+   Slots {
+    LoadoutSlotInfo R3D_Parachute {
+     DisablePhysicsInteraction 1
+     InheritParentSkeleton 1
+     AreaType R3D_LoadoutParachuteArea "{7C130A0000000020}" {
+     }
+    }
+   }
+  }
   SCR_CharacterAnimationComponent "{520EA1D2F659C994}" {
    LinkingObjects LinkingObjectArray "{649C9A0C1A1B1AFF}" {
     LinkingObjects {
