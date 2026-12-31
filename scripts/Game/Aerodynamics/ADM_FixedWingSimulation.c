@@ -222,45 +222,17 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	//#endif
 	
 	//------------------------------------------------------------------------------------------------
-	// Strength of the propellers' turning effects on this server, for every aircraft: 0 none at all, 1 as each aircraft
-	// sets it. The server's value counts: it is sent to the machine that flies the aircraft.
-	protected static float s_fPropTurnScale = 1;
-	protected static ref array<ADM_FixedWingSimulation> s_aPropTurn = {};	// server: every aircraft, parked ones too (the system only knows those that move)
-	[RplProp()]
-	protected float m_fPropTurnScale = 1;
-
-	//! Server: strength of the propellers' turning effects from now on, for the aircraft there are and those to come (0: off)
+	//! Server: strength of the propellers' turning effects from now on, for every aircraft: 0 none at all, 1 as each
+	//! aircraft sets it. The same as the propTorque option of the server's flight model
 	static void SetPropTurnScale(float scale)
 	{
-		if (!Replication.IsServer())
-			return;
-		s_fPropTurnScale = Math.Max(scale, 0);
-		foreach (ADM_FixedWingSimulation sim : s_aPropTurn)
-		{
-			if (sim)
-				sim.TakePropTurnScale();
-		}
+		R3D_FlightModel.SetOption(R3D_EFlightOption.PROP_TORQUE, Math.Max(scale, 0));
 	}
 
-	//! Server: the setting for every aircraft. A client reads GetOwnPropTurnScale of an aircraft
+	//! That strength, on every machine
 	static float GetPropTurnScale()
 	{
-		return s_fPropTurnScale;
-	}
-
-	//! The strength this aircraft flies with, on every machine
-	float GetOwnPropTurnScale()
-	{
-		return m_fPropTurnScale;
-	}
-
-	//! Server: this aircraft takes the server's setting
-	protected void TakePropTurnScale()
-	{
-		if (!Replication.IsServer() || m_fPropTurnScale == s_fPropTurnScale)
-			return;
-		m_fPropTurnScale = s_fPropTurnScale;
-		Replication.BumpMe();
+		return R3D_FlightModel.Get(R3D_EFlightOption.PROP_TORQUE);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -283,9 +255,6 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		auto world = ChimeraWorld.CastFrom(owner.GetWorld());
 		m_SignalsManager = SignalsManagerComponent.Cast(owner.FindComponent(SignalsManagerComponent));	
 		m_RplComponent = RplComponent.Cast(owner.FindComponent(RplComponent));
-		if (Replication.IsServer())
-			s_aPropTurn.Insert(this);
-		TakePropTurnScale();
 		// test hook: every aircraft with its forces on the physics body (to try an aircraft tuned without it)
 		if (R3D_TestSwitch.IsOn("r3dForcesAtBody"))
 			m_bForcesAtBody = true;
@@ -373,7 +342,6 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 				controller.OnAircraftDestroyed();
 			ClearEventMask(GetOwner(), EntityEvent.FRAME);
 			DisconnectFromSystem();
-			s_aPropTurn.RemoveItem(this);
 		}
 	}
 	
@@ -391,7 +359,6 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	//------------------------------------------------------------------------------------------------
 	override void OnDelete(IEntity owner)
 	{
-		s_aPropTurn.RemoveItem(this);
 		DisconnectFromSystem();
 		if (m_DamageManager)
 			m_DamageManager.GetOnVehicleDestroyed().Remove(OnDestroyed);
@@ -992,8 +959,11 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		// turbulence: the gusts are air moving, the flow here is the aircraft's velocity plus this wind term (minus the air's)
 		// (where the aircraft is not simulated, as on the server for a player-flown one, its load factor has no gusts in it)
 		m_fGustRoll = 0;
-		if (m_fTurbulence > 0 && f.m_bSimulates)
-			f.m_vWind = f.m_vWind - Turbulence(owner, f.m_vAbsoluteVelocity + f.m_vWind, timeSlice);
+		float gusts = 0;
+		if (m_fTurbulence > 0)
+			gusts = m_fTurbulence * R3D_FlightModel.GetFaded(R3D_EFlightOption.GUSTS);
+		if (gusts > 0 && f.m_bSimulates)
+			f.m_vWind = f.m_vWind - Turbulence(owner, f.m_vAbsoluteVelocity + f.m_vWind, gusts, timeSlice);
 		else if (m_fTurbulence > 0)
 		{
 			m_vGust = vector.Zero;	// starts calm when it simulates again
@@ -1112,7 +1082,10 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	protected void PropellerTurn(IEntity owner, Physics physics, R3D_FlightStep f, float timeSlice)
 	{
 		f.m_fSwirl = 0;
-		if (f.m_bLight || !m_AirplaneController || m_fPropTurnScale <= 0)
+		if (f.m_bLight || !m_AirplaneController)
+			return;
+		float scale = R3D_FlightModel.GetFaded(R3D_EFlightOption.PROP_TORQUE);
+		if (scale <= 0)
 			return;
 		float rollRight, pitchUp, yawRight, swirl;
 		int propellers;
@@ -1123,10 +1096,10 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			propellers++;	// (a stopped one counts for the mean swirl)
 			float roll, pitch, yaw, oneSwirl;
 			engine.GetPropTurn(f.m_vFlowVelocityLocal, f.m_fDensity, roll, pitch, yaw, oneSwirl);
-			rollRight += roll * m_fPropTurnScale;
-			pitchUp += pitch * m_fPropTurnScale;
-			yawRight += yaw * m_fPropTurnScale;
-			swirl += oneSwirl * m_fPropTurnScale;
+			rollRight += roll * scale;
+			pitchUp += pitch * scale;
+			yawRight += yaw * scale;
+			swirl += oneSwirl * scale;
 		}
 		if (propellers == 0)
 			return;
@@ -1764,7 +1737,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			m_vBalanceFelt = Vector(0, 9.81, 0);
 			return;
 		}
-		vector d = owner.VectorToParent(m_Mass.GetBalanceOffset());
+		vector d = owner.VectorToParent(m_Mass.GetBalanceOffset()) * R3D_FlightModel.GetFaded(R3D_EFlightOption.LOAD_BALANCE);
 		if (d.LengthSq() < 0.000001)
 			return;
 		// what the aircraft feels (specific force), smoothed over about 0.1 s: one step's velocity change is noisy
@@ -1791,7 +1764,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 			if (area > 0)
 				ph.ApplyImpulseAt(com + right * side, dragDir * (dynamicPressure * area * timeSlice));
 			// the aircraft's whole mass sits at its centre: the uneven part is added as a pair of forces, no net weight
-			float uneven = m_Mass.GetStoresImbalance();
+			float uneven = m_Mass.GetStoresImbalance() * R3D_FlightModel.GetFaded(R3D_EFlightOption.LOAD_BALANCE);
 			if (Math.AbsFloat(uneven) > 1)
 			{
 				// it weighs as much as the aircraft's load factor says (last step's)
@@ -1877,7 +1850,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 	}
 	
 	//------------------------------------------------------------------------------------------------
-	//! The wind on this aircraft, m/s (the weather's, times m_fWindStrength)
+	//! The wind on this aircraft, m/s (the weather's, times m_fWindStrength and the server's flight model)
 	vector GetWindVector()
 	{
 		// the weather's wind is the same for every aircraft: looked up once a frame
@@ -1901,11 +1874,14 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		if (m_bAirTemperature && (now >= s_fTempAt + 10000 || now < s_fTempAt))
 		{
 			s_fTempAt = now;
-			ADM_InternationalStandardAtmosphere.SetTemperatureOffset(LookUpTemperature() - 15);
+			s_fTempOver = LookUpTemperature() - 15;
 		}
-		return s_vWind * m_fWindStrength;
+		if (m_bAirTemperature)
+			ADM_InternationalStandardAtmosphere.SetTemperatureOffset(s_fTempOver * R3D_FlightModel.GetFaded(R3D_EFlightOption.AIR_TEMPERATURE));
+		return s_vWind * (m_fWindStrength * R3D_FlightModel.GetFaded(R3D_EFlightOption.WIND));
 	}
 	protected static vector s_vWind;
+	protected static float s_fTempOver;	// K the day is warmer than standard
 	protected static float s_fWindAt = -1;
 
 	// turbulence (m_fTurbulence), on the machine that simulates the aircraft
@@ -1927,7 +1903,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 
 	//! m_fTurbulence: the gust (the air's own velocity, m/s, world axes) this step, from first-order Dryden filters along
 	//! the track, across it and up, discretised exactly (the same gusts at any frame rate). Sets m_fGustRoll
-	protected vector Turbulence(IEntity owner, vector flow, float dt)
+	protected vector Turbulence(IEntity owner, vector flow, float strength, float dt)
 	{
 		float now = owner.GetWorld().GetWorldTime();
 		if (now >= m_fTurbAt + 5000 || now < m_fTurbAt)
@@ -1938,7 +1914,7 @@ class ADM_FixedWingSimulation : ScriptGameComponent
 		vector pos = owner.GetOrigin();
 		float agl = pos[1] - SurfaceUnder(owner, pos);
 		float speed = flow.Length();
-		float k = Math.Max(m_fTurbulence, 0);
+		float k = strength;
 		float calm = 0.1 * m_fTurbWind * (1 + 2 * m_fTurbRain) + m_fTurbSigmaHigh;
 		m_fGustSigma = 0;
 		if (dt <= 0 || agl < 3 || speed < 20 || m_fTurbSigmaHigh < 0 || calm * k < 0.01)

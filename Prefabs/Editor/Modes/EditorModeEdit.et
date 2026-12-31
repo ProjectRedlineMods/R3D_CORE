@@ -13,6 +13,27 @@ SCR_EditorModeEntity : "{E56F54E533ACE527}Prefabs/Editor/Modes/EditorModeBase.et
        m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
        m_Layout "{D0F3CE0C63A5AEBB}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Checkbox.layout"
       }
+      R3D_FlightModelEditorAttribute "{6A7D20F4C1E50304}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6A7D20F4C1E50305}" {
+        Name "Aircraft flight model"
+        Description "Light has no wind on aircraft, no damage or blackout from high g and no propeller torque. Changes every R3D aircraft at once, also in the air. Lasts until the server restarts."
+       }
+       m_CategoryConfig "{EDD16BBBE3767070}Configs/Editor/AttributeCategories/GameSettings.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6A7D20F4C1E50306}" {
+         m_sEntryName "Server's setting"
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6A7D20F4C1E50307}" {
+         m_sEntryName "Advanced"
+         m_fEntryFloatValue 1
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6A7D20F4C1E50308}" {
+         m_sEntryName "Light"
+         m_fEntryFloatValue 2
+        }
+       }
+      }
      }
     }
    }

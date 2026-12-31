@@ -97,7 +97,7 @@ The example above only loads. Before somebody can fly it, it also needs these. M
    the propeller's own speed in `m_fMaxRPM`. On the fin's wing section set `m_fSwirlShare` (0.07 to 0.1; needs `m_bSectionAoA`).
    All clockwise propellers swing the nose left at high power, low speed and nose up; counter-clockwise ones right.
    Set `m_fRudderTrimRate` (0.06) on `R3D_AutopilotComponent` so the autopilot and AI pilots learn the rudder that holds it.
-   One place on the server scales all of it for every aircraft, or switches it off: `ADM_FixedWingSimulation.SetPropTurnScale` (0 off, 1 as set).
+   The server's flight model scales all of it for every aircraft, or switches it off: `propTorque` in [FLIGHT_MODEL.md](FLIGHT_MODEL.md).
    Turn the propeller bones the same way in the animation graph (a negative Amount reverses them).
 5. **A pilot seat on the aircraft entity itself.** The stick works only for a player whose seat is a piloting one in the compartment manager of the aircraft,
    not of a part in a slot.

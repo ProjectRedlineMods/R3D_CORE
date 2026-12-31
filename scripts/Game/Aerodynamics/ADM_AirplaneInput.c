@@ -1344,6 +1344,7 @@ class ADM_AirplaneInput : ScriptComponent
 			R3D_ControlsHintComponent hint = R3D_ControlsHintComponent.Cast(owner.FindComponent(R3D_ControlsHintComponent));
 			if (hint)
 				hint.OnControlsTaken();
+			R3D_FlightModel.TellPilot();
 		}
 		m_bWasControlActive = active;
 		m_bWasSimOwner = simOwner;

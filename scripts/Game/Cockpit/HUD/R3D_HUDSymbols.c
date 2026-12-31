@@ -453,7 +453,7 @@ class R3D_HUDWind : R3D_HUDSymbol
 		TimeAndWeatherManagerEntity weather = world.GetTimeAndWeatherManager();
 		if (!weather)
 			return;
-		float kt = weather.GetWindSpeed() * 1.943844;
+		float kt = weather.GetWindSpeed() * R3D_FlightModel.GetFaded(R3D_EFlightOption.WIND) * 1.943844;	// the wind the aircraft flies in
 		bool ok;
 		// the weather gives the direction the wind comes from (the flight model takes it so too): the arrow points away from it
 		float rel = (weather.GetWindDirection() + 180 - d.m_Data.FieldValue("HDG", ok)) * Math.DEG2RAD;
