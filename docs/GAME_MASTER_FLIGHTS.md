@@ -7,7 +7,7 @@ with a usable runway and taxiways. An aircraft called in from an entry point can
 
 1. Open the Entity Browser with **Tab**. Search for the aircraft, for example **A-10**, and click its card.
 2. Move the preview to clear tarmac near a taxiway. Hold **Left Shift** and move the mouse to turn it, then click to place it.
-3. Double-click the aircraft to choose its ordnance, repair state and AI crew. Click **Close**.
+3. Double-click the aircraft to choose its ordnance, repair state and AI crew. Click **Save and close** after making changes.
 4. With the aircraft selected, click a task on the command bar, then left-click its destination. For an A-10 mission,
    choose **Attack** and click open ground at the target. If placement is refused, move the cursor clear of trees and steep surfaces.
 
