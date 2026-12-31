@@ -51,6 +51,8 @@ class R3D_PilotGComponent : R3D_AircraftFrameComponent
 			m_fNextCheck = CHECK_TIME;
 			LookAround(owner);
 		}
+		if (m_Model && !IsOn())
+			Stop();
 		if (!m_Model)
 			return;
 		m_Model.Step(GetFeltG(), timeSlice);
@@ -73,13 +75,34 @@ class R3D_PilotGComponent : R3D_AircraftFrameComponent
 		bool alive = character && character.GetCharacterController() && !character.GetCharacterController().IsDead();
 		if (m_Model && (player != m_Player || !alive))
 			Stop();
-		if (!m_Model && m_bAboard && alive && m_Sim)
+		if (!m_Model && m_bAboard && alive && m_Sim && IsOn())
 		{
 			m_Player = player;
-			m_Model = new R3D_PilotGModel(m_fProtection, m_fEarlier, m_fSlower, m_fOutShortest, m_fOutLongest);
+			m_Model = new R3D_PilotGModel(m_fProtection);
 		}
 		if (m_Model)
+			SetLimits();
+		if (m_Model)
 			m_bOnWheels = m_Wheels && m_Wheels.HasAnyGroundContact();
+	}
+
+	//! The server's flight model can leave it out: a player it dims or has passed out sees again at once
+	protected bool IsOn()
+	{
+		return R3D_FlightModel.Get(R3D_EFlightOption.BLACKOUT) > 0;
+	}
+
+	//! The aircraft's limits with the server's changes
+	protected void SetLimits()
+	{
+		float shortest = R3D_FlightModel.Get(R3D_EFlightOption.PASS_OUT_SHORTEST);
+		if (shortest < 0)
+			shortest = m_fOutShortest;
+		float longest = R3D_FlightModel.Get(R3D_EFlightOption.PASS_OUT_LONGEST);
+		if (longest < 0)
+			longest = m_fOutLongest;
+		float protection = m_fProtection + R3D_FlightModel.Get(R3D_EFlightOption.BLACKOUT_TOLERANCE);
+		m_Model.Set(protection, m_fEarlier, m_fSlower * R3D_FlightModel.Get(R3D_EFlightOption.BLACKOUT_TIME), shortest, longest);
 	}
 
 	//! The player aboard here has passed out and has not come round yet

@@ -18,6 +18,8 @@ Airfields of your own map for AI aircraft: [docs/AIRFIELDS.md](docs/AIRFIELDS.md
 Ground radar, and warning aircraft of your own system: [docs/RADAR.md](docs/RADAR.md).
 How far away vehicles are shown, and the server settings for it: [docs/VIEW_RANGE.md](docs/VIEW_RANGE.md).
 
+The Light and Advanced flight models, and the server settings for them: [docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md).
+
 ### Walking inside an aircraft (cargo bays, ramps)
 
 Soldiers can stand and walk inside a moving aircraft without sliding out. Core switches this on for every vehicle built on vanilla `Wheeled_Base`, keyed on collider names, so an aircraft mod does not need to override `Character_Base`. (An override replaces the whole prefab, so two mods overriding it would switch each other's aircraft off.)

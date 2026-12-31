@@ -35,6 +35,12 @@ class R3D_PilotGModel
 
 	void R3D_PilotGModel(float protection, float earlier = 0, float slower = 1, float outShortest = 8, float outLongest = 12)
 	{
+		Set(protection, earlier, slower, outShortest, outLongest);
+	}
+
+	//! Other limits from now on
+	void Set(float protection, float earlier, float slower, float outShortest, float outLongest)
+	{
 		m_fProtection = protection;
 		m_fEarlier = Math.Max(0, earlier);
 		m_fSlower = Math.Max(0.1, slower);
