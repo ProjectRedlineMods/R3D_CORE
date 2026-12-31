@@ -202,7 +202,8 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 			return "#R3D-UI_NotConscious";
 		vector pos = character.GetOrigin();
 		BaseWorld world = GetOwner().GetWorld();
-		if (world.IsOcean() && pos[1] < world.GetOceanHeight(pos[0], pos[2]))
+		float water;
+		if (R3D_Water.GetSurface(world, pos, water) && pos[1] < water)
 			return "#R3D-UI_UnderWater";
 		if (!m_bOnGround && HeightAboveGround() < 5)
 			return "#R3D-UI_NotOnTheGround";
@@ -221,11 +222,7 @@ class R3D_EjectionSeatComponent : ScriptGameComponent
 	protected float HeightAboveGround()
 	{
 		vector pos = GetOwner().GetOrigin();
-		BaseWorld world = GetOwner().GetWorld();
-		float ground = world.GetSurfaceY(pos[0], pos[2]);
-		if (world.IsOcean())
-			ground = Math.Max(ground, world.GetOceanHeight(pos[0], pos[2]));
-		return pos[1] - ground;
+		return pos[1] - R3D_Water.GetGroundOrWater(GetOwner().GetWorld(), pos);
 	}
 
 	//------------------------------------------------------------------------------------------------
