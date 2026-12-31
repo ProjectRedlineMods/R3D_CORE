@@ -21,7 +21,7 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 	[Attribute("2.5", UIWidgets.EditBox, "Runway-end turn: half the distance across the outer main wheels, m, used only when no wheel is on the ground to measure (the turn measures each wheel's swept circle and tightens its radius to fit a narrow runway)", category: "Taxi")]
 	protected float m_fGroundHalfTrack;
 
-	[Attribute("0.6", UIWidgets.EditBox, "Runway-end turn on a runway too narrow for the full radius: the tightest radius tried, as a fraction of m_fGroundTurnRadius. Below that the turn is not attempted (straight on to the node)", category: "Taxi")]
+	[Attribute("0.6", UIWidgets.EditBox, "Tightest runway-end or Game Master parking turn, as a fraction of m_fGroundTurnRadius", category: "Taxi")]
 	protected float m_fGroundMinRadiusFrac;
 
 	[Attribute("1.5", UIWidgets.EditBox, "Runway-end turn: room kept between the outermost wheel's swept circle and the runway edge, m (the path is not followed exactly)", category: "Taxi")]
@@ -292,7 +292,15 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 		float full = m_fGroundTurnRadius;
 		if (full <= 0)
 			full = LINEUP_TURN_RADIUS;
-		array<float> radii = {full, Math.Max(full * 0.8, R3D_AirfieldData.ROUND_MIN)};
+		float minimum = Math.Max(m_fGroundTurnRadius * m_fGroundMinRadiusFrac, R3D_AirfieldData.ROUND_MIN);
+		array<float> radii = {full, Math.Max(full * 0.8, minimum)};
+		// A transport may need a tighter turn to face the original way on a shallow apron.
+		// Try the wider of these two first, with the same wheel clearance as the usual turns.
+		if (m_fGroundTurnRadius > 0 && minimum < radii[1])
+		{
+			radii.Insert((radii[1] + minimum) * 0.5);
+			radii.Insert(minimum);
+		}
 		array<vector> best = {};
 		array<vector> turn = {};
 		int bestLeg;
@@ -303,9 +311,11 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 			{
 				float h = (spot.m_fHeading + off * side) * Math.DEG2RAD;
 				vector nose = Vector(Math.Sin(h), 0, Math.Cos(h));
-				foreach (int k, vector b : from)
+				foreach (int ri, float r : radii)
 				{
-					foreach (float r : radii)
+					if (ri >= 2 && (off > 0 || !best.IsEmpty()))
+						break;	// only to recover the requested heading when neither usual radius fits
+					foreach (int k, vector b : from)
 					{
 						for (int shape = 0; shape < 4; shape++)
 						{
