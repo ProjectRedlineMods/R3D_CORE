@@ -1,4 +1,5 @@
 Unreleased (Arma Reforger 1.9.0.42 compatibility)
+Added: Server flight models for all aircraft: Advanced (default, as before) and Light (no wind, gusts, propeller torque, g damage, blackout, uneven-load lean or warm-air loss). Single options in $profile:R3D/FlightModel.json, a scenario header field and a Game Master setting; read them with R3D_FlightModel, see docs/FLIGHT_MODEL.md. GetOwnPropTurnScale is gone
 Added: Parachute packs that players wear: put on by themselves for the jump, or by hand at the aircraft or from an arsenal; the own backpack hangs in front meanwhile, see docs/PARACHUTES.md
 Added: Airdrop platforms for vehicles, with lashings that fit the vehicle on them, and a release to drive off, see docs/PARACHUTES.md
 Added: Weapons drop on the VF-17 panel, a pallet with the faction's arsenal and resupply, see docs/AIR_DROP_REQUESTS.md
