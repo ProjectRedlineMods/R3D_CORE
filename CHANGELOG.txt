@@ -1,4 +1,9 @@
 Unreleased (Arma Reforger 1.9.0.42 compatibility)
+Added: Parachute packs that players wear: put on by themselves for the jump, or by hand at the aircraft or from an arsenal; the own backpack hangs in front meanwhile, see docs/PARACHUTES.md
+Added: Airdrop platforms for vehicles, with lashings that fit the vehicle on them, and a release to drive off, see docs/PARACHUTES.md
+Added: Weapons drop on the VF-17 panel, a pallet with the faction's arsenal and resupply, see docs/AIR_DROP_REQUESTS.md
+Changed: New supply pallets with crates and netting, which keep the supplies themselves after landing; slings, risers and harness are joined from the load to the canopy, heavy loads hang on several canopies, and loads roll out over the ramp
+Fixed: Supplies on a dropped pallet can be used by arsenals and loaded by trucks
 Added: Propellers can turn the aircraft: torque roll, uneven blade pull with the nose up, and swirl on the fin. Off by default, set per engine; the server scales it for every aircraft with ADM_FixedWingSimulation.SetPropTurnScale (0: off), see docs/AIRCRAFT_SETUP.md
 Added: m_fRudderTrimRate on R3D_AutopilotComponent: the autopilot learns the rudder against a steady swing (propellers, a failed engine) and hands it to the pilot as rudder trim. Off by default
 Fixed: A propeller engine restarted while still turning fast pulled at up to full power for a moment with the throttle at idle

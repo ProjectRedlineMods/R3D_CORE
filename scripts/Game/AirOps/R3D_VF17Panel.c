@@ -229,7 +229,7 @@ class R3D_VF17PanelComponent : ScriptComponent
 }
 
 //------------------------------------------------------------------------------------------------
-//! On the laid-out panel: "Request supply drop" / "Request paradrop". Runs on the server (the request) and on the
+//! On the laid-out panel: "Request supply drop" / "Request weapons drop" / "Request paradrop". Runs on the server (the request) and on the
 //! caller's machine; the server checks everything again and answers the caller.
 class R3D_RequestAirDropAction : ScriptedUserAction
 {
@@ -247,6 +247,8 @@ class R3D_RequestAirDropAction : ScriptedUserAction
 	{
 		if (m_eKind == R3D_EAirDropKind.PARA)
 			outName = "Request paradrop";
+		else if (m_eKind == R3D_EAirDropKind.ARMS)
+			outName = "Request weapons drop";
 		else
 			outName = "Request supply drop";
 		return true;
@@ -257,7 +259,9 @@ class R3D_RequestAirDropAction : ScriptedUserAction
 		if (!m_Panel)
 			return false;
 		Faction faction = SCR_FactionManager.SGetFaction(user);
-		return faction && faction.GetFactionKey() == m_Panel.GetFactionKey();
+		if (!faction || faction.GetFactionKey() != m_Panel.GetFactionKey())
+			return false;
+		return m_eKind != R3D_EAirDropKind.ARMS || !R3D_AirDropCatalog.PalletFor(faction.GetFactionKey(), true).IsEmpty();
 	}
 
 	override bool CanBePerformedScript(IEntity user)

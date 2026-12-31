@@ -75,6 +75,10 @@ class R3D_AircraftCargoComponent : ScriptComponent
 		// that it does (the menu shows the reason); another player's machine cannot tell, the server still refuses
 		if (Replication.IsServer() != rpl.IsOwner())
 			return "#R3D-UI_EveryoneOutFirst";
+		// a platform with a vehicle on it: the same for that vehicle
+		R3D_PlatformCargoComponent platform = R3D_PlatformCargoComponent.On(cargo);
+		if (platform && platform.GetCargo())
+			return WhyNotLoadable(platform.GetCargo());
 		return "";
 	}
 
@@ -88,9 +92,11 @@ class R3D_AircraftCargoComponent : ScriptComponent
 		if (!slot || slot.GetAttachedEntity())
 			return false;
 		slot.AttachEntity(cargo);
+		HoldStill(cargo, true);
 		m_CargoId = RplComponent.Cast(cargo.FindComponent(RplComponent)).Id();
 		Replication.BumpMe();
 		Watch();
+		CargoChanged();
 		return true;
 	}
 
@@ -104,14 +110,130 @@ class R3D_AircraftCargoComponent : ScriptComponent
 		if (!slot)
 			return null;
 		IEntity cargo = slot.GetAttachedEntity();
+		StopSlide();
 		if (cargo)
+		{
 			slot.DetachEntity(true);
+			HoldStill(cargo, false);
+			GetGame().GetCallqueue().CallLater(FileResources, 200, false, cargo);
+		}
 		if (m_CargoId.IsValid())
 		{
 			m_CargoId = RplId.Invalid();
 			Replication.BumpMe();
 		}
+		CargoChanged();
 		return cargo;
+	}
+
+	//! Every machine: the load's own body rests while the slot carries it. Left on, it goes on falling by itself between
+	//! two frames, ever faster, and meets the ground below at that speed.
+	protected static void HoldStill(IEntity cargo, bool still)
+	{
+		if (!cargo || !cargo.GetPhysics())
+			return;
+		Physics ph = cargo.GetPhysics();
+		if (still)
+			ph.ChangeSimulationState(SimulationState.COLLISION);
+		else if (!cargo.GetParent())	// (a vehicle may already ride on a platform again)
+			ph.ChangeSimulationState(SimulationState.SIMULATION);
+	}
+
+	//! Server: arsenals and trucks find supplies by where the game has them on file, and the file does not follow a load
+	//! out of a hold and down on a canopy. Called when it is let go and when it has landed.
+	static void FileResources(IEntity cargo)
+	{
+		SCR_ResourceGrid grid = GetGame().GetResourceGrid();
+		if (!cargo || !grid)
+			return;
+		SCR_ResourceComponent res = SCR_ResourceComponent.Cast(cargo.FindComponent(SCR_ResourceComponent));
+		if (res)
+		{
+			grid.UnregisterResourceItem(res);
+			res.FlagForProcessing();
+		}
+		IEntity part = cargo.GetChildren();
+		while (part)
+		{
+			FileResources(part);
+			part = part.GetSibling();
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The load rolling out along the floor before it is let go
+	static const float RAMP_PART = 0.3;	// the last part of the way, where it goes down (or up) to the ramp's height
+	[RplProp(onRplName: "OnSlideChanged")]
+	protected vector m_vSlide;			// where to, from the slot (its frame)
+	[RplProp(onRplName: "OnSlideChanged")]
+	protected float m_fSlideTime;		// s it takes; 0: not rolling
+	[RplProp(onRplName: "OnSlideChanged")]
+	protected WorldTimestamp m_SlideFrom;	// server time it began: a player who joins meanwhile sees it where it is
+
+	bool IsSliding()
+	{
+		return m_fSlideTime > 0;
+	}
+
+	//! Server: the load rolls out to this point (aircraft frame), gathering speed, over this many seconds, on every
+	//! machine. Whoever starts it releases the load when the time is up, or stops it.
+	void SlideTo(vector point, float time)
+	{
+		if (!Replication.IsServer() || !GetCargo() || time <= 0)
+			return;
+		m_vSlide = point - GetOwner().CoordToLocal(GetCargo().GetOrigin());
+		m_fSlideTime = time;
+		m_SlideFrom = ChimeraWorld.CastFrom(GetOwner().GetWorld()).GetServerTimestamp();
+		Replication.BumpMe();
+		OnSlideChanged();
+	}
+
+	protected void OnSlideChanged()
+	{
+		if (!GetGame() || !GetGame().GetCallqueue())
+			return;
+		GetGame().GetCallqueue().Remove(Slide);
+		if (IsSliding())
+			GetGame().GetCallqueue().CallLater(Slide, 0, true);
+		else
+			SlideBack();
+	}
+
+	protected void Slide()
+	{
+		if (!GetCargo())
+			return;		// not on this machine yet
+		float t = ChimeraWorld.CastFrom(GetOwner().GetWorld()).GetServerTimestamp().DiffMilliseconds(m_SlideFrom) * 0.001;
+		t = Math.Clamp(t / m_fSlideTime, 0, 1);
+		float way = t * t;
+		vector mat[4];
+		Math3D.MatrixIdentity4(mat);
+		mat[3] = m_vSlide * way;
+		mat[3][1] = m_vSlide[1] * Math.Clamp((way - 1 + RAMP_PART) / RAMP_PART, 0, 1);
+		GetSlot().SetAdditiveTransformLS(mat);
+	}
+
+	//! Server: the load is back in its place, on every machine
+	void StopSlide()
+	{
+		if (!Replication.IsServer() || !IsSliding())
+			return;
+		m_fSlideTime = 0;
+		Replication.BumpMe();
+		OnSlideChanged();
+	}
+
+	protected void SlideBack()
+	{
+		vector mat[4];
+		Math3D.MatrixIdentity4(mat);
+		if (GetSlot())
+			GetSlot().SetAdditiveTransformLS(mat);
+	}
+
+	//! Every machine: what is loaded here has changed
+	protected void CargoChanged()
+	{
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -127,7 +249,13 @@ class R3D_AircraftCargoComponent : ScriptComponent
 	{
 		ApplyCargo();
 		if (m_CargoId.IsValid())
+		{
 			Watch();
+			if (IsSliding() && !Replication.IsServer())
+				OnSlideChanged();	// received while it was already rolling out
+		}
+		else
+			CargoChanged();	// (deleted while loaded: there was nothing left to take out)
 	}
 
 	//! While something is loaded, the slot is checked every CHECK_MS: on the server, cargo deleted while loaded clears
@@ -153,8 +281,10 @@ class R3D_AircraftCargoComponent : ScriptComponent
 		{
 			if (!GetCargo())
 			{
+				StopSlide();
 				m_CargoId = RplId.Invalid();	// deleted while loaded
 				Replication.BumpMe();
+				CargoChanged();
 			}
 			return;
 		}
@@ -183,17 +313,33 @@ class R3D_AircraftCargoComponent : ScriptComponent
 		if (have == want)
 			return;
 		if (have)
+		{
+			SlideBack();
 			slot.DetachEntity(true);
+			HoldStill(have, false);
+		}
 		if (want)
+		{
 			slot.AttachEntity(want);
+			HoldStill(want, true);
+		}
+		CargoChanged();
 	}
 
 	override void OnDelete(IEntity owner)
 	{
+		// a load that outlives the aircraft on a player's machine moves by itself again
+		if (!Replication.IsServer() && m_Slot && m_Slot.GetAttachedEntity())
+		{
+			IEntity left = m_Slot.GetAttachedEntity();
+			if (left.GetPhysics())
+				left.GetPhysics().ChangeSimulationState(SimulationState.SIMULATION);
+		}
 		if (GetGame() && GetGame().GetCallqueue())
 		{
 			GetGame().GetCallqueue().Remove(OnCargoChanged);
 			GetGame().GetCallqueue().Remove(Check);
+			GetGame().GetCallqueue().Remove(Slide);
 		}
 		super.OnDelete(owner);
 	}

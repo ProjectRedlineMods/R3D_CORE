@@ -1,0 +1,48 @@
+GenericEntity {
+ ID "A2C608641822161E"
+ components {
+  MeshObject "{797770C847B884E6}" {
+   Object "{312C1F1833517EE4}Assets/R3D_Parachutes/R3D_AirdropLoads/R3D_AirdropLoad_Supply_RU.xob"
+  }
+  RigidBody "{06C9D5300D2814B5}" {
+   Mass 1000
+   CenterOfMass 0 0.35 0
+   AngularDamping 0.4
+   ResponseIndex "Normal"
+   ModelGeometry 1
+   Static 0
+  }
+  Hierarchy "{ECB5CF7B53FED2AA}" {
+  }
+  RplComponent "{8A398B4D2FDD247C}" {
+   "Rpl State Override" Runtime
+  }
+  R3D_NwkPlaneMovementComponent "{D578679FEDA4D359}" {
+   m_bInterpolate 1
+   m_fMaxSettledSpeed 110
+   m_bNoEngine 1
+   m_fStreamRange 0
+  }
+  R3D_LoadableCargoComponent "{B68C8FAF44493283}" {
+   m_sDisplayName "#R3D-UI_SupplyPallet"
+  }
+  R3D_CargoRiggingComponent "{333C13448DD46E6E}" {
+   m_vRings 0.5 1.534 0.5
+   m_fLinkHeight 3.7
+   m_sPackedModel "{134175BE41231008}Assets/R3D_Parachutes/R3D_AirdropLoads/R3D_AirdropLoad_RU_Packed.xob"
+   m_sLandedModel "{AEF07B37FB0AF5C6}Assets/R3D_Parachutes/R3D_AirdropLoads/R3D_AirdropLoad_RU_Landed.xob"
+  }
+  SCR_ResourceComponent "{E1F7BDD9FCFBD9A7}" {
+   m_aContainers {
+    SCR_ResourceContainer "{3181C0945CC50DB5}" {
+     m_eResourceRights ALL
+     m_eStorageType STORED
+     m_fResourceValueCurrent 1000
+     m_fResourceValueMax 1000
+     m_bEnableResourceDecay 0
+     m_eOnEmptyBehavior DELETE
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,4 @@
+MatPBRBasic {
+ BCRMap "{EADDE62AAE1928E1}Assets/R3D_Parachutes/R3D_JumperHarness/Data/R3D_JumperHarness_T10_BCR.edds"
+ NMOMap "{D2055DB8776E7A7F}Assets/R3D_Parachutes/R3D_JumperHarness/Data/R3D_JumperHarness_T10_NMO.edds"
+}

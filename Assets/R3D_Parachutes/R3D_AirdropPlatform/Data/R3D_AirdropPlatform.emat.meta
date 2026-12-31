@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{7876E2307F263B05}Assets/R3D_Parachutes/R3D_AirdropPlatform/Data/R3D_AirdropPlatform.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

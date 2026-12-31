@@ -1,0 +1,4 @@
+MatPBRBasic {
+ BCRMap "{FB5E843F67CBB6BF}Assets/R3D_Parachutes/R3D_JumperHarness/Data/R3D_RadioCase_USSR_BCR.edds"
+ NMOMap "{C3863FADBEBCE421}Assets/R3D_Parachutes/R3D_JumperHarness/Data/R3D_RadioCase_USSR_NMO.edds"
+}

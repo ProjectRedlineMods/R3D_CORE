@@ -1,23 +1,48 @@
-GenericEntity : "{1F83CE19F6915A98}Prefabs/Props/Military/MilitaryCrates/CrateStack_01/CrateStack_01_NoDecals.et" {
- ID "2F70B7B656B45AB3"
+GenericEntity {
+ ID "CA52190394923060"
  components {
-  RigidBody "{5872F0EB7DFB5A9D}" {
+  MeshObject "{928E6A43C4AE6E5F}" {
+   Object "{083998DED3B35F3D}Assets/R3D_Parachutes/R3D_AirdropLoads/R3D_AirdropLoad_Supply_US.xob"
+  }
+  RigidBody "{A93A5B64DA4E9308}" {
    Mass 1000
+   CenterOfMass 0 0.35 0
+   AngularDamping 0.4
    ResponseIndex "Normal"
    ModelGeometry 1
    Static 0
   }
-  SCR_DestructionMultiPhaseComponent "{5624A88D86EFE8BA}" {
-   Enabled 0
+  Hierarchy "{0712E2F36D568ED1}" {
   }
-  R3D_LoadableCargoComponent "{DB6D8330F4C67AD3}" {
-   m_sDisplayName "Supply pallet"
+  RplComponent "{1C50EA8202DC0923}" {
+   "Rpl State Override" Runtime
   }
-  R3D_NwkPlaneMovementComponent "{BEF4EC95C0898473}" {
+  R3D_NwkPlaneMovementComponent "{234A6E4957168569}" {
    m_bInterpolate 1
    m_fMaxSettledSpeed 110
    m_bNoEngine 1
    m_fStreamRange 0
+  }
+  R3D_LoadableCargoComponent "{162ED67AA7BAD0B0}" {
+   m_sDisplayName "#R3D-UI_SupplyPallet"
+  }
+  R3D_CargoRiggingComponent "{1DF2A636CA3BB748}" {
+   m_vRings 0.5 1.534 0.5
+   m_fLinkHeight 3.7
+   m_sPackedModel "{10D925D28B074EE4}Assets/R3D_Parachutes/R3D_AirdropLoads/R3D_AirdropLoad_US_Packed.xob"
+   m_sLandedModel "{AD682B5B312EAB2A}Assets/R3D_Parachutes/R3D_AirdropLoads/R3D_AirdropLoad_US_Landed.xob"
+  }
+  SCR_ResourceComponent "{E071A3373A0CF73A}" {
+   m_aContainers {
+    SCR_ResourceContainer "{C7B1DB55AB68C262}" {
+     m_eResourceRights ALL
+     m_eStorageType STORED
+     m_fResourceValueCurrent 1000
+     m_fResourceValueMax 1000
+     m_bEnableResourceDecay 0
+     m_eOnEmptyBehavior DELETE
+    }
+   }
   }
  }
 }

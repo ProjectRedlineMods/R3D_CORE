@@ -129,15 +129,15 @@ class ZEL_ParachuteComponent : R3D_ParachuteLanding
 	{
 		IEntity canopy = GetOwner();
 		m_fOpenAfter = openAfter;
-		m_bOpen = openAfter == 0;
-		if (m_bOpen)
-			m_fOpenedAt = Now();
-		ShowCanopy(m_bOpen);
 		m_Load = load;
 		RplComponent loadRpl = RplComponent.Cast(load.FindComponent(RplComponent));
 		if (loadRpl)
 			m_LoadId = loadRpl.Id();
 		m_bJumper = ChimeraCharacter.Cast(load) != null;
+		m_bOpen = openAfter == 0;
+		if (m_bOpen)
+			m_fOpenedAt = Now();
+		ShowCanopy(m_bOpen);
 		if (m_bJumper)
 		{
 			m_fLoadMass = JumperMass(load);
@@ -163,7 +163,6 @@ class ZEL_ParachuteComponent : R3D_ParachuteLanding
 			if (own)
 				own.Destroy();
 			load.AddChild(canopy, -1, EAddChildFlags.AUTO_TRANSFORM);
-			PlaceOnLoad(load);
 			Physics lp = load.GetPhysics();
 			if (lp)
 			{
@@ -172,6 +171,7 @@ class ZEL_ParachuteComponent : R3D_ParachuteLanding
 				if (m_fMaxLoad > 0)
 					m_fAreaScale = Math.Max(lp.GetMass() / m_fMaxLoad, 1);
 			}
+			PlaceOnLoad(load);
 		}
 		m_fDeployedAt = Now();
 		Replication.BumpMe();
@@ -324,6 +324,10 @@ class ZEL_ParachuteComponent : R3D_ParachuteLanding
 		// the canopy's animation writes the bones too
 		if (m_bClothAway)
 			ScaleCloth(false);
+		if (m_bJumper)
+			UpdateHarness();
+		else if (IsOpen())
+			UpdateSlings(GetLoad());
 		// jumper on their own machine: get into the seat once the canopy is theirs
 		if (m_bJumper && !m_bBoarded && !m_bLanded && !m_bLandSent)
 			Board();
@@ -335,6 +339,8 @@ class ZEL_ParachuteComponent : R3D_ParachuteLanding
 			if (own && !own.IsActive())
 				own.SetActive(ActiveState.ACTIVE);
 		}
+		if (Replication.IsServer())
+			UpdatePack();
 		// landed: the jumper's machine keeps trying until they are out (getting out can be refused for a moment)
 		if (m_bLandSent || m_bLanded)
 		{
@@ -401,6 +407,9 @@ class ZEL_ParachuteComponent : R3D_ParachuteLanding
 
 		// landed: near the ground, or (a roof, a mast) not coming down any more
 		bool low = HeightAboveGround() < m_fLandHeight;
+		// cargo comes down up to 15 m/s: within the next frame or two counts as down, or it hits the ground at full speed at a low frame rate
+		if (!m_bJumper && v[1] < 0)
+			low = HeightAboveGround() < Math.Max(m_fLandHeight, -v[1] * Math.Clamp(timeSlice * 2, 0.03, 0.3));
 		// launched: not down before the push has begun, nor while going up (a parked aircraft's seat is near the ground);
 		// launched downwards out of an inverted aircraft, the ground counts at once
 		if (m_fLaunchTime > 0 && !m_bLaunchStarted)
@@ -442,6 +451,7 @@ class ZEL_ParachuteComponent : R3D_ParachuteLanding
 		GetGame().GetCallqueue().Remove(RemoveCanopy);
 		GetGame().GetCallqueue().Remove(OpenAsked);
 		GetGame().GetCallqueue().Remove(CheckLanded);
+		PutRucksackBack();
 	}
 }
 

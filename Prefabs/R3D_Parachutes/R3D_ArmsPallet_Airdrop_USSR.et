@@ -1,0 +1,154 @@
+GenericEntity {
+ ID "63FA5475144F03A1"
+ components {
+  MeshObject "{AB1AD4B2B9945BFB}" {
+   Object "{2B11472A5388DC74}Assets/R3D_Parachutes/R3D_AirdropLoads/R3D_AirdropLoad_Arms_RU.xob"
+  }
+  RigidBody "{8F9B756887A00676}" {
+   Mass 1000
+   CenterOfMass 0 0.35 0
+   AngularDamping 0.4
+   ResponseIndex "Normal"
+   ModelGeometry 1
+   Static 0
+  }
+  Hierarchy "{51349A6FC7079352}" {
+  }
+  RplComponent "{CA6C267A27D18650}" {
+   "Rpl State Override" Runtime
+  }
+  R3D_NwkPlaneMovementComponent "{6A718069DDB1E0C9}" {
+   m_bInterpolate 1
+   m_fMaxSettledSpeed 110
+   m_bNoEngine 1
+   m_fStreamRange 0
+  }
+  R3D_LoadableCargoComponent "{685048957DF37739}" {
+   m_sDisplayName "#R3D-UI_ArmsPallet"
+  }
+  R3D_CargoRiggingComponent "{A98ED0244C526EB5}" {
+   m_vRings 0.5 1.534 0.5
+   m_fLinkHeight 3.7
+   m_sPackedModel "{134175BE41231008}Assets/R3D_Parachutes/R3D_AirdropLoads/R3D_AirdropLoad_RU_Packed.xob"
+   m_sLandedModel "{AEF07B37FB0AF5C6}Assets/R3D_Parachutes/R3D_AirdropLoads/R3D_AirdropLoad_RU_Landed.xob"
+  }
+  SCR_ArsenalComponent "{04116B681CE0A678}" {
+   m_eSupportedArsenalItemTypes 2097150
+   m_eSupportedArsenalItemModes 254
+   m_eEditableAttributeGroups 30
+   m_eArsenalSaveType FACTION_ITEMS_ONLY
+  }
+  SCR_FactionAffiliationComponent "{31EFC15E16B78C30}" {
+   "faction affiliation" "USSR"
+  }
+  SCR_ResourceComponent "{36B205296B3B150B}" {
+   m_aContainers {
+    SCR_ResourceContainer "{F102BB20D336189F}" {
+     m_eResourceRights ALL
+     m_eStorageType STORED
+     m_fResourceValueCurrent 600
+     m_fResourceValueMax 600
+     m_bEnableResourceDecay 0
+     m_eOnEmptyBehavior NONE
+    }
+   }
+   m_aConsumers {
+    SCR_ResourceConsumerServicePoint "{9C3C126444120E93}" : "{E1B1527D021F6D70}Configs/Resources/Supplies/Consumers/Specific/Consumer_Arsenal.conf" {
+     m_fResourceRange 6
+    }
+   }
+   m_aGenerators {
+    SCR_ResourceGeneratorServicePoint "{FF583192C1115B32}" : "{533DCE4784CCA188}Configs/Resources/Supplies/Generators/Specific/Generator_Arsenal.conf" {
+    }
+   }
+  }
+  SCR_ResupplySupportStationComponent "{33CD3A2FCCD164B7}" : "{16B695BA3413412C}Prefabs/Components/SupportStations/Resupply/BaseResupplyComponent.ct" {
+  }
+  UniversalInventoryStorageComponent "{FFCF030ABEED0EAE}" {
+   Attributes SCR_ItemAttributeCollection "{DE0DD646510690F7}" {
+    ItemDisplayName SCR_InventoryUIInfo "{6C5FA3DE94FD05AE}" {
+     Name "#R3D-UI_ArmsPallet"
+     Description "#AR-Arsenal_Description"
+     m_aItemHints {
+      SCR_SupplyAvailableItemHintUIInfo "{95FC7C5FE12E2AE8}" : "{B7797523D7C78623}Configs/Inventory/ItemHints/SupplyAvailable_ItemHint.conf" {
+      }
+     }
+    }
+    CustomAttributes {
+     PreviewRenderAttributes "{53B5BDC23033CBA3}" {
+      CameraOrbitAngles 330 30 0
+      CameraDistanceToItem 4
+     }
+    }
+    m_Size SLOT_2x2
+    m_SlotType SLOT_LOADOUT_STORAGE
+    m_bDraggable 0
+   }
+   Priority 1000
+  }
+  SCR_ArsenalInventoryStorageManagerComponent "{EBE5811E70BC3AAA}" {
+  }
+  ActionsManagerComponent "{C85ACD1F3921EC3E}" {
+   ActionContexts {
+    UserActionContext "{79FB43726508B20F}" {
+     ContextName "default"
+     Position PointInfo "{994CB3513D5C3DEA}" {
+      Offset 0 0.9 0
+     }
+     Radius 1.8
+     Omnidirectional 1
+    }
+   }
+   additionalActions {
+    SCR_OpenStorageAction "{92955C7C8827671B}" {
+     ParentContextList {
+      "default"
+     }
+     UIInfo UIInfo "{6006509D63CFE247}" {
+      Name "#AR-Inventory_OpenArsenalStorage"
+     }
+    }
+    SCR_SaveArsenalLoadout "{682A804A07E728C7}" {
+     ParentContextList {
+      "default"
+     }
+     UIInfo UIInfo "{B9FC32E7AF7CE324}" {
+      Name "#AR-Loadout_Action_SaveLoadout"
+     }
+     Duration 1
+     "Sort Priority" 10
+    }
+    SCR_ResupplySelfSupportStationAction "{C2E3648AC403A13B}" : "{11F44ADB0B72715F}Configs/Actions/SupportStationActions/Resupply/ArsenalBox/ResupplyAction_HeldWeapon.conf" {
+     ParentContextList {
+      "default"
+     }
+    }
+    SCR_ResupplySelfSupportStationAction "{F7E33C1F3D8CF117}" : "{6CA483DDD400F6FA}Configs/Actions/SupportStationActions/Resupply/ArsenalBox/ResupplyAction_HeldUnderBarrel.conf" {
+     ParentContextList {
+      "default"
+     }
+    }
+    SCR_ResupplySelfSupportStationAction "{9A30C463C6A7FF95}" : "{539BA03C501F3C63}Configs/Actions/SupportStationActions/Resupply/ArsenalBox/ResupplyAction_Grenade.conf" {
+     ParentContextList {
+      "default"
+     }
+    }
+    SCR_ResupplySelfSupportStationAction "{7A1431AEDFE3E6CD}" : "{E976EE8F9F17FF15}Configs/Actions/SupportStationActions/Resupply/ArsenalBox/ResupplyAction_Morphine.conf" {
+     ParentContextList {
+      "default"
+     }
+    }
+    SCR_ResupplySelfSupportStationAction "{638F88853BB8C34F}" : "{367047A0B7C6A2B1}Configs/Actions/SupportStationActions/Resupply/ArsenalBox/ResupplyAction_Bandage.conf" {
+     ParentContextList {
+      "default"
+     }
+    }
+    SCR_ResupplySelfSupportStationAction "{FC6587189419FA69}" : "{934E0EF76307EEE7}Configs/Actions/SupportStationActions/Resupply/ArsenalBox/ResupplyAction_MortarShell.conf" {
+     ParentContextList {
+      "default"
+     }
+    }
+   }
+  }
+ }
+}
