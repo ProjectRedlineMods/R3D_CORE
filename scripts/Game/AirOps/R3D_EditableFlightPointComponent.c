@@ -24,7 +24,7 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 	protected ResourceName m_sAircraftPrefab;
 
 	// The server owns the task. Share the marker settings with all editors, including late joiners.
-	[RplProp()]
+	[RplProp(onRplName: "UpdateStationMarker")]
 	protected float m_fRadius;
 	[RplProp()]
 	protected float m_fAreaSize;
@@ -36,6 +36,8 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 	protected float m_fSpeedKmh;
 	[RplProp()]
 	protected bool m_bEngage;
+	[RplProp()]
+	protected int m_iSideChoice;
 
 	float GetRadius() { return m_fRadius; }
 	float GetAreaSize() { return m_fAreaSize; }
@@ -43,6 +45,7 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 	float GetHeight() { return m_fHeight; }
 	float GetSpeedKmh() { return m_fSpeedKmh; }
 	bool GetEngage() { return m_bEngage; }
+	int GetSideChoice() { return m_iSideChoice; }
 
 	//! Local markers, including replicated ones. The Game Master draws their boundaries.
 	static array<R3D_EditableFlightPointComponent> GetStations()
@@ -53,8 +56,18 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 	override void OnPostInit(IEntity owner)
 	{
 		super.OnPostInit(owner);
-		if (m_eTask == R3D_EFlightTask.ORBIT || m_eTask == R3D_EFlightTask.PATROL)
+		UpdateStationMarker();
+	}
+
+	//! Only an Attack using a circle has a boundary. A queued marker can change
+	//! between aircraft with different profiles before it is submitted.
+	protected void UpdateStationMarker()
+	{
+		bool station = m_eTask == R3D_EFlightTask.ORBIT || m_eTask == R3D_EFlightTask.PATROL || (m_eTask == R3D_EFlightTask.ATTACK && m_fRadius > 0);
+		if (station && !s_aStations.Contains(this))
 			s_aStations.Insert(this);
+		else if (!station && m_eTask == R3D_EFlightTask.ATTACK)
+			s_aStations.RemoveItem(this);
 	}
 
 	//! Every machine
@@ -82,6 +95,16 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 	//! Server: a queued marker can change aircraft before its entry point calls one in.
 	void SetAircraftPrefab(ResourceName prefab)
 	{
+		if (m_Task && (m_eTask == R3D_EFlightTask.ATTACK || m_eTask == R3D_EFlightTask.ORBIT))
+		{
+			R3D_FlightProfile profile = R3D_FlightProfiles.For(prefab);
+			if (!m_sAircraftPrefab.IsEmpty() && m_sAircraftPrefab != prefab && profile.HasSideOrbit())
+			{
+				m_Task.m_iAttack = 0;
+				m_Task.m_fRadius = profile.m_aSideRadii[0];
+			}
+			m_Task.ConfigureStation(profile);
+		}
 		m_sAircraftPrefab = prefab;
 		if (m_Task && m_Task.m_bEngage && !CanEngage())
 			m_Task.m_bEngage = false;
@@ -90,7 +113,7 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 
 	bool CanEngage()
 	{
-		return !m_sAircraftPrefab.IsEmpty() && R3D_FlightProfiles.For(m_sAircraftPrefab).CanEngage();
+		return m_eTask != R3D_EFlightTask.ATTACK && !m_sAircraftPrefab.IsEmpty() && R3D_FlightProfiles.For(m_sAircraftPrefab).CanEngage(m_eTask == R3D_EFlightTask.ORBIT);
 	}
 
 	protected void PublishSettings()
@@ -102,8 +125,16 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 			m_fSeconds = m_Task.m_fSeconds;
 			m_fHeight = m_Task.m_fHeight;
 			m_fSpeedKmh = m_Task.m_fSpeedKmh;
-			m_bEngage = m_Task.m_bEngage;
+			m_bEngage = m_Task.m_bEngage || m_eTask == R3D_EFlightTask.ATTACK;
+			m_iSideChoice = m_Task.m_iAttack;
 		}
+		else if (m_eTask == R3D_EFlightTask.ATTACK)
+		{
+			m_fRadius = 0;
+			m_bEngage = false;
+			m_iSideChoice = 0;
+		}
+		UpdateStationMarker();
 		Replication.BumpMe();
 	}
 
@@ -307,7 +338,7 @@ class R3D_FlightCommandAction : SCR_BaseCommandAction
 			s_mProfiles.Set(prefab, profile);
 		}
 		if (m_eTask == R3D_EFlightTask.ATTACK)
-			return profile.m_aAttacks && !profile.m_aAttacks.IsEmpty();
+			return profile.HasSideOrbit() || (profile.m_aAttacks && !profile.m_aAttacks.IsEmpty());
 		return profile.m_fDropSpeedKmh > 0 && (entry || entity.GetOwner().FindComponent(R3D_ParatroopDropComponent));
 	}
 

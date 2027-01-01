@@ -1,0 +1,34 @@
+GenericEntity : "{81699ACD54AD6100}Prefabs/Weapons/AircraftWeapons/Guns/R3D_MountedCannon_Base.et" {
+ ID "81699ACD54AD7103"
+ components {
+  SCR_WeaponAttachmentsStorageComponent "{51F080D5CE45A1A2}" {
+   Attributes SCR_ItemAttributeCollection "{51F080D5C64F12C5}" {
+    ItemDisplayName WeaponUIInfo "{5D667A653DFFE3CB}" {
+     Name "105 mm cannon"
+     Description "105 mm HE"
+    }
+   }
+  }
+  WeaponComponent "{CFBAA4B706BA66E8}" {
+   components {
+    MuzzleComponent "{50F64C4591CD7AA6}" {
+     FireModes {
+      BaseFireMode "{B80A64F4A8EF8333}" : "{D5D52E848DBCAA53}Prefabs/Weapons/Core/Configs/FireModes/FireMode_Single.conf" {
+       RoundsPerMinute 9
+      }
+     }
+     MagazineWell R3D_MagazineWell105HE "{81699ACD54AD8103}" {
+     }
+     UIInfo MuzzleUIInfo "{2FBBA72C906C627E}" {
+      m_sCaliber "105 mm"
+     }
+     MagazineTemplate "{81699ACD54AD6203}Prefabs/Weapons/Magazines/R3D_Feed_105_HE.et"
+    }
+   }
+   UIInfo WeaponUIInfo "{CC3BA6A2C42F09F4}" {
+    Name "105 mm cannon"
+    Description "105 mm HE"
+   }
+  }
+ }
+}

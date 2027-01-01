@@ -1,0 +1,17 @@
+ThermalImagingEffect {
+ Enabled 1
+ TempConversionTex "{6A3D516BE5ABF105}Common/Postprocess/R3D_SideBlack_BC.edds"
+ TemperatureConversionMethod AutomaticHistogramPLHE
+ FogRelStart 5
+ FogRelEnd 10
+ DownsizePercent 100
+ SimOverrideValues 1
+ SimSunIrradianceMin 0
+ SimSunIrradianceMax 900
+ SimTemperatureAirMin 8
+ SimTemperatureAirMax 20
+ SimTemperatureSkyMin -30
+ SimTemperatureSkyMax -10
+ SimTemperatureWaterMin 8
+ SimTemperatureWaterMax 12
+}

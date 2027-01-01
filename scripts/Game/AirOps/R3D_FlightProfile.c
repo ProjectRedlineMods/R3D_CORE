@@ -37,11 +37,41 @@ class R3D_FlightProfile
 	[Attribute(desc: "Stores a game master can choose for it: whole weapon racks")]
 	ref array<ref R3D_FlightLoadout> m_aLoadouts;
 
-	//! Timed tasks may use the first configured action.
-	bool CanEngage()
+	[Attribute("", UIWidgets.EditBox, "Left orbit radii for side systems, metres. First is the default. Empty keeps ordinary flight tasks.")]
+	ref array<float> m_aSideRadii;
+
+	[Attribute("0", UIWidgets.EditBox, "Height above the marker on a side orbit, metres (0: cruise height)")]
+	float m_fSideHeight;
+
+	[Attribute("0", UIWidgets.EditBox, "Speed on a side orbit, km/h (0: cruise speed)")]
+	float m_fSideSpeedKmh;
+
+	[Attribute(desc: "Side systems for Loiter and Attack, in Game Master order. First is the default.")]
+	ref array<ref R3D_FlightSideOption> m_aSideOptions;
+
+	bool HasSideOrbit()
 	{
+		return m_aSideRadii && !m_aSideRadii.IsEmpty() && m_aSideRadii[0] > 0 && m_aSideOptions && !m_aSideOptions.IsEmpty();
+	}
+
+	//! Only Loiter uses the side systems. A Patrol still needs a conventional pass.
+	bool CanEngage(bool allowSide = true)
+	{
+		if (allowSide && HasSideOrbit())
+			return true;
 		return m_aAttacks && !m_aAttacks.IsEmpty() && m_aAttacks[0] && m_aAttacks[0].m_Attack;
 	}
+}
+
+//! A choice for an aircraft with an R3D_SideMountComponent.
+[BaseContainerProps(), BaseContainerCustomTitleField("m_sName")]
+class R3D_FlightSideOption
+{
+	[Attribute("", UIWidgets.EditBox, "Name in Game Master")]
+	string m_sName;
+
+	[Attribute("", UIWidgets.EditBox, "Aircraft slot. Empty selects all systems.")]
+	string m_sSlot;
 }
 
 //! A weapon rack with its stores

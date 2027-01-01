@@ -1,0 +1,112 @@
+FrameWidgetClass {
+ Name "StationDesk"
+ "Ignore Cursor" 1
+ {
+  RTTextureWidgetClass "{6A3D516BE5AB000D}" {
+   Name "Optics"
+   Slot FrameWidgetSlot "{6A3D516BE5AB000E}" {
+    Anchor 0 0 0 0
+    PositionX 0
+    OffsetLeft 0
+    PositionY 0
+    OffsetTop 0
+    SizeX 904
+    OffsetRight -904
+    SizeY 512
+    OffsetBottom -512
+   }
+   "Ignore Cursor" 1
+   Color 1 1 1 1
+   {
+    ImageWidgetClass "{6A3D516BE5AB000B}" {
+     Name "Shade"
+     Slot FrameWidgetSlot "{6A3D516BE5AB000C}" {
+      Anchor 0 0 1 1
+      PositionX 0
+      OffsetLeft 0
+      PositionY 0
+      OffsetTop 0
+      SizeX 0
+      OffsetRight 0
+      SizeY 0
+      OffsetBottom 0
+     }
+     "Ignore Cursor" 1
+     Color 0.003 0.006 0.007 1
+    }
+   }
+  }
+  RTTextureWidgetClass "{6A3D516BE5AB0011}" {
+   Name "Page"
+   Slot FrameWidgetSlot "{6A3D516BE5AB0012}" {
+    Anchor 0 0 0 0
+    PositionX 0
+    OffsetLeft 0
+    PositionY 0
+    OffsetTop 0
+    SizeX 904
+    OffsetRight -904
+    SizeY 512
+    OffsetBottom -512
+   }
+   "Ignore Cursor" 1
+   Color 1 1 1 1
+   {
+    ImageWidgetClass "{6A3D516BE5AB000F}" {
+     Name "Shade"
+     Slot FrameWidgetSlot "{6A3D516BE5AB0010}" {
+      Anchor 0 0 1 1
+      PositionX 0
+      OffsetLeft 0
+      PositionY 0
+      OffsetTop 0
+      SizeX 0
+      OffsetRight 0
+      SizeY 0
+      OffsetBottom 0
+     }
+     "Ignore Cursor" 1
+     Color 0.003 0.006 0.007 1
+    }
+    FrameWidgetClass "{6A3D516BE5AB0009}" {
+     Name "Map"
+     Slot FrameWidgetSlot "{6A3D516BE5AB000A}" {
+      Anchor 0 0 1 1
+      PositionX 0
+      OffsetLeft 0
+      PositionY 0
+      OffsetTop 0
+      SizeX 0
+      OffsetRight 0
+      SizeY 0
+      OffsetBottom 0
+     }
+     "Ignore Cursor" 1
+     "Z Order" 1
+    }
+    CanvasWidgetClass "{6A3D516BE5AB0001}" {
+     Name "Overlay"
+     Slot FrameWidgetSlot "{6A3D516BE5AB0002}" {
+      Anchor 0 0 1 1
+      PositionX 0
+      OffsetLeft 0
+      PositionY 0
+      OffsetTop 0
+      SizeX 0
+      OffsetRight 0
+      SizeY 0
+      OffsetBottom 0
+     }
+     "Ignore Cursor" 1
+     "Z Order" 3
+     Color 1 1 1 1
+     FontProperties {
+      FontProperties "{6A3D516BE5AB0003}" {
+       Font "{0E041C5B1F27DCEA}ui/fonts/robotomono_msdf_28.fnt"
+      }
+     }
+    }
+   }
+  }
+ }
+}

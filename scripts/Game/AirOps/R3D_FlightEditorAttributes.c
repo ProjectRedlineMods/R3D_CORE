@@ -260,6 +260,10 @@ class R3D_FlightPointEditorAttribute : R3D_FlightListEditorAttribute
 	[Attribute("0", UIWidgets.ComboBox, "Setting", "", ParamEnumArray.FromEnum(R3D_EFlightSetting))]
 	protected R3D_EFlightSetting m_eSetting;
 
+	// Spinbox entries keep a weak reference to the supplied array. Keep the
+	// profile radii separate so no other aircraft inherits these choices.
+	protected ref array<ref SCR_EditorAttributeFloatStringValueHolder> m_aSideRadii;
+
 	protected static R3D_EditableFlightPointComponent PointOf(Managed item)
 	{
 		return R3D_EditableFlightPointComponent.Cast(item);
@@ -272,16 +276,17 @@ class R3D_FlightPointEditorAttribute : R3D_FlightListEditorAttribute
 			return false;
 		if (task == R3D_EFlightTask.PARK)
 			return m_eSetting == R3D_EFlightSetting.HEADING;
-		bool attack = task == R3D_EFlightTask.ATTACK;
+		R3D_FlightTask settings = point.GetSettings();
+		bool attack = task == R3D_EFlightTask.ATTACK && !settings.m_SideProfile;
 		switch (m_eSetting)
 		{
 			case R3D_EFlightSetting.PASSES: return attack;
 			case R3D_EFlightSetting.TARGET: return attack;
-			case R3D_EFlightSetting.WEAPON: return attack;
-			case R3D_EFlightSetting.MINUTES: return point.GetSettings().IsStation();
-			case R3D_EFlightSetting.RADIUS: return task == R3D_EFlightTask.ORBIT;
+			case R3D_EFlightSetting.WEAPON: return attack || settings.m_SideProfile;
+			case R3D_EFlightSetting.MINUTES: return settings.IsStation();
+			case R3D_EFlightSetting.RADIUS: return settings.IsCircle();
 			case R3D_EFlightSetting.AREA_SIZE: return task == R3D_EFlightTask.PATROL;
-			case R3D_EFlightSetting.ENGAGE: return point.GetSettings().IsStation() && point.CanEngage();
+			case R3D_EFlightSetting.ENGAGE: return settings.IsStation() && point.CanEngage();
 			case R3D_EFlightSetting.HEADING: return attack || task == R3D_EFlightTask.DROP_SUPPLIES || task == R3D_EFlightTask.DROP_WEAPONS || task == R3D_EFlightTask.DROP_TROOPS;
 		}
 		return !attack;
@@ -289,18 +294,37 @@ class R3D_FlightPointEditorAttribute : R3D_FlightListEditorAttribute
 
 	override int GetEntries(notnull array<ref SCR_BaseEditorAttributeEntry> outEntries)
 	{
+		if (m_eSetting != R3D_EFlightSetting.WEAPON && m_eSetting != R3D_EFlightSetting.RADIUS)
+			return super.GetEntries(outEntries);
+		R3D_EditableFlightPointComponent point = PointOf(Edited());
+		R3D_FlightProfile profile;
+		if (point)
+			profile = R3D_FlightProfiles.For(point.GetAircraftPrefab());
+		if (m_eSetting == R3D_EFlightSetting.RADIUS && profile && profile.HasSideOrbit())
+		{
+			m_aSideRadii = {};
+			foreach (float radius : profile.m_aSideRadii)
+			{
+				SCR_EditorAttributeFloatStringValueHolder holder = new SCR_EditorAttributeFloatStringValueHolder();
+				holder.SetName(string.Format("%1 m", Math.Round(radius)));
+				holder.SetFloatValue(radius);
+				m_aSideRadii.Insert(holder);
+			}
+			outEntries.Insert(new SCR_BaseEditorAttributeFloatStringValues(m_aSideRadii));
+			return outEntries.Count();
+		}
 		if (m_eSetting == R3D_EFlightSetting.WEAPON)
 		{
 			m_aValues = {};
-			R3D_EditableFlightPointComponent point = PointOf(Edited());
-			if (point)
+			if (profile && profile.HasSideOrbit())
 			{
-				R3D_FlightProfile profile = R3D_FlightProfiles.For(point.GetAircraftPrefab());
-				if (profile.m_aAttacks)
-				{
-					foreach (R3D_FlightAttack attack : profile.m_aAttacks)
-						Entry(attack.m_sName);
-				}
+				foreach (R3D_FlightSideOption choice : profile.m_aSideOptions)
+					Entry(choice.m_sName);
+			}
+			else if (profile && profile.m_aAttacks)
+			{
+				foreach (R3D_FlightAttack attack : profile.m_aAttacks)
+					Entry(attack.m_sName);
 			}
 			if (m_aValues.IsEmpty())
 				Entry("As usual");
@@ -316,6 +340,8 @@ class R3D_FlightPointEditorAttribute : R3D_FlightListEditorAttribute
 		R3D_FlightTask t = point.GetSettings();
 		if (m_eSetting == R3D_EFlightSetting.WEAPON)
 			return Index(t.m_iAttack);
+		if (m_eSetting == R3D_EFlightSetting.RADIUS && t.m_SideProfile)
+			return Index(Math.Max(t.m_SideProfile.m_aSideRadii.Find(t.m_fRadius), 0));
 		return Index(Math.Max(ConvertValueToIndex(Value(t)), 0));
 	}
 
@@ -348,13 +374,23 @@ class R3D_FlightPointEditorAttribute : R3D_FlightListEditorAttribute
 		float value;
 		if (m_eSetting == R3D_EFlightSetting.WEAPON)
 		{
+			if (t.m_SideProfile && !t.m_SideProfile.m_aSideOptions.IsIndexValid(var.GetInt()))
+				return;
 			if (t.m_iAttack == var.GetInt())
 				return;
 			t.m_iAttack = var.GetInt();
-			point.SettingsChanged();
+			point.SettingsChanged(playerID);
 			return;
 		}
-		if (!ConvertIndexToValue(var.GetInt(), value) || value == Value(t))
+		if (m_eSetting == R3D_EFlightSetting.RADIUS && t.m_SideProfile)
+		{
+			if (!t.m_SideProfile.m_aSideRadii.IsIndexValid(var.GetInt()))
+				return;
+			value = t.m_SideProfile.m_aSideRadii[var.GetInt()];
+		}
+		else if (!ConvertIndexToValue(var.GetInt(), value))
+			return;
+		if (value == Value(t))
 			return;
 		switch (m_eSetting)
 		{
