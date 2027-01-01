@@ -1036,7 +1036,12 @@ class R3D_PlannedFlight
 
 		wp = AddPoint("Drop zone", p - dir * 150, altitude, speed);
 		if (t.m_eTask == R3D_EFlightTask.DROP_TROOPS)
-			wp.m_aActions.Insert(new R3D_AirAction_Paradrop());
+		{
+			R3D_AirAction_FlightDrop release = new R3D_AirAction_FlightDrop();
+			release.m_vPlace = p;
+			release.m_Flight = this;
+			wp.m_aActions.Insert(release);
+		}
 		else
 			wp.m_aActions.Insert(new R3D_AirAction_DropCargo());
 
@@ -1275,12 +1280,6 @@ class R3D_PlannedFlight
 				Tell("Could not reach the marked area. The pilot continued to the next point.");
 			else if (t.m_eTask == R3D_EFlightTask.PATROL)
 				Tell(string.Format("Patrol complete. Farthest outside the area: %1 m", Math.Ceil(t.m_fMaxOutside)));
-			if (t.m_eTask == R3D_EFlightTask.DROP_TROOPS && GetRun())
-			{
-				array<IEntity> troops = {};
-				GetRun().GetTroops(troops);
-				GetGame().GetCallqueue().CallLater(FormUp, 3000, false, m_sSquad, t.m_vPosition, troops, m_Aircraft, 60);
-			}
 			RemovePoint(t);
 		}
 		if (waypoint < 1)
@@ -1292,6 +1291,22 @@ class R3D_PlannedFlight
 			g.m_bDone = true;	// it is off the ground
 			RemovePoint(g);
 		}
+	}
+
+	//! The action keeps the original destination even if the marker is removed.
+	void Released(vector place, array<IEntity> jumped)
+	{
+		array<IEntity> troops = {};
+		foreach (IEntity who : jumped)
+		{
+			if (who && m_aTroops.Contains(who))
+			{
+				troops.Insert(who);
+				m_aTroops.RemoveItem(who);
+			}
+		}
+		if (!troops.IsEmpty())
+			GetGame().GetCallqueue().CallLater(FormUp, 3000, false, m_sSquad, place, troops, m_Aircraft, 60);
 	}
 
 	//! The paratroopers: once they are down they are a squad and hold the drop zone. The flight may be over by then.
@@ -1357,7 +1372,11 @@ class R3D_PlannedFlight
 	protected void RemoveMission()
 	{
 		if (m_Mission)
+		{
+			if (GetRun() && !GetRun().IsOver())
+				GetRun().Finish("flight ended", false);
 			SCR_EntityHelper.DeleteEntityAndChildren(m_Mission);
+		}
 		m_Mission = null;
 	}
 
@@ -1373,6 +1392,37 @@ class R3D_PlannedFlight
 		if (af)
 			af.RemovePlace(m_sPlace);
 		s_aAll.RemoveItem(this);
+	}
+}
+
+//! Keep the actual release list through aircraft loss as well as normal completion.
+class R3D_AirAction_FlightDrop : R3D_AirAction_Paradrop
+{
+	vector m_vPlace;
+	R3D_PlannedFlight m_Flight;
+	protected ref array<IEntity> m_aJumped = {};
+
+	override void Begin(R3D_AirMissionRun run)
+	{
+		if (run.GetDrop())
+			run.GetDrop().m_FlightJumpers = m_aJumped;
+		super.Begin(run);
+	}
+
+	override bool Update(R3D_AirMissionRun run)
+	{
+		if (!super.Update(run))
+			return false;
+		Stop(run);
+		return true;
+	}
+
+	override void Stop(R3D_AirMissionRun run)
+	{
+		if (run.GetDrop())
+			run.GetDrop().m_FlightJumpers = null;
+		if (m_Flight)
+			m_Flight.Released(m_vPlace, m_aJumped);
 	}
 }
 
