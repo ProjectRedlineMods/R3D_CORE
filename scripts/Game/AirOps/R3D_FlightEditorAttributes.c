@@ -64,11 +64,26 @@ class R3D_FlightListEditorAttribute : SCR_BaseFloatValueHolderEditorAttribute
 //! and ConfirmEditing sends only changed values, so opening setup never pins the fuel.
 modded class SCR_FuelEditorAttribute
 {
-	override SCR_BaseEditorAttributeVar ReadVariable(Managed item, SCR_AttributesManagerEditorComponent manager)
+	protected IEntity GmFuelAircraft(Managed item)
 	{
 		// The separate fuel provider slider also inherits this class.
+		if (Type() != SCR_FuelEditorAttribute)
+			return null;
 		IEntity aircraft = R3D_FlightListEditorAttribute.AircraftOf(item);
-		if (!aircraft || Type() != SCR_FuelEditorAttribute)
+		if (!aircraft || R3D_AirCrew.HasPlayerAboard(aircraft))
+			return null;
+		// Leave the stock editor behaviour in place on non-GM missions.
+		R3D_PlannedFlight flight = R3D_PlannedFlight.Find(aircraft);
+		R3D_AutopilotComponent ap = R3D_AutopilotComponent.Cast(aircraft.FindComponent(R3D_AutopilotComponent));
+		if ((!flight || !flight.IsUnderWay()) && (ap.IsNoBoarding() || ap.GetMode() != R3D_EAutopilotMode.OFF))
+			return null;
+		return aircraft;
+	}
+
+	override SCR_BaseEditorAttributeVar ReadVariable(Managed item, SCR_AttributesManagerEditorComponent manager)
+	{
+		IEntity aircraft = GmFuelAircraft(item);
+		if (!aircraft)
 			return super.ReadVariable(item, manager);
 		float share = R3D_AircraftSetup.GetFuel(aircraft);
 		if (share < 0)
@@ -78,8 +93,8 @@ modded class SCR_FuelEditorAttribute
 
 	override void WriteVariable(Managed item, SCR_BaseEditorAttributeVar var, SCR_AttributesManagerEditorComponent manager, int playerID)
 	{
-		IEntity aircraft = R3D_FlightListEditorAttribute.AircraftOf(item);
-		if (!aircraft || Type() != SCR_FuelEditorAttribute)
+		IEntity aircraft = GmFuelAircraft(item);
+		if (!aircraft)
 		{
 			super.WriteVariable(item, var, manager, playerID);
 			return;
