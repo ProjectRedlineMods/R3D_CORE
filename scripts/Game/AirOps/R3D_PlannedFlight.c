@@ -109,7 +109,6 @@ class R3D_PlannedFlight
 	protected static ref array<ref R3D_PlannedFlight> s_aAll = {};
 	protected static int s_iNext;
 
-	protected static const float AIRFIELD_REACH = 1500;	// metres from an airfield's nearest taxi node: further off it is not on it
 	protected static const float FINAL_LENGTH = 9000;	// metres before the runway it is lined up for the landing
 	protected static const float FINAL_HEIGHT = 480;	// metres above it there
 	protected static const float DROP_RUN_IN = 4500;	// metres before a drop zone
@@ -619,21 +618,7 @@ class R3D_PlannedFlight
 	//! This is where it comes back to
 	protected string SetHome(vector pos, float heading, bool moved = false)
 	{
-		R3D_AirfieldData best;
-		float bestDist = AIRFIELD_REACH;
-		foreach (R3D_AirfieldData af : R3D_Airfields.GetAll())
-		{
-			if (!af.m_aTaxiNodes)
-				continue;
-			foreach (R3D_AirfieldTaxiNode n : af.m_aTaxiNodes)
-			{
-				float d = vector.DistanceXZ(n.m_vPosition, pos);
-				if (d >= bestDist)
-					continue;
-				bestDist = d;
-				best = af;
-			}
-		}
+		R3D_AirfieldData best = GetFieldAt(pos);
 		if (!best)
 		{
 			if (moved)
@@ -866,7 +851,7 @@ class R3D_PlannedFlight
 	protected R3D_AirfieldData GetFieldAt(vector pos)
 	{
 		R3D_AirfieldData best;
-		float bestDist = AIRFIELD_REACH;
+		float bestDist = R3D_AirfieldData.PLACE_REACH;
 		foreach (R3D_AirfieldData af : R3D_Airfields.GetAll())
 		{
 			string node = NearestNode(af, pos);

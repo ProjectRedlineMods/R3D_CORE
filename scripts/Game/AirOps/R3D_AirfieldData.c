@@ -682,6 +682,7 @@ class R3D_AirfieldData
 		return null;
 	}
 
+	static const float PLACE_REACH = 1500;	// maximum connector to a permanent taxi node, metres
 	static const float PLACE_JOIN_SLACK = 60;	//!< a place is joined to nodes up to this much further away than its nearest one
 
 	//! While the game runs: a place an aircraft stands on becomes a parking spot with a taxi node of this name, joined to the
@@ -709,7 +710,7 @@ class R3D_AirfieldData
 			foreach (R3D_AirfieldTaxiNode n : m_aTaxiNodes)
 			{
 				float d = vector.DistanceXZ(n.m_vPosition, pos);
-				if (n.m_bPlace || (offRunway && IsOnRunway(n.m_vPosition)) || (paved && !IsPavedLine(pos, n.m_vPosition)) || !JoinFits(pos, n.m_vPosition, span))
+				if (n.m_bPlace || d >= PLACE_REACH || (offRunway && IsOnRunway(n.m_vPosition)) || (paved && !IsPavedLine(pos, n.m_vPosition)) || !JoinFits(pos, n.m_vPosition, span))
 					d = 1e12;
 				dist.Insert(d);
 				nearest = Math.Min(nearest, d);
