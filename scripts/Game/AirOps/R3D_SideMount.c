@@ -318,6 +318,14 @@ class R3D_SideMount
 		return m_iAmmo > 0 && m_Config.m_iBurst > 0;
 	}
 
+	//! Rounds left now: an ammo truck fills the magazine without the mount knowing
+	int Rounds()
+	{
+		if (m_Muzzle && m_Muzzle.GetMagazine())
+			m_iAmmo = m_Muzzle.GetMagazine().GetAmmoCount();
+		return m_iAmmo;
+	}
+
 	void Spent()
 	{
 		m_iAmmo--;

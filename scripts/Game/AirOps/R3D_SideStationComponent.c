@@ -693,7 +693,7 @@ class R3D_SideStationComponent : R3D_AircraftFrameComponent
 				m_aStatus.Insert(vector.Zero);
 				m_aTimer.Insert(vector.Zero);
 			}
-			m_aStatus[n] = Vector(mount.m_iAmmo, mount.m_iStatus, mount.m_iTurn);
+			m_aStatus[n] = Vector(mount.Rounds(), mount.m_iStatus, mount.m_iTurn);
 			m_aTimer[n] = Vector(mount.m_fFlight, mount.m_fCountdown, 0);
 		}
 		UpdateOrbit();
