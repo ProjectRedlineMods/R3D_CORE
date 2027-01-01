@@ -108,13 +108,13 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 	}
 
 	//! Server: a setting changed
-	void SettingsChanged()
+	void SettingsChanged(int playerId = 0)
 	{
 		if (m_Task && m_Task.IsStation())
 			PublishSettings();
 		R3D_PlannedFlight flight = R3D_PlannedFlight.Find(m_Aircraft);
 		if (flight && m_Task)
-			flight.TaskChanged(m_Task);
+			flight.TaskChanged(m_Task, playerId);
 	}
 
 	//! Server: the task is done or called off

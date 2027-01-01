@@ -353,7 +353,7 @@ class R3D_FlightPointEditorAttribute : R3D_FlightListEditorAttribute
 			case R3D_EFlightSetting.HEADING: t.m_fHeading = value; break;
 			case R3D_EFlightSetting.TARGET: t.m_iTarget = value; break;
 		}
-		point.SettingsChanged();
+		point.SettingsChanged(playerID);
 	}
 }
 

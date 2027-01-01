@@ -25,16 +25,21 @@ class R3D_AirAction_Station : R3D_AirAction
 		return "Patrol";
 	}
 
-	//! Leave room for a turn in a small patrol square even when a higher speed was requested.
 	float Speed(R3D_AutopilotComponent ap)
 	{
-		float speed = m_Task.m_fSpeedKmh;
+		return SpeedFor(m_Task, m_Profile, ap);
+	}
+
+	//! Use the same patrol turn limit when budgeting the order and when flying it.
+	static float SpeedFor(notnull R3D_FlightTask task, notnull R3D_FlightProfile profile, notnull R3D_AutopilotComponent ap)
+	{
+		float speed = task.m_fSpeedKmh;
 		if (speed <= 0)
-			speed = m_Profile.m_fSpeedKmh;
-		if (m_Task.m_eTask == R3D_EFlightTask.PATROL)
+			speed = profile.m_fSpeedKmh;
+		if (task.m_eTask == R3D_EFlightTask.PATROL)
 		{
 			float radius = ap.TurnRadius(speed / ap.EasFactor());
-			float limit = m_Task.m_fAreaSize * 0.32;
+			float limit = task.m_fAreaSize * 0.32;
 			if (radius > limit)
 				speed *= Math.Sqrt(limit / radius);
 		}

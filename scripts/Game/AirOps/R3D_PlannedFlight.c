@@ -345,14 +345,21 @@ class R3D_PlannedFlight
 			ClearTasks(true);
 		foreach (R3D_FlightTask task : tasks)
 			AddTask(task);
+		WarnStationFuel(playerId);
 	}
 
 	//! Its place or settings changed
-	void TaskChanged(notnull R3D_FlightTask task)
+	void TaskChanged(notnull R3D_FlightTask task, int playerId = 0)
 	{
 		if (task.m_bDone || m_aPending.Contains(task))
 			return;
 		R3D_AirMissionRun run = GetRun();
+		if (task.IsStation() && IsUnderWay())
+		{
+			// One Save can change time, size and speed. Check the final settings once.
+			GetGame().GetCallqueue().Remove(WarnStationFuel);
+			GetGame().GetCallqueue().CallLater(WarnStationFuel, 1, false, playerId);
+		}
 		if (task.IsStation() && run && run.GetStation() && run.GetStation().m_Task == task)
 		{
 			run.GetStation().Refresh();
@@ -534,6 +541,7 @@ class R3D_PlannedFlight
 			}
 		}
 		SetState(R3D_EFlightState.OUTBOUND);
+		WarnStationFuel(m_iPlayer);
 		GetGame().GetCallqueue().Remove(Tick);
 		GetGame().GetCallqueue().CallLater(Tick, 1000, true);
 		return "";
@@ -754,7 +762,11 @@ class R3D_PlannedFlight
 				&& !R3D_AircraftSetup.HasFuelSetting(m_Aircraft) && !R3D_AirCrew.HasPlayerAboard(m_Aircraft);
 			float litres;
 			if (AtReturnReserve(litres, true, fill))
+			{
 				why = "Too little fuel for the return. Refuel before takeoff.";
+				if (FindTask(R3D_EFlightTask.ORBIT) || FindTask(R3D_EFlightTask.PATROL))
+					why = "Too little fuel for the return. Maximum time on station is 0:00. Refuel before takeoff.";
+			}
 		}
 		if (!why.IsEmpty())
 		{
@@ -1313,17 +1325,25 @@ class R3D_PlannedFlight
 			m_bRecall = true;
 	}
 
-	//! Estimate the route we would fly if recalled now. A temporary idle or full throttle
-	//! during a manoeuvre is a poor estimate of the power needed all the way home.
-	protected bool AtReturnReserve(out float litres, bool departing, bool fullTanks = false)
+	//! Litres per second for the whole aircraft, including the scenario's consumption setting.
+	protected float FuelRate(float power)
 	{
 		float scale = SCR_FuelConsumptionComponent.GetGlobalFuelConsumptionScale();
-		FuelManagerComponent fuel = FuelManagerComponent.Cast(m_Aircraft.FindComponent(FuelManagerComponent));
 		ADM_AirplaneControllerComponent controller = ADM_AirplaneControllerComponent.Cast(m_Aircraft.FindComponent(ADM_AirplaneControllerComponent));
-		if (scale <= 0 || !fuel || !controller || fuel.GetTotalMaxFuel() <= 0)
-			return false;
+		if (scale <= 0 || !controller)
+			return 0;
+		float rate;
+		foreach (ADM_EngineComponent engine : controller.GetEngines())
+		{
+			if (engine)
+				rate += engine.FuelFlowAtPower(power);
+		}
+		return rate * scale / 3600;
+	}
 
-		vector from = m_Aircraft.GetOrigin();
+	//! Same destination and allowances for a recall now or an estimate from a future station.
+	protected float ReturnFuel(vector from, bool departing)
+	{
 		vector to = m_Mission.GetWaypointWorld(m_Mission.CountWaypoints() - 1);
 		if (!m_bAway)
 		{
@@ -1339,22 +1359,84 @@ class R3D_PlannedFlight
 		// Cruise to the approach or exit, plus 45 s to break off and turn.
 		// For a landing allow 210 s for approach and rollout, then 240 s for taxi.
 		float seconds = 45 + vector.DistanceXZ(from, to) * 3.6 / Math.Max(m_Profile.m_fSpeedKmh, 1);
-		float reserve;
-		foreach (ADM_EngineComponent engine : controller.GetEngines())
-		{
-			if (!engine)
-				continue;
-			// Once committed to takeoff, recall has to wait for the initial climb.
-			if (departing)
-				reserve += 45 * engine.FuelFlowAtPower(1);
-			reserve += seconds * engine.FuelFlowAtPower(m_Profile.m_fCruisePower);
-			if (!m_bAway)
-				reserve += 210 * engine.FuelFlowAtPower(0.2) + 240 * engine.FuelFlowAtPower(0.05);
-		}
+		float reserve = seconds * FuelRate(m_Profile.m_fCruisePower);
+		// Once committed to takeoff, recall has to wait for the initial climb.
+		if (departing)
+			reserve += 45 * FuelRate(1);
+		if (!m_bAway)
+			reserve += 210 * FuelRate(0.2) + 240 * FuelRate(0.05);
+		return reserve;
+	}
+
+	protected bool AtReturnReserve(out float litres, bool departing, bool fullTanks = false)
+	{
+		FuelManagerComponent fuel = FuelManagerComponent.Cast(m_Aircraft.FindComponent(FuelManagerComponent));
+		if (!fuel || fuel.GetTotalMaxFuel() <= 0)
+			return false;
 		litres = fuel.GetTotalFuel();
 		if (fullTanks)
 			litres = fuel.GetTotalMaxFuel();
-		return reserve > 0 && litres <= reserve * scale / 3600;
+		float reserve = ReturnFuel(m_Aircraft.GetOrigin(), departing);
+		return reserve > 0 && litres <= reserve;
+	}
+
+	//! Warn on submission, including a replacement that cannot be flown until the current action ends.
+	//! Keep the order intact. Actual fuel use and the reserve check decide when to return.
+	protected void WarnStationFuel(int playerId)
+	{
+		R3D_AirMissionRun run = GetRun();
+		if (!m_Aircraft || !m_AP || !run || run.IsOver() || !IsUnderWay())
+			return;
+		if (!FindTask(R3D_EFlightTask.ORBIT) && !FindTask(R3D_EFlightTask.PATROL))
+			return;
+		FuelManagerComponent fuel = FuelManagerComponent.Cast(m_Aircraft.FindComponent(FuelManagerComponent));
+		if (!fuel || fuel.GetTotalMaxFuel() <= 0)
+			return;
+		float litres = fuel.GetTotalFuel();
+		bool departing = m_Mission.m_bStartOnGround && run.GetIndex() == 0;
+		vector from = m_Aircraft.GetOrigin();
+		// An order given during a committed landing waits for a fresh departure.
+		if (m_bParkLocked && !m_bAway)
+		{
+			from = m_vHome;
+			departing = true;
+			if (!R3D_AircraftSetup.HasFuelSetting(m_Aircraft) && !R3D_AirCrew.HasPlayerAboard(m_Aircraft))
+				litres = fuel.GetTotalMaxFuel();
+		}
+		foreach (R3D_FlightTask task : m_aTasks)
+		{
+			if (task.m_bDone || task.IsGround())
+				continue;
+			float speed = R3D_AirAction_Station.SpeedFor(task, m_Profile, m_AP);
+			if (task.IsDrop() && task.m_fSpeedKmh <= 0)
+				speed = m_Profile.m_fDropSpeedKmh;
+			// Allow for higher drag above cruise speed. Don't promise savings for flying slowly in turns.
+			float ratio = Math.Max(1, speed / Math.Max(m_Profile.m_fSpeedKmh, 1));
+			float rate = FuelRate(Math.Min(1, m_Profile.m_fCruisePower * ratio * ratio));
+			if (rate <= 0)
+				return;
+			float distance = vector.DistanceXZ(from, task.m_vPosition);
+			if (run.GetStation() && run.GetStation().m_Task == task)
+				distance = task.Outside(from);
+			litres -= distance * 3.6 / Math.Max(speed, 1) * rate;
+			from = task.m_vPosition;
+			if (!task.IsStation())
+				continue;
+			float remaining = Math.Max(0, task.m_fSeconds - task.m_fStationSeconds);
+			float available = Math.Max(0, (litres - ReturnFuel(from, departing)) / rate);
+			if (remaining > available)
+			{
+				string name = "Loiter";
+				if (task.m_eTask == R3D_EFlightTask.PATROL)
+					name = "Patrol";
+				string warning = string.Format("%1 fuel limit is about %2 (min:sec) more on station before return.",
+					name, R3D_AirResupplySystem.FormatTime(Math.Floor(available)));
+				run.Log(warning);
+				Tell(warning, playerId);
+				return;
+			}
+			litres -= remaining * rate;
+		}
 	}
 
 	//! It can be given another way now: between tasks in the air, or on the way to the runway when called back
@@ -1621,10 +1703,12 @@ class R3D_PlannedFlight
 		R3D_AirDropFlight.FormSquad(squad, place, troops, drop);
 	}
 
-	protected void Tell(string text)
+	protected void Tell(string text, int playerId = 0)
 	{
-		if (m_iPlayer > 0 && m_Profile)
-			R3D_AirResupplySystem.NotifyPlayer(m_iPlayer, GetAircraftName() + ": " + text);
+		if (playerId <= 0)
+			playerId = m_iPlayer;
+		if (playerId > 0 && m_Profile)
+			R3D_AirResupplySystem.NotifyPlayer(playerId, GetAircraftName() + ": " + text);
 	}
 
 	protected void End(R3D_EFlightState state, string why)
@@ -1676,6 +1760,7 @@ class R3D_PlannedFlight
 	protected void Clear()
 	{
 		GetGame().GetCallqueue().Remove(Tick);
+		GetGame().GetCallqueue().Remove(WarnStationFuel);
 		RemoveMission();
 		ClearTasks();
 		m_bReplan = false;
