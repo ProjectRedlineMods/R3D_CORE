@@ -248,6 +248,8 @@ class R3D_PlannedFlight
 		array<IEntity> crew = {};
 		if (CanFly(aircraft))
 		{
+			// A new entry needs fuel before HotStart starts the engines.
+			R3D_AircraftSetup.FillTanks(aircraft);
 			if (loadout >= 0)
 			{
 				why = R3D_AircraftSetup.SetLoadout(aircraft, R3D_FlightProfiles.For(prefab), loadout);
@@ -742,6 +744,18 @@ class R3D_PlannedFlight
 		m_aDropExits = {};
 		m_bReplan = false;
 		string why = BuildRoute(withTasks);
+		bool fill;
+		if (why.IsEmpty() && withTasks && m_Mission.m_bStartOnGround)
+		{
+			// Budget the fill now, but leave the tanks alone if crew or cargo
+			// setup fails. Replanning a taxi or returning never adds fuel.
+			Physics ph = m_Aircraft.GetPhysics();
+			fill = !IsUnderWay() && !m_bSpawned && ph && ph.GetVelocity().Length() < 1
+				&& !R3D_AircraftSetup.HasFuelSetting(m_Aircraft) && !R3D_AirCrew.HasPlayerAboard(m_Aircraft);
+			float litres;
+			if (AtReturnReserve(litres, true, fill))
+				why = "Too little fuel for the return. Refuel before takeoff.";
+		}
 		if (!why.IsEmpty())
 		{
 			RemoveMission();
@@ -760,7 +774,11 @@ class R3D_PlannedFlight
 		int troopsBefore = m_aTroops.Count();
 		string started = m_Mission.StartMission();
 		if (started.IsEmpty())
+		{
+			if (fill)
+				R3D_AircraftSetup.FillTanks(m_Aircraft);
 			m_bSpawned = false;
+		}
 		else
 		{
 			RemoveNewOccupants(m_aCrew, crewBefore);
@@ -914,9 +932,6 @@ class R3D_PlannedFlight
 			if (!AddLanding(destination, from))
 				return "No landing runway at the destination";
 		}
-		float litres;
-		if (ground && withTasks && AtReturnReserve(litres, true))
-			return "Too little fuel for the return. Refuel before takeoff.";
 		return "";
 	}
 
@@ -1300,7 +1315,7 @@ class R3D_PlannedFlight
 
 	//! Estimate the route we would fly if recalled now. A temporary idle or full throttle
 	//! during a manoeuvre is a poor estimate of the power needed all the way home.
-	protected bool AtReturnReserve(out float litres, bool departing)
+	protected bool AtReturnReserve(out float litres, bool departing, bool fullTanks = false)
 	{
 		float scale = SCR_FuelConsumptionComponent.GetGlobalFuelConsumptionScale();
 		FuelManagerComponent fuel = FuelManagerComponent.Cast(m_Aircraft.FindComponent(FuelManagerComponent));
@@ -1337,6 +1352,8 @@ class R3D_PlannedFlight
 				reserve += 210 * engine.FuelFlowAtPower(0.2) + 240 * engine.FuelFlowAtPower(0.05);
 		}
 		litres = fuel.GetTotalFuel();
+		if (fullTanks)
+			litres = fuel.GetTotalMaxFuel();
 		return reserve > 0 && litres <= reserve * scale / 3600;
 	}
 
