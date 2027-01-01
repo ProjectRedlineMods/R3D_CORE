@@ -17,13 +17,19 @@ The Game Master who ordered the flight receives a message when it returns or if 
 
 ## Plan a route
 
-Place any ground instructions **before the first flight task**. These points wait for the flight order.
+Place ground instructions **before the first flight task**. The pilot takes the latest taxi and takeoff instructions
+when the flight starts. Their markers then disappear. To change them, recall the aircraft and plan a new departure.
 
 | Command | Where to click |
 |---|---|
 | Taxi via | Click near each taxiway junction in order. The pilot follows the nearest taxiway nodes. |
 | Take off here | Click near the threshold at the departure end of the runway. |
 | Land and park here | Click a parking spot on this or another airfield. Double-click the marker to set **Heading**. |
+
+Choose a parking space within 1,500 m of a permanent taxi node. The server reserves room for the aircraft and checks
+for parked vehicles. If another vehicle blocks the space before the final taxi, the pilot stops and you receive a
+message. You can move or delete the parking marker until landing begins. The marker then disappears and the parking
+space is fixed. If a change is refused in flight, the previous destination still applies.
 
 For several tasks, hold **Left Ctrl** while clicking each point. Place the last task without Ctrl to launch, or queue all
 the tasks and set **AI flight** to **Fly** in the aircraft properties. For example, place **Taxi via**, **Take off here**
@@ -40,11 +46,20 @@ Double-click a task marker to edit its settings. The available tasks depend on t
 | Drop supplies, Drop weapons, Drop paratroopers | Height, speed and Heading |
 
 Plan drops before departure. A flight can carry one cargo pallet and one paratroop group. The hold must be empty to load
-a pallet. Changing a task in the air cannot add a new load.
+a pallet. Changing a task in the air cannot add a new load. Cancelling during the run-in closes the ramp, switches off
+the jump light and retracts the flaps. A release already under way finishes first. Passengers who jumped still form
+their group if you delete the marker. Each **Fly over** point with speed left at its default uses the aircraft's
+profile speed, even after a custom speed.
 
-Drag a marker to move it or delete it to cancel that task. During flight, Ctrl-click adds a task and a plain click on a new
-flight task replaces the remaining flight tasks. The pilot changes course between tasks. Delete the last flight task or
-choose **Come home** to recall the aircraft. A takeoff or landing already in progress may need to finish first.
+Drag a marker to move it or delete it to cancel that task. During flight, **Ctrl-click** queues new air tasks.
+Finish the sequence in one of two ways.
+
+- **Replace** the remaining flight tasks by clicking the final task without Ctrl. The earlier Ctrl-clicks come first.
+- **Append** the queued points to the current route by setting **AI flight** to **Fly**.
+
+The pilot changes course between tasks. Delete the last active flight task or choose **Come home** to recall
+the aircraft. A takeoff or landing already in progress may need to finish first. Deleting a waiting aircraft
+also clears its queued points.
 
 ## Loiter and Patrol
 
@@ -98,16 +113,26 @@ leaves the area or stops qualifying. The pilot finishes levelling before changin
 | AI crew | None, pilot only, full crew |
 
 Set ordnance and crew while parked. Players must leave before the loadout can be changed. The mission supplies a crew if
-the pilot seat is empty. A player at the controls prevents an AI departure.
+the pilot seat is empty. A player at the controls or an autopilot already in use prevents an AI departure.
+A refused start leaves the existing crew and cargo in place.
 
 ## Aircraft from off the map
 
 1. Place an **Aircraft entry point** from the Entity Browser near the map edge. Double-click it and choose **Aircraft**.
 2. After changing aircraft, reopen the properties to see its ordnance choices. Set **Side**, **Height** and **Appears**.
    **Right here** uses the marker's location. The other choices place it 3, 6 or 10 km farther from the map centre.
-3. Select the entry point. For a landing, place **Land and park here** first. Otherwise the aircraft leaves through its
-   entry location after the last task.
+3. Select the entry point. For a landing, place **Land and park here** first. Otherwise the aircraft leaves on the
+   entry side of the map. If the spawn lies inside or close to the edge, the exit point extends beyond that edge.
 4. Give the entry point one or more tasks. Finish with a click without Ctrl. Each finished order calls in one aircraft.
+   Deleting that last marker during the short placement delay cancels only its order.
+
+After the last task the aircraft enters **RETURNING**. A landing starts within 1 km of the approach point. A departing
+aircraft must be outside the map and within 1 km of its exit before normal removal. **HOME** confirms departure or
+parking. A player aboard prevents removal.
+
+The server checks the mod's flight limits separately from the map edge. A transit leg that makes less than 50 m
+of progress in four minutes triggers a return attempt. After repeated failed returns, an entry aircraft can leave
+instead of landing. If the flight ends **STOPPED** inside the map, the aircraft stays in the world.
 
 ## For aircraft mods
 
@@ -151,4 +176,5 @@ string why = R3D_PlannedFlight.Order(aircraft, {loiter, patrol});
 Call `Order` on the server. An empty string means the flight started. `R3D_PlannedFlight.Call` starts an aircraft in
 the air. After changing a task in script, call its marker's `SettingsChanged()` or, for a task without a marker,
 `flight.TaskChanged(task)`. Use `GetOnState()` for flight status. On the server, `m_fStationSeconds` holds elapsed
-time on the task and `m_fMaxOutside` holds the Patrol result in metres.
+time on the task and `m_fMaxOutside` holds the Patrol result in metres. Reusing a task in another order copies its
+settings. For separate live edits or progress tracking, keep a separate task object per aircraft.
