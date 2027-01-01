@@ -81,13 +81,19 @@ modded class SCR_MapEditorUIComponent
 		R3D_MapOutline(x, y, 5, square, color);
 	}
 
+	//! A dark line with a narrower coloured one on top. The command's own outline covers the line colour.
 	protected void R3D_MapOutline(float x, float y, float r, bool square, int color)
+	{
+		R3D_MapLine(x, y, r, square, 0xFF17202C, 6);
+		R3D_MapLine(x, y, r, square, color, 3);
+	}
+
+	protected void R3D_MapLine(float x, float y, float r, bool square, int color, float width)
 	{
 		LineDrawCommand line = new LineDrawCommand();
 		line.m_iColor = color;
-		line.m_fWidth = 2;
-		line.m_fOutlineWidth = 1;
-		line.m_iOutlineColor = 0xFF17202C;
+		line.m_fWidth = width;
+		line.m_fOutlineWidth = 0;
 		line.m_bShouldEnclose = true;
 		if (square)
 			line.m_Vertices = {x - r, y - r, x + r, y - r, x + r, y + r, x - r, y + r};
