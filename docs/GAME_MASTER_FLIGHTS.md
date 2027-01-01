@@ -34,7 +34,8 @@ Double-click a task marker to edit its settings. The available tasks depend on t
 | Task | Settings |
 |---|---|
 | Fly over | Height and speed |
-| Circle | Height, speed and circling time |
+| Loiter | Radius, Height, Speed, Time on station and optional Engage |
+| Patrol | Area size, Height, Speed, Time on station and optional Engage |
 | Attack | Attack with, Attack what, Passes and Heading |
 | Drop supplies, Drop weapons, Drop paratroopers | Height, speed and Heading |
 
@@ -44,6 +45,48 @@ a pallet. Changing a task in the air cannot add a new load.
 Drag a marker to move it or delete it to cancel that task. During flight, Ctrl-click adds a task and a plain click on a new
 flight task replaces the remaining flight tasks. The pilot changes course between tasks. Delete the last flight task or
 choose **Come home** to recall the aircraft. A takeoff or landing already in progress may need to finish first.
+
+## Loiter and Patrol
+
+1. Select a parked aircraft or an **Aircraft entry point**. For an entry flight that should land, place
+   **Land and park here** first. Otherwise an entry flight leaves the way it came.
+2. Click **Loiter** or **Patrol**, then click the centre in the terrain view. A plain click launches the flight.
+   To set up a parked aircraft before launch, hold **Left Ctrl** for the click and set **AI flight** to **Fly** when ready.
+3. Double-click the marker. Choose the size, **Height** above ground at the centre, **Speed** and **Time on station**.
+   Click **Save and close**. Check the outline in the terrain view or on the Game Master map. Drag the marker to move it.
+
+| Command | What the outline means | Sizes in km | Default |
+|---|---|---|---|
+| Loiter | The cyan circle shows the requested orbit. **Radius** is the distance from its centre. | 2, 2.5, 3, 4, 5 | 2.5 km radius |
+| Patrol | The amber square is aligned with the map. **Area size** is the full length of one side. | 4, 6, 8, 10, 12 | 8 km per side |
+
+Both default to **2 minutes** and the aircraft's usual height and speed. You can also choose 1, 5, 10 or 20 minutes.
+The server shares the settings with other Game Masters. Edits to the active marker keep the time already flown.
+For example, changing 5 minutes to 2 after 90 seconds leaves 30 seconds. If the new time has already elapsed,
+the pilot moves on. Moving the area out from under the aircraft pauses the clock until it reaches the new area.
+On completion the aircraft continues to its next task or returns automatically. Delete the marker to end the task early.
+
+### Turns and the boundary
+
+Loiter uses the aircraft's minimum turn radius if the requested circle is too small. Patrol flies four legs inside
+the square. The pilot allows one turn radius plus two seconds of travel at each edge, up to a quarter of the side.
+For example, the inset on a 4 km square is at most 1 km. Patrol reduces speed if the planned turn radius would exceed
+32% of the side length.
+
+Turns can still cross the outline. At the end of Patrol the ordering Game Master gets the **maximum distance outside**
+in metres, rounded up. A value of 0 means all sampled positions were inside. The server samples about four times a
+second and measures to the nearest edge or corner. The result includes turns and excludes transit, separate Engage
+passes and the trip back to the area. Use a larger square if the reported distance is too great.
+
+### Engage targets found there
+
+**Off** is the default for each marker. The setting appears only on aircraft with a configured first attack.
+With it **On**, the pilot checks the marked circle or square for eligible opposing ground units. The pilot uses
+the first profile action once per matching unit, then rejoins the circuit. A pass can take the aircraft outside the
+outline. The station clock pauses for the pass and rejoin. The next search waits for another 30 seconds on station.
+
+Switch **Engage targets found there** off to stop the action and resume the circuit. The same happens if the unit
+leaves the area or stops qualifying. The pilot finishes levelling before changing course.
 
 ## Properties of an aircraft
 
@@ -89,10 +132,23 @@ Variants of the prefab use the nearest profile up their inheritance.
 ## From script
 
 ```
-R3D_FlightTask task = new R3D_FlightTask();
-task.m_eTask = R3D_EFlightTask.ORBIT;
-task.m_vPosition = place;
-string why = R3D_PlannedFlight.Order(aircraft, {task});	// server; "" when it is on its way
+R3D_FlightTask loiter = new R3D_FlightTask();
+loiter.m_eTask = R3D_EFlightTask.ORBIT; // the existing Circle task
+loiter.m_vPosition = place;
+loiter.m_fRadius = 3000;
+loiter.m_fSeconds = 120;
+
+R3D_FlightTask patrol = new R3D_FlightTask();
+patrol.m_eTask = R3D_EFlightTask.PATROL;
+patrol.m_vPosition = place;
+patrol.m_fAreaSize = 8000;
+patrol.m_fHeight = 600;
+patrol.m_fSeconds = 300;
+patrol.m_bEngage = false;
+string why = R3D_PlannedFlight.Order(aircraft, {loiter, patrol});
 ```
 
-`R3D_PlannedFlight.Call` does the same with an aircraft that is spawned in the air. `GetOnState()` tells how it goes on.
+Call `Order` on the server. An empty string means the flight started. `R3D_PlannedFlight.Call` starts an aircraft in
+the air. After changing a task in script, call its marker's `SettingsChanged()` or, for a task without a marker,
+`flight.TaskChanged(task)`. Use `GetOnState()` for flight status. On the server, `m_fStationSeconds` holds elapsed
+time on the task and `m_fMaxOutside` holds the Patrol result in metres.
