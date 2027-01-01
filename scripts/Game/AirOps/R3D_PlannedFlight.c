@@ -479,13 +479,13 @@ class R3D_PlannedFlight
 		m_aTroops.Clear();
 		m_sSquad = "";
 		m_sPallet = "";
-		R3D_AircraftSetup.KeepCrewSeated(m_Aircraft);
 		m_iHomeTries = 0;
 		m_sWhy = "";
 		m_bRecall = false;
 		why = Launch(true);
 		if (!why.IsEmpty())
 			return why;
+		R3D_AircraftSetup.KeepCrewSeated(m_Aircraft);
 		// Departure actions are now committed. Retire their editable markers.
 		foreach (R3D_FlightTask ground : m_aTasks)
 		{
@@ -720,10 +720,39 @@ class R3D_PlannedFlight
 			SCR_EntityHelper.DeleteEntityAndChildren(previous);
 		}
 		m_Mission.SetName("R3D_Flight_" + m_sPlace);
+		int crewBefore = m_aCrew.Count();
+		int troopsBefore = m_aTroops.Count();
 		string started = m_Mission.StartMission();
 		if (started.IsEmpty())
 			m_bSpawned = false;
+		else
+		{
+			RemoveNewOccupants(m_aCrew, crewBefore);
+			RemoveNewOccupants(m_aTroops, troopsBefore);
+			// Load accepted a pallet only for an empty hold on this departure.
+			if (!m_Mission.m_sCargoPrefab.IsEmpty())
+			{
+				R3D_AircraftCargoComponent hold = R3D_AircraftCargoComponent.Find(m_Aircraft);
+				if (hold && hold.GetCargo())
+				{
+					IEntity pallet = hold.ReleaseCargo();
+					if (pallet)
+						SCR_EntityHelper.DeleteEntityAndChildren(pallet);
+				}
+			}
+		}
 		return started;
+	}
+
+	protected static void RemoveNewOccupants(array<IEntity> people, int before)
+	{
+		for (int i = people.Count() - 1; i >= before; i--)
+		{
+			IEntity who = people[i];
+			people.RemoveOrdered(i);
+			if (who && SCR_PossessingManagerComponent.GetPlayerIdFromControlledEntity(who) <= 0)
+				SCR_EntityHelper.DeleteEntityAndChildren(who);
+		}
 	}
 
 	protected string BuildRoute(bool withTasks)
@@ -1039,6 +1068,22 @@ class R3D_PlannedFlight
 			R3D_AirDropFaction side = R3D_AirDropCatalog.Find(m_sFaction);
 			if (!side || side.m_sSquad.IsEmpty())
 				return "No paratroop squad set for its faction";
+			BaseCompartmentManagerComponent seats = BaseCompartmentManagerComponent.Cast(m_Aircraft.FindComponent(BaseCompartmentManagerComponent));
+			R3D_ParatroopDropComponent access = R3D_ParatroopDropComponent.Cast(m_Aircraft.FindComponent(R3D_ParatroopDropComponent));
+			array<BaseCompartmentSlot> all = {};
+			if (seats)
+				seats.GetCompartments(all);
+			bool available;
+			foreach (BaseCompartmentSlot seat : all)
+			{
+				if (seat && seat.GetType() == ECompartmentType.CARGO && !seat.GetOccupant() && access && !access.IsCrewSeat(seat))
+				{
+					available = true;
+					break;
+				}
+			}
+			if (!available)
+				return "No passenger seat is free for the group";
 			m_sSquad = side.m_sSquad;
 			m_Mission.m_sTroopGroup = m_sSquad;
 			m_Mission.m_iTroops = 8;
@@ -1048,7 +1093,7 @@ class R3D_PlannedFlight
 		if (pallet.IsEmpty())
 			return "No pallet set for its faction";
 		R3D_AircraftCargoComponent hold = R3D_AircraftCargoComponent.Find(m_Aircraft);
-		if (!hold)
+		if (!hold || !hold.GetSlot())
 			return "This aircraft has no cargo hold";
 		if (!departing)
 		{
