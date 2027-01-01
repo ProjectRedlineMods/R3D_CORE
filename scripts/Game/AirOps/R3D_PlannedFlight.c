@@ -1347,7 +1347,7 @@ class R3D_PlannedFlight
 			// Once committed to takeoff, recall has to wait for the initial climb.
 			if (departing)
 				reserve += 45 * engine.FuelFlowAtPower(1);
-			reserve += seconds * engine.FuelFlowAtPower(0.4);
+			reserve += seconds * engine.FuelFlowAtPower(m_Profile.m_fCruisePower);
 			if (!m_bAway)
 				reserve += 210 * engine.FuelFlowAtPower(0.2) + 240 * engine.FuelFlowAtPower(0.05);
 		}

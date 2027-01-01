@@ -13,6 +13,9 @@ class R3D_FlightProfile
 	[Attribute("350", UIWidgets.EditBox, "Speed on the way, km/h")]
 	float m_fSpeedKmh;
 
+	[Attribute("0.4", UIWidgets.EditBox, "Engine power share for fuel estimates at mission speed, including margin", "0 1 0.01")]
+	float m_fCruisePower = 0.4;
+
 	[Attribute("600", UIWidgets.EditBox, "Height above the ground on the way, metres")]
 	float m_fHeight;
 
