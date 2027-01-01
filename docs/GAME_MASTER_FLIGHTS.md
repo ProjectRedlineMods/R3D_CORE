@@ -105,7 +105,7 @@ also clears its queued points.
 | Command | What the outline means | Sizes in km | Default |
 |---|---|---|---|
 | Loiter | The cyan circle shows the requested orbit. **Radius** is the distance from its centre. | 2, 2.5, 3, 4, 5 | 2.5 km radius |
-| Patrol | The amber square is aligned with the map. **Area size** is the full length of one side. | 4, 6, 8, 10, 12 | 8 km per side |
+| Patrol | The amber square is aligned with the map. **Area size** is the full length of one side. | 2, 4, 6, 8, 10, 12 | 8 km per side |
 
 Both default to **2 minutes** and the aircraft's usual height and speed. You can also choose 1, 5, 10 or 20 minutes.
 If the requested time exceeds the fuel budget, the ordering Game Master sees the estimated maximum remaining
@@ -122,15 +122,47 @@ On completion the aircraft continues to its next task or returns automatically. 
 
 ### Turns and the boundary
 
-Loiter uses the aircraft's minimum turn radius if the requested circle is too small. Patrol flies four legs inside
-the square. The pilot allows one turn radius plus two seconds of travel at each edge, up to a quarter of the side.
-For example, the inset on a 4 km square is at most 1 km. Patrol reduces speed if the planned turn radius would exceed
-32% of the side length.
+Loiter uses the aircraft's minimum turn radius if the requested circle is too small.
 
-Turns can still cross the outline. At the end of Patrol the ordering Game Master gets the **maximum distance outside**
-in metres, rounded up. A value of 0 means all sampled positions were inside. The server samples about four times a
-second and measures to the nearest edge or corner. The result includes turns and excludes transit, separate Engage
-passes and the trip back to the area. Use a larger square if the reported distance is too great.
+Patrol starts turning **before** each inset corner. The pilot allows for true speed at the selected height, the
+aircraft's bank limit, time to roll into the turn and drift during the first diagonal turn. On an 8 km square at
+600 m above Arland, an A-10 at 450 km/h aims about 1,720 m inside each edge and starts turning about 1,840 m
+before each aim point.
+
+On smaller squares the pilot first reduces speed. A speed below the aircraft's calculated minimum is raised.
+The minimum accounts for climb-out speed, the speed needed to retract flaps and the extra lift needed in a bank
+at the current weight. When four legs no longer fit, the pilot flies a clockwise circle around the marker.
+If the circle lacks room, the ordering Game Master sees the **minimum side length** at submission or on saving
+an edit. The order still runs with the tightest safe circle. The amber outline stays at the size you selected.
+
+At completion the Game Master sees two maximum distances outside the square, rounded up to metres.
+
+- **On station** includes the first corner and every subsequent turn. A zero means every sampled position was
+  inside. The server samples about four times a second and measures to the nearest edge or corner.
+- **Joining** includes the inbound leg and any return to the pattern after moving the marker or an Engage pass.
+  The station clock waits for the inset route near the centre or for the aircraft to settle onto the circle
+  near its tangent. Leaving the outline after that counts against the on-station result. Separate Engage passes
+  and the trip home contribute to neither distance.
+
+### Choosing a Patrol size
+
+These are **offline estimates for Arma Reforger**, in metres, with full tanks, standard crew, no extra cargo,
+default speed, a 600 m height setting at Arland (2,850 east, 2,025 north) and 300 seconds in calm air.
+**Calm minimum** is the smallest whole-metre side containing that simulated track. **GM minimum** includes
+tracking room around the autopilot's minimum circle. Use the GM value when placing the marker. The last four
+columns give peak distance outside **on station** for each selected side, rounded to the nearest metre.
+
+| Aircraft | Calm minimum | GM minimum | 2 km | 4 km | 6 km | 8 km |
+|---|---:|---:|---:|---:|---:|---:|
+| A-10 | 1,744 | 1,855 | 0 | 0 | 0 | 0 |
+| Su-25 | 1,589 | 1,676 | 0 | 0 | 0 | 0 |
+| C-130J-30 | 2,731 | 2,999 | 365 | 0 | 0 | 0 |
+| C-130J | 2,660 | 2,920 | 330 | 0 | 0 | 0 |
+| An-12B | 2,486 | 2,729 | 243 | 0 | 0 | 0 |
+
+The model uses the A-10's logged turn response for all five aircraft with their own bank and speed settings.
+Actual tracks can vary with wind, terrain, load and fuel burn. The pilot recalculates the pattern on arrival.
+For a full transport, choose at least **4 km** from the menu. If a boundary matters, allow extra room for joining.
 
 ### Engage targets found there
 
@@ -225,5 +257,6 @@ before ordering to choose 75% explicitly. `R3D_AircraftSetup.GetFuel(aircraft)` 
 if there are no tanks. An empty string from `Order` means the flight started. `R3D_PlannedFlight.Call` starts an aircraft in
 the air. After changing a task in script, call its marker's `SettingsChanged()` or, for a task without a marker,
 `flight.TaskChanged(task)`. Use `GetOnState()` for flight status. On the server, `m_fStationSeconds` holds elapsed
-time on the task and `m_fMaxOutside` holds the Patrol result in metres. Reusing a task in another order copies its
+time on the task. `m_fMaxOutside` holds the on-station Patrol result in metres and `m_fJoinOutside` the separate
+joining result. `m_Patrol.m_fMinSide` gives the current planned minimum for Patrol. Reusing a task in another order copies its
 settings. For separate live edits or progress tracking, keep a separate task object per aircraft.
