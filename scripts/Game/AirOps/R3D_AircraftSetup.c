@@ -1,4 +1,4 @@
-//! What a game master sets on a placed aircraft (Arma Reforger): the stores on its hardpoints, its state of repair and its AI
+//! What a game master sets on a placed aircraft (Arma Reforger): the stores on its hardpoints, fuel, state of repair and AI
 //! crew. The choices of stores are the aircraft's own (R3D_FlightProfile.m_aLoadouts). Changes on the server only.
 enum R3D_ERepairState
 {
@@ -16,6 +16,61 @@ enum R3D_EAircraftCrew
 
 class R3D_AircraftSetup
 {
+	//------------------------------------------------------------------------------------------------
+	// Fuel. Use the same manager as the engines, excluding any tanks on attached cargo.
+
+	//! Actual fraction remaining, or -1 for an aircraft without tanks.
+	static float GetFuel(notnull IEntity aircraft)
+	{
+		FuelManagerComponent fuel = FuelManagerComponent.Cast(aircraft.FindComponent(FuelManagerComponent));
+		if (!fuel || fuel.GetTotalMaxFuel() <= 0)
+			return -1;
+		return Math.Clamp(fuel.GetTotalFuel() / fuel.GetTotalMaxFuel(), 0, 1);
+	}
+
+	static bool HasFuelSetting(notnull IEntity aircraft)
+	{
+		R3D_AutopilotComponent ap = R3D_AutopilotComponent.Cast(aircraft.FindComponent(R3D_AutopilotComponent));
+		return ap && ap.HasGmFuelSetting();
+	}
+
+	protected static bool SetTanks(notnull IEntity aircraft, float share)
+	{
+		FuelManagerComponent fuel = FuelManagerComponent.Cast(aircraft.FindComponent(FuelManagerComponent));
+		if (!Replication.IsServer() || !fuel || fuel.GetTotalMaxFuel() <= 0)
+			return false;
+		array<BaseFuelNode> nodes = {};
+		fuel.GetFuelNodesList(nodes);
+		foreach (BaseFuelNode node : nodes)
+		{
+			if (node)
+				node.SetFuel(node.GetMaxFuel() * share);
+		}
+		return true;
+	}
+
+	//! Filling at departure is not a Game Master edit.
+	static void FillTanks(notnull IEntity aircraft)
+	{
+		SetTanks(aircraft, 1);
+	}
+
+	//! Explicit Game Master choice, including empty tanks. "" or why not.
+	static string SetFuel(notnull IEntity aircraft, float share)
+	{
+		R3D_AutopilotComponent ap = R3D_AutopilotComponent.Cast(aircraft.FindComponent(R3D_AutopilotComponent));
+		if (!Replication.IsServer() || !ap || !(share >= 0 && share <= 1))
+			return "Invalid aircraft fuel setting";
+		if (ap.IsNoBoarding() || IsBusy(aircraft))
+			return "Wait until the flight has ended to change fuel";
+		if (R3D_AirCrew.HasPlayerAboard(aircraft))
+			return "Not with a player aboard";
+		if (!SetTanks(aircraft, share))
+			return "This aircraft has no fuel tanks";
+		ap.MarkGmFuelSet();
+		return "";
+	}
+
 	//------------------------------------------------------------------------------------------------
 	// Stores
 

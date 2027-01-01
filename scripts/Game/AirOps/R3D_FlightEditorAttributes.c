@@ -19,7 +19,7 @@ class R3D_FlightListEditorAttribute : SCR_BaseFloatValueHolderEditorAttribute
 		return editable.GetOwner();
 	}
 
-	protected static IEntity AircraftOf(Managed item)
+	static IEntity AircraftOf(Managed item)
 	{
 		IEntity owner = EntityOf(item);
 		if (!R3D_PlannedFlight.CanFly(owner))
@@ -57,6 +57,38 @@ class R3D_FlightListEditorAttribute : SCR_BaseFloatValueHolderEditorAttribute
 	protected static SCR_BaseEditorAttributeVar Index(int index)
 	{
 		return SCR_BaseEditorAttributeVar.CreateInt(index);
+	}
+}
+
+//! Reuse the game's Vehicle > Fuel slider. It precedes AI flight in the attribute list,
+//! and ConfirmEditing sends only changed values, so opening setup never pins the fuel.
+modded class SCR_FuelEditorAttribute
+{
+	override SCR_BaseEditorAttributeVar ReadVariable(Managed item, SCR_AttributesManagerEditorComponent manager)
+	{
+		// The separate fuel provider slider also inherits this class.
+		IEntity aircraft = R3D_FlightListEditorAttribute.AircraftOf(item);
+		if (!aircraft || Type() != SCR_FuelEditorAttribute)
+			return super.ReadVariable(item, manager);
+		float share = R3D_AircraftSetup.GetFuel(aircraft);
+		if (share < 0)
+			return null;
+		return SCR_BaseEditorAttributeVar.CreateFloat(Math.Round(share * 100));
+	}
+
+	override void WriteVariable(Managed item, SCR_BaseEditorAttributeVar var, SCR_AttributesManagerEditorComponent manager, int playerID)
+	{
+		IEntity aircraft = R3D_FlightListEditorAttribute.AircraftOf(item);
+		if (!aircraft || Type() != SCR_FuelEditorAttribute)
+		{
+			super.WriteVariable(item, var, manager, playerID);
+			return;
+		}
+		if (!var)
+			return;
+		string why = R3D_AircraftSetup.SetFuel(aircraft, var.GetFloat() * 0.01);
+		if (!why.IsEmpty() && playerID > 0)
+			R3D_AirResupplySystem.NotifyPlayer(playerID, why);
 	}
 }
 

@@ -144,6 +144,7 @@ class R3D_AutopilotState : ScriptComponent
 	protected bool m_bStopSent;			// owner (client): told the authority the landing stopped
 	[RplProp()]
 	protected bool m_bNoBoarding;		// an AI-only flight (e.g. a supply flight): players cannot get in
+	protected bool m_bGmFuelSet;		// server only, stays with this aircraft when its flight plan is cleared
 	protected bool m_bMarginLogged;	// the approach's stall-margin speed was logged (once a landing)
 	protected float m_fMarginSpeed;		// km/h added to the approach speed for the stall margin
 
@@ -247,6 +248,9 @@ class R3D_AutopilotState : ScriptComponent
 	{
 		return m_bNoBoarding;
 	}
+
+	void MarkGmFuelSet() { m_bGmFuelSet = true; }
+	bool HasGmFuelSetting() { return m_bGmFuelSet; }
 
 	//! A fresh command: nothing queued behind the command it replaces is carried over (a landing replaced by one at
 	//! another airfield went on to taxi toward the first airfield's node)
