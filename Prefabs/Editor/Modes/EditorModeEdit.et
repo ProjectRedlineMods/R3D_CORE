@@ -305,11 +305,15 @@ SCR_EditorModeEntity : "{E56F54E533ACE527}Prefabs/Editor/Modes/EditorModeBase.et
       R3D_FlightPointEditorAttribute "{6B0F31C7A2D40608}" {
        m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40609}" {
         Name "Area size"
-        Description "Length of one side of the patrol square, centred on the marker and aligned with the map. Turns may take the aircraft outside."
+        Description "Length of one side of the patrol square. The pilot slows down or circles to fit. A warning gives the minimum side if the circle is too wide."
        }
        m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
        m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
        m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40613}" {
+         m_sEntryName "2 km"
+         m_fEntryFloatValue 2000
+        }
         SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4060A}" {
          m_sEntryName "4 km"
          m_fEntryFloatValue 4000

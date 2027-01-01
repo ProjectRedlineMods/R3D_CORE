@@ -1447,7 +1447,7 @@ class R3D_AirMissionRun
 	protected int m_iAction = -1;
 	protected ref R3D_AirAction m_Active;	// begun and not finished yet
 	protected bool m_bFlying;		// on the leg to m_iIndex
-	protected bool m_bToStation;
+	protected R3D_AirAction_Station m_ToStation;
 	protected int m_iLegRoute;
 	protected float m_fBestDistance;
 	protected float m_fProgressUntil;
@@ -1809,7 +1809,7 @@ class R3D_AirMissionRun
 			}
 			bool passed = ahead <= DropLead() || gaveUp;
 			// A circuit can begin on the autopilot's arrival, even if it turns short of the line.
-			if (m_bToStation && m_AP.GetRouteSequence() == m_iLegRoute && m_AP.GetRouteIndex() > 0)
+			if (m_ToStation && m_AP.GetRouteSequence() == m_iLegRoute && (m_ToStation.Approach(m_Aircraft.GetOrigin()) || m_AP.GetRouteIndex() > 0))
 				passed = true;
 			// A mode left over from another action cannot complete this leg.
 			if (!passed && to.Length() > 40 && !m_AP.FinishedRoute(m_iLegRoute))
@@ -1979,8 +1979,12 @@ class R3D_AirMissionRun
 		m_fProgressUntil = Now() + 240;
 		array<vector> pts = {p};
 		R3D_AirWaypoint waypoint = m_Mission.GetWaypoint(m_iIndex);
-		m_bToStation = waypoint.m_aActions && !waypoint.m_aActions.IsEmpty() && R3D_AirAction_Station.Cast(waypoint.m_aActions[0]);
-		if (!m_bToStation && m_iIndex + 1 < m_Mission.CountWaypoints() && !m_Mission.IsGroundPoint(m_iIndex + 1))
+		m_ToStation = null;
+		if (waypoint.m_aActions && !waypoint.m_aActions.IsEmpty())
+			m_ToStation = R3D_AirAction_Station.Cast(waypoint.m_aActions[0]);
+		if (m_ToStation && m_ToStation.m_Task.m_Patrol)
+			m_fSpeedKmh = m_ToStation.Speed(m_AP);	// actual departure load, including fuel and crew
+		if (!m_ToStation && m_iIndex + 1 < m_Mission.CountWaypoints() && !m_Mission.IsGroundPoint(m_iIndex + 1))
 			pts.Insert(GetWaypointPos(m_iIndex + 1));
 		else if (m_Mission.m_Planned)
 			pts.Insert(R3D_PlannedFlight.Extension(p, m_vLegDir));

@@ -37,7 +37,11 @@ class R3D_FlightTask
 	float m_fAreaSize = 8000;	// PATROL: full side of the square, metres
 	bool m_bEngage;			// opt in on this task only
 	float m_fStationSeconds;	// time already flown on station
-	float m_fMaxOutside;	// PATROL: greatest distance beyond the square, metres
+	ref R3D_PatrolPlan m_Patrol;	// server plan, recalculated after a move or resize
+	bool m_bPatrolEstablished;
+	float m_fJoinOutside;	// inbound leg and acquisition, never station samples
+	float m_fMaxOutside;	// PATROL: established pattern only
+	float m_fHeldOutside;	// same, only while the side meets the minimum (including edits)
 	bool m_bMissedStation;	// unable to reach a moved or resized area
 	bool m_bEngaging;
 	int m_iPasses;			// ATTACK; 0: as the aircraft's profile has it
@@ -345,7 +349,7 @@ class R3D_PlannedFlight
 			ClearTasks(true);
 		foreach (R3D_FlightTask task : tasks)
 			AddTask(task);
-		WarnStationFuel(playerId);
+		WarnStationLimits(playerId);
 	}
 
 	//! Its place or settings changed
@@ -357,8 +361,8 @@ class R3D_PlannedFlight
 		if (task.IsStation() && IsUnderWay())
 		{
 			// One Save can change time, size and speed. Check the final settings once.
-			GetGame().GetCallqueue().Remove(WarnStationFuel);
-			GetGame().GetCallqueue().CallLater(WarnStationFuel, 1, false, playerId);
+			GetGame().GetCallqueue().Remove(WarnStationLimits);
+			GetGame().GetCallqueue().CallLater(WarnStationLimits, 1, false, playerId);
 		}
 		if (task.IsStation() && run && run.GetStation() && run.GetStation().m_Task == task)
 		{
@@ -541,7 +545,7 @@ class R3D_PlannedFlight
 			}
 		}
 		SetState(R3D_EFlightState.OUTBOUND);
-		WarnStationFuel(m_iPlayer);
+		WarnStationLimits(m_iPlayer);
 		GetGame().GetCallqueue().Remove(Tick);
 		GetGame().GetCallqueue().CallLater(Tick, 1000, true);
 		return "";
@@ -1382,13 +1386,34 @@ class R3D_PlannedFlight
 
 	//! Warn on submission, including a replacement that cannot be flown until the current action ends.
 	//! Keep the order intact. Actual fuel use and the reserve check decide when to return.
-	protected void WarnStationFuel(int playerId)
+	protected void WarnStationLimits(int playerId)
 	{
 		R3D_AirMissionRun run = GetRun();
 		if (!m_Aircraft || !m_AP || !run || run.IsOver() || !IsUnderWay())
 			return;
 		if (!FindTask(R3D_EFlightTask.ORBIT) && !FindTask(R3D_EFlightTask.PATROL))
 			return;
+		if (FindTask(R3D_EFlightTask.PATROL))
+		{
+			// A just-filled aircraft may still have its previous physics mass.
+			R3D_AircraftMassComponent mass = R3D_AircraftMassComponent.Cast(m_Aircraft.FindComponent(R3D_AircraftMassComponent));
+			if (mass)
+				mass.UpdateMass();
+			foreach (R3D_FlightTask patrol : m_aTasks)
+			{
+				if (patrol.m_bDone || patrol.m_eTask != R3D_EFlightTask.PATROL)
+					continue;
+				R3D_PatrolPlan plan = new R3D_PatrolPlan(patrol, m_Profile, m_AP);
+				// A live station installs its own plan when the new course starts.
+				if (!run.GetStation() || run.GetStation().m_Task != patrol)
+					patrol.m_Patrol = plan;
+				if (patrol.m_fAreaSize >= plan.m_fMinSide)
+					continue;
+				string notice = string.Format("Patrol needs at least %1 m per side. Flying the tightest safe circle around the centre.", plan.m_fMinSide);
+				run.Log(notice);
+				Tell(notice, playerId);
+			}
+		}
 		FuelManagerComponent fuel = FuelManagerComponent.Cast(m_Aircraft.FindComponent(FuelManagerComponent));
 		if (!fuel || fuel.GetTotalMaxFuel() <= 0)
 			return;
@@ -1641,7 +1666,7 @@ class R3D_PlannedFlight
 			if (t.m_bMissedStation)
 				Tell("Could not reach the marked area. The pilot continued to the next point.");
 			else if (t.m_eTask == R3D_EFlightTask.PATROL)
-				Tell(string.Format("Patrol complete. Farthest outside the area: %1 m", Math.Ceil(t.m_fMaxOutside)));
+				Tell(string.Format("Patrol complete. Farthest outside on station %1 m, joining %2 m.", Math.Ceil(t.m_fMaxOutside), Math.Ceil(t.m_fJoinOutside)));
 			RemovePoint(t);
 		}
 	}
@@ -1760,7 +1785,7 @@ class R3D_PlannedFlight
 	protected void Clear()
 	{
 		GetGame().GetCallqueue().Remove(Tick);
-		GetGame().GetCallqueue().Remove(WarnStationFuel);
+		GetGame().GetCallqueue().Remove(WarnStationLimits);
 		RemoveMission();
 		ClearTasks();
 		m_bReplan = false;

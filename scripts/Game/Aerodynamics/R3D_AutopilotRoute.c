@@ -21,11 +21,15 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected bool m_bLoop;				// ROUTE: start again after the last point; otherwise orbit it
 	[RplProp(condition: RplCondition.OwnerOnly)]
+	protected float m_fPatrolLead;		// metres before the corner; zero on ordinary routes
+	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected vector m_vOrbitCentre;
 	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected float m_fOrbitRadius;
 	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected bool m_bOrbitRight;
+	[RplProp(condition: RplCondition.OwnerOnly)]
+	protected bool m_bPatrolOrbit;		// centre the tight Patrol circle on the ground track
 	protected float m_fRouteAskedAt;
 	protected int m_iRouteAsked = -1;	// owner (client): asked the authority to move on from this waypoint
 	[RplProp()]
@@ -65,7 +69,7 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 
 	//! Fly through points (x, altitude above sea level, z), at a speed (km/h; 0 for the cruise speed). After the last
 	//! point it starts again (loop), or orbits the last point.
-	void EngageRoute(notnull array<vector> points, float speedKmh = 0, bool loop = false)
+	void EngageRoute(notnull array<vector> points, float speedKmh = 0, bool loop = false, float patrolLead = 0)
 	{
 		if (!IsAuthority() || points.IsEmpty())
 			return;
@@ -75,13 +79,15 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 		m_iRouteIndex = 0;
 		m_iRouteSeq++;
 		m_bLoop = loop;
+		m_fPatrolLead = patrolLead;
+		m_bPatrolOrbit = false;
 		m_fAltitude = points[0][1];
 		SetSpeed(speedKmh);
 		Replication.BumpMe();
 	}
 
 	//! Circle a point (its y is ignored) at a radius (metres), to the right (clockwise seen from above) or left
-	void EngageOrbit(vector centre, float radius, bool right, float altitude, float speedKmh = 0)
+	void EngageOrbit(vector centre, float radius, bool right, float altitude, float speedKmh = 0, bool patrol = false)
 	{
 		if (!IsAuthority())
 			return;
@@ -89,7 +95,13 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 		SetSpeed(speedKmh);
 		m_eMode = R3D_EAutopilotMode.ORBIT;
 		m_vOrbitCentre = centre;
-		m_fOrbitRadius = Math.Max(radius, TurnRadius(m_fSpeed / EasFactor()) * 1.1);	// the turn is flown at the true speed
+		m_bPatrolOrbit = patrol;
+		// A Patrol can join from higher up. Widen temporarily in OrbitRadiusNow
+		// instead of keeping the bigger radius for the whole task.
+		float factor = EasFactor();
+		if (patrol)
+			factor = EasFactorAt(altitude);
+		m_fOrbitRadius = Math.Max(radius, TurnRadius(m_fSpeed / factor) * 1.1);
 		m_bOrbitRight = right;
 		m_fAltitude = altitude;
 		Replication.BumpMe();
@@ -106,7 +118,8 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 		float speed;
 		if (GetOwner().GetPhysics())
 			speed = GetOwner().GetPhysics().GetVelocity().Length();
-		if (vector.DistanceXZ(GetOwner().GetOrigin(), m_aRoute[index]) < Math.Max(m_fArriveRadius * 2.5, TurnRadius(speed * 3.6) * 2.5) + speed * 3 + 100)
+		float reach = Math.Max(m_fArriveRadius * 2.5, TurnRadius(speed * 3.6) * 2.5);
+		if (vector.DistanceXZ(GetOwner().GetOrigin(), m_aRoute[index]) < Math.Max(reach, m_fPatrolLead) + speed * 3 + 100)
 			NextRoutePoint();
 	}
 
@@ -121,7 +134,7 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 	//! flaps in), so that the turn stays within the bank limit
 	protected float OrbitRadiusNow(vector vel)
 	{
-		if (m_fFlapsUpSpeed <= 0)
+		if (m_fFlapsUpSpeed <= 0 && !m_bPatrolOrbit)
 			return m_fOrbitRadius;
 		vel[1] = 0;
 		return Math.Max(m_fOrbitRadius, TurnRadius(vel.Length() * 3.6));
@@ -186,7 +199,7 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 				m_fTurnedOnPoint += Math.AbsFloat(m_fTurnRate) * owner.GetWorld().GetTimeSlice();
 				// reached: close, passed close by after flying at it, or circled
 				float radius = TurnRadius(flat.Length() * 3.6);
-				float arrive = Math.Max(m_fArriveRadius, radius * 0.4);
+				float arrive = Math.Max(m_fPatrolLead, Math.Max(m_fArriveRadius, radius * 0.4));
 				float passRadius = Math.Max(m_fArriveRadius * 2.5, radius);
 				vector toLocal = owner.VectorToLocal(to);
 				if (dist < passRadius && Math.AbsFloat(Math.Atan2(toLocal[0], toLocal[2]) * Math.RAD2DEG) < 45)
@@ -235,6 +248,10 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 				// error term is left out (the direction returned is straight ahead).
 				vector wantLocal = owner.VectorToLocal(want);
 				float eta = Math.Clamp(Math.Atan2(wantLocal[0], wantLocal[2]), -Math.PI_HALF, Math.PI_HALF);
+				// Banking shortens the lateral component in aircraft coordinates.
+				// Follow the horizontal ground track for the tight Patrol circle.
+				if (m_bPatrolOrbit)
+					eta = Math.Clamp(Math.Atan2(vel[2] * want[0] - vel[0] * want[2], vel[0] * want[0] + vel[2] * want[2]), -Math.PI_HALF, Math.PI_HALF);
 				float lateral = 2 * v * v * Math.Sin(eta) / l1;
 				bankFF = Math.Atan2(lateral, 9.81) * Math.RAD2DEG;
 				vector ahead = owner.GetTransformAxis(2);

@@ -514,7 +514,15 @@ class R3D_AutopilotState : ScriptComponent
 	{
 		if (!m_bAirspeedSpeeds || !m_Sim)
 			return 1;
-		float sigma = ADM_InternationalStandardAtmosphere.GetValue(m_Sim.GetAltitude(), ADM_ISAProperties.Density) / 1.225;
+		return EasFactorAt(m_Sim.GetAltitude());
+	}
+
+	//! The same conversion for planning at the station altitude before takeoff.
+	float EasFactorAt(float altitude)
+	{
+		if (!m_bAirspeedSpeeds || !m_Sim)
+			return 1;
+		float sigma = ADM_InternationalStandardAtmosphere.GetValue(altitude, ADM_ISAProperties.Density) / 1.225;
 		return Math.Sqrt(Math.Max(sigma, 0.01));
 	}
 
