@@ -71,7 +71,7 @@ GenericEntity : "{1B915F6E9787F965}Prefabs/Weapons/Core/RocketPod_Base.et" {
   }
   ActionsManagerComponent "{A29AE67FF4D82B0F}" {
    ActionContexts {
-    UserActionContext "{02093B40F672FE5B}" {
+    UserActionContext "{5086F9ADF588DCA4}" {
      ContextName "default"
      Position PointInfo "{9F0B5D81306DBDCD}" {
       Offset 0 -0.365 0.8
