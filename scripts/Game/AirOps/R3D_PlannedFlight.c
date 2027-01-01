@@ -1078,7 +1078,10 @@ class R3D_PlannedFlight
 		switch (t.m_eTask)
 		{
 			case R3D_EFlightTask.FLY_OVER:
-				AddPoint("Point", p, altitude, t.m_fSpeedKmh);
+				float speed = t.m_fSpeedKmh;
+				if (speed <= 0)
+					speed = m_Profile.m_fSpeedKmh;
+				AddPoint("Point", p, altitude, speed);
 				return "";
 			case R3D_EFlightTask.ATTACK:
 				return AddAttack(t, from, outward);
