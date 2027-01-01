@@ -225,6 +225,7 @@ class R3D_PlannedFlight
 		flight = new R3D_PlannedFlight();
 		flight.m_Aircraft = aircraft;
 		s_aAll.Insert(flight);
+		GetGame().GetCallqueue().CallLater(flight.Tick, 1000, true);
 		return flight;
 	}
 
@@ -1142,7 +1143,11 @@ class R3D_PlannedFlight
 	protected void Tick()
 	{
 		if (!IsUnderWay())
+		{
+			if (!m_Aircraft || IsDestroyed())
+				End(R3D_EFlightState.STOPPED, "The aircraft is gone");
 			return;
+		}
 		R3D_AirMissionRun run = GetRun();
 		if (!m_Aircraft || !m_AP)
 		{
@@ -1324,6 +1329,7 @@ class R3D_PlannedFlight
 	//! No tasks, no mission; its place at the airfield is free again
 	protected void Clear()
 	{
+		GetGame().GetCallqueue().Remove(Tick);
 		RemoveMission();
 		ClearTasks();
 		m_bReplan = false;

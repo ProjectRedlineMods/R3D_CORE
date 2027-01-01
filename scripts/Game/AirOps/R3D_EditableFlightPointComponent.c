@@ -120,6 +120,7 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 	void RemoveMarker()
 	{
 		m_Task = null;
+		GetGame().GetCallqueue().Remove(StartFlight);
 		GetGame().GetCallqueue().Remove(WatchPlace);
 		GetGame().GetCallqueue().CallLater(DeleteMarker, 100, false);	// not while the editor is still at work on it
 	}
@@ -193,8 +194,11 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 
 	protected void WatchPlace()
 	{
-		if (!m_Task || !GetOwner())
+		if (!m_Task || !GetOwner() || (!m_Aircraft && !m_Entry))
+		{
+			RemoveMarker();
 			return;
+		}
 		vector p = GetOwner().GetOrigin();
 		float threshold = MOVED;
 		if (m_Task.IsGround() || m_Task.IsStation())
