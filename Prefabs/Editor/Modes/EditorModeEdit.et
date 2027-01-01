@@ -242,12 +242,16 @@ SCR_EditorModeEntity : "{E56F54E533ACE527}Prefabs/Editor/Modes/EditorModeBase.et
       }
       R3D_FlightPointEditorAttribute "{6B0F31C7A2D40334}" {
        m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40335}" {
-        Name "Circle for"
-        Description "How long it stays."
+        Name "Time on station"
+        Description "How long the aircraft stays at this point or in this patrol area."
        }
        m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
        m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
        m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40600}" {
+         m_sEntryName "1 minute"
+         m_fEntryFloatValue 1
+        }
         SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40336}" {
          m_sEntryName "2 minutes"
          m_fEntryFloatValue 2
@@ -266,6 +270,86 @@ SCR_EditorModeEntity : "{E56F54E533ACE527}Prefabs/Editor/Modes/EditorModeBase.et
         }
        }
        m_eSetting MINUTES
+      }
+      R3D_FlightPointEditorAttribute "{6B0F31C7A2D40601}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40602}" {
+        Name "Radius"
+        Description "Distance from the marker to the circle. A fast aircraft may need a wider turn."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40603}" {
+         m_sEntryName "2 km"
+         m_fEntryFloatValue 2000
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40604}" {
+         m_sEntryName "2.5 km"
+         m_fEntryFloatValue 2500
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40605}" {
+         m_sEntryName "3 km"
+         m_fEntryFloatValue 3000
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40606}" {
+         m_sEntryName "4 km"
+         m_fEntryFloatValue 4000
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40607}" {
+         m_sEntryName "5 km"
+         m_fEntryFloatValue 5000
+        }
+       }
+       m_eSetting RADIUS
+      }
+      R3D_FlightPointEditorAttribute "{6B0F31C7A2D40608}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40609}" {
+        Name "Area size"
+        Description "Length of one side of the patrol square, centred on the marker and aligned with the map. Turns may take the aircraft outside."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4060A}" {
+         m_sEntryName "4 km"
+         m_fEntryFloatValue 4000
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4060B}" {
+         m_sEntryName "6 km"
+         m_fEntryFloatValue 6000
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4060C}" {
+         m_sEntryName "8 km"
+         m_fEntryFloatValue 8000
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4060D}" {
+         m_sEntryName "10 km"
+         m_fEntryFloatValue 10000
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D4060E}" {
+         m_sEntryName "12 km"
+         m_fEntryFloatValue 12000
+        }
+       }
+       m_eSetting AREA_SIZE
+      }
+      R3D_FlightPointEditorAttribute "{6B0F31C7A2D4060F}" {
+       m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40610}" {
+        Name "Engage targets found there"
+        Description "Allows the aircraft to use its first attack on enemies found inside the marked area."
+       }
+       m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
+       m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
+       m_aValues {
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40611}" {
+         m_sEntryName "Off"
+        }
+        SCR_EditorAttributeFloatStringValueHolder "{6B0F31C7A2D40612}" {
+         m_sEntryName "On"
+         m_fEntryFloatValue 1
+        }
+       }
+       m_eSetting ENGAGE
       }
       R3D_FlightPointEditorAttribute "{6B0F31C7A2D4033A}" {
        m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D4033B}" {
@@ -362,7 +446,7 @@ SCR_EditorModeEntity : "{E56F54E533ACE527}Prefabs/Editor/Modes/EditorModeBase.et
       R3D_FlightPointEditorAttribute "{6B0F31C7A2D40350}" {
        m_UIInfo SCR_EditorAttributeUIInfo "{6B0F31C7A2D40351}" {
         Name "Speed"
-        Description "To this point."
+        Description "Speed on the way to this point and during Loiter or Patrol."
        }
        m_CategoryConfig "{416C6E9ECC3D231D}Configs/Editor/AttributeCategories/Entity.conf"
        m_Layout "{C3A25A51777A99BD}UI/layouts/Editor/Attributes/AttributePrefabs/AttributePrefab_Spinbox.layout"
@@ -480,14 +564,25 @@ SCR_EditorModeEntity : "{E56F54E533ACE527}Prefabs/Editor/Modes/EditorModeBase.et
       }
       R3D_FlightCommandAction "{6B0F31C7A2D40248}" {
        m_Info SCR_UIInfo "{6B0F31C7A2D40249}" {
-        Name "Circle"
-        Description "The aircraft circles over this place for a while, then goes home."
+        Name "Loiter"
+        Description "Click the centre of the circle. Set the radius, height and time on station in the marker properties."
         Icon "{6FAED0D746483096}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Waypoint_Defend.edds"
        }
        m_ActionGroup COMMAND_WAYPOINT
        m_iOrder 5
        m_CommandPrefab "{6B0F31C7A2D40240}PrefabsEditable/R3D/Flights/E_R3D_Flight_Orbit.et"
        m_eTask ORBIT
+      }
+      R3D_FlightCommandAction "{6B0F31C7A2D402A8}" {
+       m_Info SCR_UIInfo "{6B0F31C7A2D402A9}" {
+        Name "Patrol"
+        Description "Click the centre of the patrol square. Double-click the marker to set the side length, height and time on station."
+        Icon "{1CEB083DD299041C}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Objective_Move.edds"
+       }
+       m_ActionGroup COMMAND_WAYPOINT
+       m_iOrder 6
+       m_CommandPrefab "{6B0F31C7A2D402A0}PrefabsEditable/R3D/Flights/E_R3D_Flight_Patrol.et"
+       m_eTask PATROL
       }
       R3D_FlightCommandAction "{6B0F31C7A2D40258}" {
        m_Info SCR_UIInfo "{6B0F31C7A2D40259}" {
@@ -496,7 +591,7 @@ SCR_EditorModeEntity : "{E56F54E533ACE527}Prefabs/Editor/Modes/EditorModeBase.et
         Icon "{2006D8738EA93571}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Waypoint_Move.edds"
        }
        m_ActionGroup COMMAND_WAYPOINT
-       m_iOrder 6
+       m_iOrder 7
        m_CommandPrefab "{6B0F31C7A2D40250}PrefabsEditable/R3D/Flights/E_R3D_Flight_FlyOver.et"
        m_eTask FLY_OVER
       }
@@ -507,7 +602,7 @@ SCR_EditorModeEntity : "{E56F54E533ACE527}Prefabs/Editor/Modes/EditorModeBase.et
         Icon "{5022BCD0494A90E6}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Waypoint_RelaxedMove.edds"
        }
        m_ActionGroup COMMAND_WAYPOINT
-       m_iOrder 7
+       m_iOrder 8
        m_CommandPrefab "{6B0F31C7A2D40260}PrefabsEditable/R3D/Flights/E_R3D_Flight_TaxiVia.et"
        m_eTask TAXI_VIA
       }
@@ -518,7 +613,7 @@ SCR_EditorModeEntity : "{E56F54E533ACE527}Prefabs/Editor/Modes/EditorModeBase.et
         Icon "{87265C14C67EDDE7}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Waypoint_ForcedMove.edds"
        }
        m_ActionGroup COMMAND_WAYPOINT
-       m_iOrder 8
+       m_iOrder 9
        m_CommandPrefab "{6B0F31C7A2D40270}PrefabsEditable/R3D/Flights/E_R3D_Flight_TakeoffFrom.et"
        m_eTask TAKEOFF_FROM
       }
@@ -529,7 +624,7 @@ SCR_EditorModeEntity : "{E56F54E533ACE527}Prefabs/Editor/Modes/EditorModeBase.et
         Icon "{06E8B9992EF04374}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_SpawnPoint.edds"
        }
        m_ActionGroup COMMAND_WAYPOINT
-       m_iOrder 9
+       m_iOrder 10
        m_CommandPrefab "{6B0F31C7A2D40280}PrefabsEditable/R3D/Flights/E_R3D_Flight_Park.et"
        m_eTask PARK
       }

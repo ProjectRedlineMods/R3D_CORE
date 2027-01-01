@@ -21,6 +21,27 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 	[RplProp()]
 	protected ResourceName m_sAircraftPrefab;
 
+	// The server owns the task. Share the marker settings with all editors, including late joiners.
+	[RplProp()]
+	protected float m_fRadius;
+	[RplProp()]
+	protected float m_fAreaSize;
+	[RplProp()]
+	protected float m_fSeconds;
+	[RplProp()]
+	protected float m_fHeight;
+	[RplProp()]
+	protected float m_fSpeedKmh;
+	[RplProp()]
+	protected bool m_bEngage;
+
+	float GetRadius() { return m_fRadius; }
+	float GetAreaSize() { return m_fAreaSize; }
+	float GetSeconds() { return m_fSeconds; }
+	float GetHeight() { return m_fHeight; }
+	float GetSpeedKmh() { return m_fSpeedKmh; }
+	bool GetEngage() { return m_bEngage; }
+
 	//! Every machine
 	ResourceName GetAircraftPrefab()
 	{
@@ -43,9 +64,39 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 		return m_Aircraft;
 	}
 
+	//! Server: a queued marker can change aircraft before its entry point calls one in.
+	void SetAircraftPrefab(ResourceName prefab)
+	{
+		m_sAircraftPrefab = prefab;
+		if (m_Task && m_Task.m_bEngage && !CanEngage())
+			m_Task.m_bEngage = false;
+		PublishSettings();
+	}
+
+	bool CanEngage()
+	{
+		return !m_sAircraftPrefab.IsEmpty() && R3D_FlightProfiles.For(m_sAircraftPrefab).CanEngage();
+	}
+
+	protected void PublishSettings()
+	{
+		if (m_Task && m_Task.IsStation())
+		{
+			m_fRadius = m_Task.m_fRadius;
+			m_fAreaSize = m_Task.m_fAreaSize;
+			m_fSeconds = m_Task.m_fSeconds;
+			m_fHeight = m_Task.m_fHeight;
+			m_fSpeedKmh = m_Task.m_fSpeedKmh;
+			m_bEngage = m_Task.m_bEngage;
+		}
+		Replication.BumpMe();
+	}
+
 	//! Server: a setting changed
 	void SettingsChanged()
 	{
+		if (m_Task && m_Task.IsStation())
+			PublishSettings();
 		R3D_PlannedFlight flight = R3D_PlannedFlight.Find(m_Aircraft);
 		if (flight && m_Task)
 			flight.TaskChanged(m_Task);
@@ -72,9 +123,8 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 		if (entry)
 		{
 			// for an aircraft that is still to come
-			m_sAircraftPrefab = entry.GetAircraftPrefab();
-			Replication.BumpMe();
 			m_Task = NewTask();
+			SetAircraftPrefab(entry.GetAircraftPrefab());
 			m_Entry = entry;
 			entry.AddTask(m_Task);
 			GetGame().GetCallqueue().CallLater(WatchPlace, 1000, true);
@@ -88,9 +138,8 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 			return this;
 		}
 		m_Aircraft = recipient.GetOwner();
-		m_sAircraftPrefab = R3D_FlightProfiles.PrefabOf(m_Aircraft);
-		Replication.BumpMe();
 		m_Task = NewTask();
+		SetAircraftPrefab(R3D_FlightProfiles.PrefabOf(m_Aircraft));
 		R3D_PlannedFlight flight = R3D_PlannedFlight.FindOrMake(m_Aircraft);
 		if (flight.IsUnderWay() && !isQueue && !m_Task.IsGround())
 			flight.ClearTasks(true);	// replace the air tasks, keep the chosen destination
@@ -134,7 +183,7 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 			return;
 		vector p = GetOwner().GetOrigin();
 		float threshold = MOVED;
-		if (m_Task.IsGround())
+		if (m_Task.IsGround() || m_Task.IsStation())
 			threshold = 1;
 		if (vector.DistanceXZ(p, m_Task.m_vPosition) < threshold)
 			return;

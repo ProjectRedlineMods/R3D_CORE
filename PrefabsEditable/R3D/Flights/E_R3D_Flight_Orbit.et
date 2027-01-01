@@ -4,8 +4,8 @@ GenericEntity {
   R3D_EditableFlightPointComponent "{6B0F31C7A2D40241}" {
    m_EntityType SYSTEM
    m_UIInfo SCR_EditableEntityUIInfo "{6B0F31C7A2D40242}" {
-    Name "Circle"
-    Description "The aircraft circles over this place for a while, then goes home. Ctrl + click places several, one after another; the last click without Ctrl starts the flight."
+    Name "Loiter"
+    Description "Set the radius, height and time on station in the marker properties."
     Icon "{6FAED0D746483096}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Waypoint_Defend.edds"
    }
    m_EntityInteraction SCR_EditableEntityInteraction "{6B0F31C7A2D40243}" {

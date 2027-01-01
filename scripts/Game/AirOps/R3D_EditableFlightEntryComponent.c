@@ -47,9 +47,19 @@ class R3D_EditableFlightEntryComponent : SCR_EditableSystemComponent
 	//! Server
 	void Set(int aircraft, int loadout, string side, float distanceKm, float height)
 	{
-		if (aircraft != m_iAircraft)
+		bool changed = aircraft != m_iAircraft;
+		if (changed)
 			loadout = -1;	// another aircraft's stores
 		m_iAircraft = aircraft;
+		if (changed)
+		{
+			ResourceName prefab = GetAircraftPrefab();
+			foreach (R3D_FlightTask task : m_aTasks)
+			{
+				if (task.m_Point)
+					task.m_Point.SetAircraftPrefab(prefab);
+			}
+		}
 		m_iLoadout = loadout;
 		m_sSide = side;
 		m_fDistanceKm = distanceKm;

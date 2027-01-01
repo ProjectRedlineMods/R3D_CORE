@@ -197,7 +197,10 @@ enum R3D_EFlightSetting
 	MINUTES,
 	HEADING,	//!< of the run
 	TARGET,
-	WEAPON
+	WEAPON,
+	RADIUS,		//!< Loiter, metres
+	AREA_SIZE,	//!< Patrol, length of one side in metres
+	ENGAGE
 }
 
 //! One setting of a flight point. The entries' values are what is set, except TARGET (R3D_EAirAttackTarget, -1 as the
@@ -213,8 +216,9 @@ class R3D_FlightPointEditorAttribute : R3D_FlightListEditorAttribute
 		return R3D_EditableFlightPointComponent.Cast(item);
 	}
 
-	protected bool Fits(R3D_EFlightTask task)
+	protected bool Fits(notnull R3D_EditableFlightPointComponent point)
 	{
+		R3D_EFlightTask task = point.GetTask();
 		if (task == R3D_EFlightTask.TAXI_VIA || task == R3D_EFlightTask.TAKEOFF_FROM)
 			return false;
 		if (task == R3D_EFlightTask.PARK)
@@ -225,7 +229,10 @@ class R3D_FlightPointEditorAttribute : R3D_FlightListEditorAttribute
 			case R3D_EFlightSetting.PASSES: return attack;
 			case R3D_EFlightSetting.TARGET: return attack;
 			case R3D_EFlightSetting.WEAPON: return attack;
-			case R3D_EFlightSetting.MINUTES: return task == R3D_EFlightTask.ORBIT;
+			case R3D_EFlightSetting.MINUTES: return point.GetSettings().IsStation();
+			case R3D_EFlightSetting.RADIUS: return task == R3D_EFlightTask.ORBIT;
+			case R3D_EFlightSetting.AREA_SIZE: return task == R3D_EFlightTask.PATROL;
+			case R3D_EFlightSetting.ENGAGE: return point.GetSettings().IsStation() && point.CanEngage();
 			case R3D_EFlightSetting.HEADING: return attack || task == R3D_EFlightTask.DROP_SUPPLIES || task == R3D_EFlightTask.DROP_WEAPONS || task == R3D_EFlightTask.DROP_TROOPS;
 		}
 		return !attack;
@@ -255,7 +262,7 @@ class R3D_FlightPointEditorAttribute : R3D_FlightListEditorAttribute
 	override SCR_BaseEditorAttributeVar ReadVariable(Managed item, SCR_AttributesManagerEditorComponent manager)
 	{
 		R3D_EditableFlightPointComponent point = PointOf(item);
-		if (!point || !Fits(point.GetTask()) || !point.GetSettings())
+		if (!point || !point.GetSettings() || !Fits(point))
 			return null;
 		R3D_FlightTask t = point.GetSettings();
 		if (m_eSetting == R3D_EFlightSetting.WEAPON)
@@ -271,6 +278,12 @@ class R3D_FlightPointEditorAttribute : R3D_FlightListEditorAttribute
 			case R3D_EFlightSetting.SPEED: return t.m_fSpeedKmh;
 			case R3D_EFlightSetting.PASSES: return t.m_iPasses;
 			case R3D_EFlightSetting.MINUTES: return t.m_fSeconds / 60;
+			case R3D_EFlightSetting.RADIUS: return t.m_fRadius;
+			case R3D_EFlightSetting.AREA_SIZE: return t.m_fAreaSize;
+			case R3D_EFlightSetting.ENGAGE:
+				if (t.m_bEngage)
+					return 1;
+				return 0;
 			case R3D_EFlightSetting.HEADING: return t.m_fHeading;
 			case R3D_EFlightSetting.TARGET: return t.m_iTarget;
 		}
@@ -280,7 +293,7 @@ class R3D_FlightPointEditorAttribute : R3D_FlightListEditorAttribute
 	override void WriteVariable(Managed item, SCR_BaseEditorAttributeVar var, SCR_AttributesManagerEditorComponent manager, int playerID)
 	{
 		R3D_EditableFlightPointComponent point = PointOf(item);
-		if (!point || !var || !point.GetSettings() || !Fits(point.GetTask()))
+		if (!point || !var || !point.GetSettings() || !Fits(point))
 			return;
 		R3D_FlightTask t = point.GetSettings();
 		float value;
@@ -300,6 +313,9 @@ class R3D_FlightPointEditorAttribute : R3D_FlightListEditorAttribute
 			case R3D_EFlightSetting.SPEED: t.m_fSpeedKmh = value; break;
 			case R3D_EFlightSetting.PASSES: t.m_iPasses = value; break;
 			case R3D_EFlightSetting.MINUTES: t.m_fSeconds = value * 60; break;
+			case R3D_EFlightSetting.RADIUS: t.m_fRadius = value; break;
+			case R3D_EFlightSetting.AREA_SIZE: t.m_fAreaSize = value; break;
+			case R3D_EFlightSetting.ENGAGE: t.m_bEngage = value == 1; break;
 			case R3D_EFlightSetting.HEADING: t.m_fHeading = value; break;
 			case R3D_EFlightSetting.TARGET: t.m_iTarget = value; break;
 		}
