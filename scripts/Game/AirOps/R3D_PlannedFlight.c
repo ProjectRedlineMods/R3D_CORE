@@ -459,6 +459,13 @@ class R3D_PlannedFlight
 	IEntity GetAircraft() { return m_Aircraft; }
 	string GetEndReason() { return m_sWhy; }
 
+	string GetAircraftName()
+	{
+		if (m_Profile)
+			return m_Profile.m_sDisplayName;
+		return "";
+	}
+
 	//! (R3D_PlannedFlight flight): the state changed
 	ScriptInvoker GetOnState() { return m_OnState; }
 
@@ -1600,7 +1607,7 @@ class R3D_PlannedFlight
 	protected void Tell(string text)
 	{
 		if (m_iPlayer > 0 && m_Profile)
-			R3D_AirResupplySystem.NotifyPlayer(m_iPlayer, m_Profile.m_sDisplayName + ": " + text);
+			R3D_AirResupplySystem.NotifyPlayer(m_iPlayer, GetAircraftName() + ": " + text);
 	}
 
 	protected void End(R3D_EFlightState state, string why)

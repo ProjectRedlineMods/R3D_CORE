@@ -1658,7 +1658,13 @@ class R3D_AirMissionRun
 		m_iIndex = 0;
 		m_bFlying = false;	// at the first point: its actions first
 		m_iAction = -1;
-		Log(string.Format("started: %1 at %2, heading %3, %4 waypoints", m_Def.m_sDisplayName, p, Math.Round(yaw), mission.CountWaypoints()));
+		// Variants can share a resupply entry but have different names in GM flights.
+		string aircraftName;
+		if (mission.m_Planned)
+			aircraftName = mission.m_Planned.GetAircraftName();
+		if (aircraftName.IsEmpty())
+			aircraftName = m_Def.m_sDisplayName;
+		Log(string.Format("started: %1 at %2, heading %3, %4 waypoints", aircraftName, p, Math.Round(yaw), mission.CountWaypoints()));
 		GetGame().GetCallqueue().CallLater(Tick, 250, true);
 		return "";
 	}
