@@ -162,7 +162,7 @@ class R3D_FlightOrderEditorAttribute : R3D_FlightListEditorAttribute
 		if (!aircraft)
 			return null;
 		R3D_PlannedFlight flight = R3D_PlannedFlight.Find(aircraft);
-		if (!flight)
+		if (!flight || flight.HasPending())
 			return Index(0);
 		if (flight.GetState() == R3D_EFlightState.OUTBOUND)
 			return Index(1);
@@ -183,6 +183,8 @@ class R3D_FlightOrderEditorAttribute : R3D_FlightListEditorAttribute
 				Refuse(playerID, "Give it a task first: the aircraft's buttons on the command bar");
 			else if (!flight.IsUnderWay())
 				Refuse(playerID, flight.Start(playerID));
+			else
+				flight.SubmitPoints(playerID, false);
 		}
 		else if (var.GetInt() == 2 && flight && flight.GetState() == R3D_EFlightState.OUTBOUND)
 			flight.Recall();

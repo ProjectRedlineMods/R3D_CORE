@@ -121,6 +121,7 @@ class R3D_PlannedFlight
 	protected ref R3D_FlightProfile m_Profile;
 	protected R3D_AirMissionEntity m_Mission;
 	protected ref array<ref R3D_FlightTask> m_aTasks = {};
+	protected ref array<ref R3D_FlightTask> m_aPending = {};	// Ctrl placements during a flight
 	protected ref array<int> m_aDropExits = {};	// waypoints that finish the drop and close the ramp
 	protected string m_sAirfield;	// home
 	protected string m_sPlace;		// its taxi node there
@@ -277,10 +278,38 @@ class R3D_PlannedFlight
 		return assigned;
 	}
 
+	//! A plain click replaces the air route with the whole sequence. Fly appends it.
+	void PlaceTask(notnull R3D_FlightTask task, bool queued, int playerId)
+	{
+		if (!IsUnderWay() || task.IsGround())
+		{
+			AddTask(task);
+			return;
+		}
+		m_aPending.Insert(task);
+		if (!queued)
+			SubmitPoints(playerId, true);
+	}
+
+	bool HasPending() { return !m_aPending.IsEmpty(); }
+
+	void SubmitPoints(int playerId, bool replace)
+	{
+		if (!HasPending())
+			return;
+		m_iPlayer = playerId;
+		array<ref R3D_FlightTask> tasks = m_aPending;
+		m_aPending = {};
+		if (replace)
+			ClearTasks(true);
+		foreach (R3D_FlightTask task : tasks)
+			AddTask(task);
+	}
+
 	//! Its place or settings changed
 	void TaskChanged(notnull R3D_FlightTask task)
 	{
-		if (task.m_bDone)
+		if (task.m_bDone || m_aPending.Contains(task))
 			return;
 		R3D_AirMissionRun run = GetRun();
 		if (task.IsStation() && run && run.GetStation() && run.GetStation().m_Task == task)
@@ -293,6 +322,11 @@ class R3D_PlannedFlight
 
 	void RemoveTask(R3D_FlightTask task)
 	{
+		if (task && m_aPending.Contains(task))
+		{
+			m_aPending.RemoveItemOrdered(task);
+			return;
+		}
 		if (!task || !m_aTasks.Contains(task))
 			return;
 		if (task.IsStation())
@@ -310,6 +344,9 @@ class R3D_PlannedFlight
 	void ClearTasks(bool keepGround = false)
 	{
 		CancelStation();
+		foreach (R3D_FlightTask pending : m_aPending)
+			RemovePoint(pending);
+		m_aPending.Clear();
 		array<ref R3D_FlightTask> old = m_aTasks;
 		m_aTasks = {};
 		m_bReplan = true;

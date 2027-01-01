@@ -162,12 +162,10 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 		m_Task = NewTask();
 		SetAircraftPrefab(R3D_FlightProfiles.PrefabOf(m_Aircraft));
 		R3D_PlannedFlight flight = R3D_PlannedFlight.FindOrMake(m_Aircraft);
-		if (flight.IsUnderWay() && !isQueue && !m_Task.IsGround())
-			flight.ClearTasks(true);	// replace the air tasks, keep the chosen destination
-		flight.AddTask(m_Task);
+		flight.PlaceTask(m_Task, isQueue, playerID);
 		GetGame().GetCallqueue().CallLater(WatchPlace, 1000, true);
 		// All ground instructions wait for an air task or an explicit Fly order.
-		if (!isQueue && !m_Task.IsGround())
+		if (!flight.IsUnderWay() && !isQueue && !m_Task.IsGround())
 			GetGame().GetCallqueue().CallLater(StartFlight, 500, false, playerID);
 		return this;
 	}
