@@ -48,6 +48,34 @@ class R3D_FlightTask
 	int m_iLastWaypoint;	// of the mission flown now
 	R3D_EditableFlightPointComponent m_Point;	// the game master's marker for it
 
+	// The first order keeps the caller's live handle. A repeated order copies
+	// only the settings, never a marker or progress from the other flight.
+	protected bool m_bAssigned;
+
+	R3D_FlightTask Assign()
+	{
+		if (!m_bAssigned)
+		{
+			m_bAssigned = true;
+			return this;
+		}
+		R3D_FlightTask copy = new R3D_FlightTask();
+		copy.m_bAssigned = true;
+		copy.m_eTask = m_eTask;
+		copy.m_vPosition = m_vPosition;
+		copy.m_fHeight = m_fHeight;
+		copy.m_fSpeedKmh = m_fSpeedKmh;
+		copy.m_fSeconds = m_fSeconds;
+		copy.m_fRadius = m_fRadius;
+		copy.m_fAreaSize = m_fAreaSize;
+		copy.m_bEngage = m_bEngage;
+		copy.m_iPasses = m_iPasses;
+		copy.m_iAttack = m_iAttack;
+		copy.m_iTarget = m_iTarget;
+		copy.m_fHeading = m_fHeading;
+		return copy;
+	}
+
 	//! Says how it gets to the runway or where it ends, not something to do in the air
 	bool IsGround()
 	{
@@ -205,9 +233,9 @@ class R3D_PlannedFlight
 			flight.m_fHomeHeading = dir.ToYaw();
 			foreach (R3D_FlightTask t : tasks)
 			{
-				flight.AddTask(t);
-				if (t.m_Point)
-					t.m_Point.SetAircraft(aircraft);
+				R3D_FlightTask assigned = flight.AddTask(t);
+				if (assigned.m_Point)
+					assigned.m_Point.SetAircraft(aircraft);
 			}
 			why = flight.Start(playerId, faction);
 			crew = flight.m_aCrew;
@@ -230,7 +258,7 @@ class R3D_PlannedFlight
 	}
 
 	//! One more thing to do, after the others; also while it flies
-	void AddTask(notnull R3D_FlightTask task)
+	R3D_FlightTask AddTask(notnull R3D_FlightTask task)
 	{
 		if (task.m_eTask == R3D_EFlightTask.PARK || task.m_eTask == R3D_EFlightTask.TAKEOFF_FROM)
 		{
@@ -243,8 +271,10 @@ class R3D_PlannedFlight
 		}
 		if (!task.IsGround())
 			m_bRecall = false;
-		m_aTasks.Insert(task);
+		R3D_FlightTask assigned = task.Assign();
+		m_aTasks.Insert(assigned);
 		m_bReplan = true;
+		return assigned;
 	}
 
 	//! Its place or settings changed
