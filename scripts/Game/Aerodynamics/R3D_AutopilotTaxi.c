@@ -104,7 +104,7 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 	//! Taxi through an airfield's taxi network to one of its nodes. False if there is no way there.
 	bool EngageTaxiTo(notnull R3D_AirfieldData airfield, string node, float speedKmh = 0)
 	{
-		if (!IsAuthority())
+		if (!IsAuthority() || !R3D_PlannedFlight.CanTaxiTo(GetOwner(), node))
 			return false;
 		IEntity owner = GetOwner();
 		array<vector> path = {};
@@ -564,6 +564,8 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 		string node = m_sNextTaxiNode;
 		R3D_AirfieldRunway thenTakeoff = m_NextTakeoffRunway;	// a takeoff queued behind this taxi stays queued
 		m_NextTaxiAirfield = null;
+		if (!R3D_PlannedFlight.CanTaxiTo(GetOwner(), node))
+			return false;
 		bool missed;
 		if (TaxiByTurnoff(af, node, missed))
 		{
@@ -824,6 +826,8 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 		R3D_AirfieldRunway thenTakeoff = m_EndTurnTakeoff;
 		m_EndTurnAirfield = null;
 		m_EndTurnTakeoff = null;
+		if (!R3D_PlannedFlight.CanTaxiTo(GetOwner(), node))
+			return false;
 		IEntity owner = GetOwner();
 		vector pos = owner.GetOrigin();
 		vector fwd = owner.GetTransformAxis(2);

@@ -475,6 +475,61 @@ class R3D_PlannedFlight
 		return "";
 	}
 
+	// Model bounds are relative to the pivot. Leave room for the longer end
+	// even when two aircraft are parked on different headings.
+	protected static float ParkingRadius(IEntity vehicle)
+	{
+		vector low, high;
+		vehicle.GetBounds(low, high);
+		return Math.Max(Math.Max(Math.AbsFloat(low[0]), Math.AbsFloat(high[0])),
+			Math.Max(Math.AbsFloat(low[2]), Math.AbsFloat(high[2]))) + 1;
+	}
+
+	protected vector m_vParkingCheck;
+	protected float m_fParkingRadius;
+	protected bool m_bParkingBlocked;
+	protected bool m_bVehicleFound;
+
+	protected bool CheckVehicle(IEntity entity)
+	{
+		if (!Vehicle.Cast(entity) || entity == m_Aircraft || entity.GetRootParent() == m_Aircraft)
+			return true;
+		vector pos = entity.GetOrigin();
+		if (Math.AbsFloat(pos[1] - m_vParkingCheck[1]) > 10)
+			return true;
+		if (vector.DistanceXZ(pos, m_vParkingCheck) >= m_fParkingRadius + ParkingRadius(entity))
+			return true;
+		m_bVehicleFound = true;
+		return false;
+	}
+
+	protected bool ParkingFree(vector pos)
+	{
+		m_fParkingRadius = ParkingRadius(m_Aircraft);
+		foreach (R3D_PlannedFlight other : s_aAll)
+		{
+			if (other == this || !other.IsUnderWay() || !other.m_Aircraft || other.m_bAway)
+				continue;
+			if (vector.DistanceXZ(pos, other.m_vHome) < m_fParkingRadius + ParkingRadius(other.m_Aircraft))
+				return false;
+		}
+		m_vParkingCheck = pos;
+		m_vParkingCheck[1] = Ground(pos);
+		m_bVehicleFound = false;
+		GetGame().GetWorld().QueryEntitiesBySphere(m_vParkingCheck, m_fParkingRadius + 60, CheckVehicle, null, EQueryEntitiesFlags.STATIC | EQueryEntitiesFlags.DYNAMIC);
+		return !m_bVehicleFound;
+	}
+
+	//! Recheck at the actual handover, including rolling runway exits.
+	static bool CanTaxiTo(IEntity aircraft, string node)
+	{
+		R3D_PlannedFlight flight = Find(aircraft);
+		if (!flight || node != flight.m_sPlace)
+			return true;
+		flight.m_bParkingBlocked = !flight.ParkingFree(flight.m_vHome);
+		return !flight.m_bParkingBlocked;
+	}
+
 	//! This is where it comes back to
 	protected string SetHome(vector pos, float heading, bool moved = false)
 	{
@@ -501,6 +556,8 @@ class R3D_PlannedFlight
 		}
 		if (moved && !R3D_AirMissionEntity.FindRunway(best.m_sName, ""))
 			return "No landing runway at the destination";
+		if (!ParkingFree(pos))
+			return "The parking space is occupied or reserved. Choose a clear spot.";
 		m_sAirfield = best.m_sName;
 		m_vHome = pos;
 		m_fHomeHeading = heading;
@@ -1140,7 +1197,12 @@ class R3D_PlannedFlight
 			End(R3D_EFlightState.STOPPED, failure);
 			return;
 		}
-		if (!airborne && vector.DistanceXZ(p, m_vHome) < HOME_REACH)
+		if (!airborne && m_bParkingBlocked)
+		{
+			End(R3D_EFlightState.STOPPED, "Another vehicle is in the parking space. Taxi cancelled.");
+			return;
+		}
+		if (!airborne && !m_bAway && vector.DistanceXZ(p, m_vHome) < HOME_REACH)
 		{
 			End(R3D_EFlightState.HOME, "");
 			return;
