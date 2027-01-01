@@ -43,3 +43,23 @@ modded class SCR_VehicleWeaponSupportStationComponent
 		return Math3D.IntersectionSphereAABB(aircraft.CoordToLocal(GetPosition()), GetRange(), mins, maxs);
 	}
 }
+
+//! Aircraft carry many times the fuel of a helicopter. An aircraft prefab can have its tanks filled faster than the game's
+//! own rate; every other vehicle keeps 1.
+modded class SCR_RefuelAtSupportStationAction
+{
+	[Attribute("1", UIWidgets.EditBox, "How many times faster than the game's own rate this vehicle's tanks are filled", params: "0.1 20 0.1")]
+	protected float m_fR3DFillSpeed;
+
+	//------------------------------------------------------------------------------------------------
+	override float GetActionProgressScript(float fProgress, float timeSlice)
+	{
+		return super.GetActionProgressScript(fProgress, timeSlice * m_fR3DFillSpeed);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override protected bool LoopActionUpdate(float timeSlice)
+	{
+		return super.LoopActionUpdate(timeSlice * m_fR3DFillSpeed);
+	}
+}
