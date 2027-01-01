@@ -13,6 +13,7 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 	protected R3D_EFlightTask m_eTask;
 
 	protected static const float MOVED = 20;	// metres before a moved point makes a new route
+	protected static ref array<R3D_EditableFlightPointComponent> s_aStations = {};
 
 	protected ref R3D_FlightTask m_Task;	// server
 	protected IEntity m_Aircraft;
@@ -41,6 +42,19 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 	float GetHeight() { return m_fHeight; }
 	float GetSpeedKmh() { return m_fSpeedKmh; }
 	bool GetEngage() { return m_bEngage; }
+
+	//! Local markers, including replicated ones. The Game Master draws their boundaries.
+	static array<R3D_EditableFlightPointComponent> GetStations()
+	{
+		return s_aStations;
+	}
+
+	override void OnPostInit(IEntity owner)
+	{
+		super.OnPostInit(owner);
+		if (m_eTask == R3D_EFlightTask.ORBIT || m_eTask == R3D_EFlightTask.PATROL)
+			s_aStations.Insert(this);
+	}
 
 	//! Every machine
 	ResourceName GetAircraftPrefab()
@@ -193,6 +207,7 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 
 	override void OnDelete(IEntity owner)
 	{
+		s_aStations.RemoveItem(this);
 		GetGame().GetCallqueue().Remove(WatchPlace);
 		GetGame().GetCallqueue().Remove(StartFlight);
 		R3D_PlannedFlight flight = R3D_PlannedFlight.Find(m_Aircraft);
