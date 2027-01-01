@@ -90,6 +90,7 @@ class R3D_AirfieldTaxiNode
 	[Attribute(UIWidgets.EditBox, desc: "Points reachable in a straight line from here (links work both ways, so naming one end is enough)")]
 	ref array<string> m_aLinks;
 
+	R3D_PlannedFlight m_PlaceOwner;
 	bool m_bPlace;	//!< added by R3D_AirfieldData.AddPlace: an aircraft may stand there, so only that aircraft's way leads over it
 }
 
@@ -121,6 +122,9 @@ class R3D_AirfieldSpot
 
 	[Attribute("16", UIWidgets.EditBox, "With a heading: free tarmac behind the spot for that turn, metres (the turn's radius plus 4)")]
 	float m_fTurnRoom;
+
+	bool m_bPlace;
+	R3D_PlannedFlight m_PlaceOwner;
 }
 
 //! One airfield: its runways, taxi network and named spots. One .conf per airfield, listed in R3D_Airfields.conf.
@@ -682,14 +686,15 @@ class R3D_AirfieldData
 
 	//! While the game runs: a place an aircraft stands on becomes a parking spot with a taxi node of this name, joined to the
 	//! nodes near it (over the tarmac where there is any, off the runway where there is a choice). False: no taxi network.
-	bool AddPlace(string name, vector pos, float heading, float span = 0, float turnRadius = 12)
+	bool AddPlace(string name, vector pos, float heading, float span = 0, float turnRadius = 12, R3D_PlannedFlight flight = null)
 	{
-		if (!m_aTaxiNodes || m_aTaxiNodes.IsEmpty() || FindNode(name) >= 0)
-			return FindNode(name) >= 0;
+		if (!m_aTaxiNodes || m_aTaxiNodes.IsEmpty() || FindNode(name) >= 0 || FindSpot(name))
+			return false;
 		R3D_AirfieldTaxiNode place = new R3D_AirfieldTaxiNode();
 		place.m_sName = name;
 		place.m_vPosition = pos;
 		place.m_bPlace = true;
+		place.m_PlaceOwner = flight;
 		place.m_aLinks = {};
 		bool onRunway = IsOnRunway(pos);
 		// first over the tarmac and off the runway, then with less asked of the way
@@ -725,6 +730,8 @@ class R3D_AirfieldData
 			m_aSpots = {};
 		R3D_AirfieldSpot spot = new R3D_AirfieldSpot();
 		spot.m_sName = name;
+		spot.m_bPlace = true;
+		spot.m_PlaceOwner = flight;
 		spot.m_eType = R3D_EAirfieldSpot.PARKING;
 		spot.m_sNode = name;
 		spot.m_fHeading = heading;
@@ -735,15 +742,20 @@ class R3D_AirfieldData
 		return true;
 	}
 
-	//! Takes a place added by AddPlace away again
-	void RemovePlace(string name)
+	bool OwnsPlace(string name, R3D_PlannedFlight flight)
 	{
 		int node = FindNode(name);
-		if (node >= 0)
-			m_aTaxiNodes.RemoveOrdered(node);
 		R3D_AirfieldSpot spot = FindSpot(name);
-		if (spot)
-			m_aSpots.RemoveItemOrdered(spot);
+		return node >= 0 && m_aTaxiNodes[node].m_bPlace && m_aTaxiNodes[node].m_PlaceOwner == flight
+			&& spot && spot.m_bPlace && spot.m_PlaceOwner == flight;
+	}
+
+	void RemovePlace(string name, R3D_PlannedFlight flight = null)
+	{
+		if (!OwnsPlace(name, flight))
+			return;
+		m_aTaxiNodes.RemoveOrdered(FindNode(name));
+		m_aSpots.RemoveItemOrdered(FindSpot(name));
 	}
 
 	int FindNode(string name)

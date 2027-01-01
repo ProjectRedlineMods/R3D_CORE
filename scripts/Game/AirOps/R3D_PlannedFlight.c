@@ -546,7 +546,7 @@ class R3D_PlannedFlight
 		else if (m_bFromEntry)
 		{
 			if (old)
-				old.RemovePlace(m_sPlace);
+				old.RemovePlace(m_sPlace, this);
 			m_sAirfield = "";
 			m_Park = null;
 			m_bAway = true;
@@ -554,20 +554,9 @@ class R3D_PlannedFlight
 			m_fHomeHeading = m_fDepartureHeading;
 			return "";
 		}
-		vector wasHome = m_vHome;
-		float wasHeading = m_fHomeHeading;
-		string wasField = m_sAirfield;
 		string why = SetHome(destination, heading, true);
 		if (!why.IsEmpty())
-		{
-			m_vHome = wasHome;
-			m_fHomeHeading = wasHeading;
-			m_sAirfield = wasField;
-			GetHomeField();
 			return why;
-		}
-		if (old && old.m_sName != m_sAirfield)
-			old.RemovePlace(m_sPlace);
 		m_Park = park;
 		m_bAway = false;
 		return "";
@@ -656,23 +645,29 @@ class R3D_PlannedFlight
 			return "No landing runway at the destination";
 		if (!ParkingFree(pos))
 			return "The parking space is occupied or reserved. Choose a clear spot.";
-		m_sAirfield = best.m_sName;
-		m_vHome = pos;
-		m_fHomeHeading = heading;
-		if (m_sPlace.IsEmpty())
+		if (!moved && !m_sRunway.IsEmpty() && !best.FindRunway(m_sRunway))
+			return "No runway " + m_sRunway + " here";
+
+		// Install the new pair before giving up the old reservation.
+		string name;
+		while (name.IsEmpty() || best.FindNode(name) >= 0 || best.FindSpot(name))
 		{
 			s_iNext++;
-			m_sPlace = "Place " + s_iNext;
+			name = "Place " + s_iNext;
 		}
-		best.RemovePlace(m_sPlace);
-		if (!best.AddPlace(m_sPlace, m_vHome, m_fHomeHeading, m_AP.GetSpan(), m_AP.GetGroundTurnRadius()))
+		if (!best.AddPlace(name, pos, heading, m_AP.GetSpan(), m_AP.GetGroundTurnRadius(), this))
 		{
 			if (moved)
 				return "No taxiway leads to the parking place";
 			return "No taxiway leads to where it stands";
 		}
-		if (!moved && !m_sRunway.IsEmpty() && !best.FindRunway(m_sRunway))
-			return "No runway " + m_sRunway + " here";
+		R3D_AirfieldData old = R3D_Airfields.Find(m_sAirfield);
+		if (old)
+			old.RemovePlace(m_sPlace, this);
+		m_sPlace = name;
+		m_sAirfield = best.m_sName;
+		m_vHome = pos;
+		m_fHomeHeading = heading;
 		return "";
 	}
 
@@ -680,8 +675,11 @@ class R3D_PlannedFlight
 	R3D_AirfieldData GetHomeField()
 	{
 		R3D_AirfieldData af = R3D_Airfields.Find(m_sAirfield);
-		if (af && af.FindNode(m_sPlace) < 0)
-			af.AddPlace(m_sPlace, m_vHome, m_fHomeHeading, m_AP.GetSpan(), m_AP.GetGroundTurnRadius());
+		if (af && !af.OwnsPlace(m_sPlace, this))
+		{
+			if (!af.AddPlace(m_sPlace, m_vHome, m_fHomeHeading, m_AP.GetSpan(), m_AP.GetGroundTurnRadius(), this))
+				return null;
+		}
 		return af;
 	}
 
@@ -1506,7 +1504,7 @@ class R3D_PlannedFlight
 		m_bRecall = false;
 		R3D_AirfieldData af = R3D_Airfields.Find(m_sAirfield);
 		if (af)
-			af.RemovePlace(m_sPlace);
+			af.RemovePlace(m_sPlace, this);
 		s_aAll.RemoveItem(this);
 	}
 }
@@ -1579,8 +1577,8 @@ class R3D_AirAction_TaxiHome : R3D_AirAction_Taxi
 
 	override string GetNode(notnull R3D_AirfieldData af)
 	{
-		if (m_Flight)
-			m_Flight.GetHomeField();	// its place is in the airfield again if that was made anew
+		if (!m_Flight || m_Flight.GetHomeField() != af)
+			return "";
 		return m_sNode;
 	}
 
