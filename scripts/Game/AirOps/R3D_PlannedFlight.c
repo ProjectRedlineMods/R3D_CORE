@@ -372,6 +372,11 @@ class R3D_PlannedFlight
 		if (IsDestroyed())
 			return "The aircraft is destroyed";
 		m_AP = R3D_AutopilotComponent.Cast(m_Aircraft.FindComponent(R3D_AutopilotComponent));
+		if (!m_AP)
+			return "This aircraft has no autopilot";
+		// An ordinary mission reserves the aircraft before its first autopilot command.
+		if (m_AP.IsNoBoarding() || m_AP.GetMode() != R3D_EAutopilotMode.OFF)
+			return "Another flight is using this aircraft. Wait until it has stopped.";
 		m_Profile = R3D_FlightProfiles.For(R3D_FlightProfiles.PrefabOf(m_Aircraft));
 		m_sFaction = faction;
 		if (m_sFaction.IsEmpty())

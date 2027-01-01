@@ -149,6 +149,7 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 		}
 		if (!recipient || !R3D_PlannedFlight.CanFly(recipient.GetOwner()))
 		{
+			R3D_AirResupplySystem.NotifyPlayer(playerID, "Select an available aircraft with a flight autopilot.");
 			RemoveMarker();
 			return this;
 		}
