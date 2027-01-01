@@ -33,6 +33,12 @@ class R3D_FlightProfile
 
 	[Attribute(desc: "Stores a game master can choose for it: whole weapon racks")]
 	ref array<ref R3D_FlightLoadout> m_aLoadouts;
+
+	//! Timed tasks may use the first configured action.
+	bool CanEngage()
+	{
+		return m_aAttacks && !m_aAttacks.IsEmpty() && m_aAttacks[0] && m_aAttacks[0].m_Attack;
+	}
 }
 
 //! A weapon rack with its stores

@@ -1476,6 +1476,7 @@ class R3D_AirMissionRun
 	int GetIndex() { return m_iIndex; }
 	bool IsFlyingLeg() { return m_bFlying; }
 	bool IsOver() { return m_bOver; }
+	R3D_AirAction_Station GetStation() { return R3D_AirAction_Station.Cast(m_Active); }
 
 	//! The radio CAS template has its attack on WP 1, egress on WP 2 and exit on WP 3.
 	bool IsEgressing()
@@ -1841,8 +1842,10 @@ class R3D_AirMissionRun
 				Finish("route flown (aircraft left circling the last point)", false);
 			return;
 		}
+		// A timed circuit can end kilometres from its centre. Measure the next leg from the aircraft.
+		bool leftStation = count > 0 && R3D_AirAction_Station.Cast(wp.m_aActions[0]);
 		vector from = m_Aircraft.GetOrigin();
-		if (m_iIndex > 0 && !(m_RadioAttack && m_iIndex == 2))
+		if (!leftStation && m_iIndex > 0 && !(m_RadioAttack && m_iIndex == 2))
 			from = GetWaypointPos(m_iIndex - 1);
 		// a taxi or takeoff that failed, or a route with no takeoff in it: a parked aircraft is not sent along the route
 		if (IsParked())

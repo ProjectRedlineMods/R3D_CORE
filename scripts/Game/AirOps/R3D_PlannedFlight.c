@@ -12,7 +12,8 @@ enum R3D_EFlightTask
 	DROP_TROOPS,
 	TAXI_VIA,		//!< on the ground, before takeoff: taxi over the taxiway point nearest to it
 	TAKEOFF_FROM,	//!< on the ground: take off from the runway end nearest to it
-	PARK			//!< at the end: land at the airfield nearest to it and park there
+	PARK,			//!< at the end: land at the airfield nearest to it and park there
+	PATROL			//!< fly a circuit inside a square
 }
 
 enum R3D_EFlightState
@@ -31,7 +32,13 @@ class R3D_FlightTask
 	vector m_vPosition;
 	float m_fHeight;		// metres above the ground there; 0: the aircraft's usual height for it
 	float m_fSpeedKmh;		// 0: the aircraft's usual speed for it
-	float m_fSeconds = 120;	// ORBIT
+	float m_fSeconds = 120;	// time on station for ORBIT and PATROL
+	float m_fRadius = 2500;	// ORBIT: metres from the point
+	float m_fAreaSize = 8000;	// PATROL: full side of the square, metres
+	bool m_bEngage;			// opt in on this task only
+	float m_fStationSeconds;	// time already flown on station
+	float m_fMaxOutside;	// PATROL: greatest distance beyond the square, metres
+	bool m_bEngaging;
 	int m_iPasses;			// ATTACK; 0: as the aircraft's profile has it
 	int m_iAttack;			// ATTACK: which of the profile's attacks
 	int m_iTarget = -1;		// ATTACK: R3D_EAirAttackTarget; -1: as the profile has it
@@ -49,6 +56,22 @@ class R3D_FlightTask
 	bool IsDrop()
 	{
 		return m_eTask == R3D_EFlightTask.DROP_SUPPLIES || m_eTask == R3D_EFlightTask.DROP_WEAPONS || m_eTask == R3D_EFlightTask.DROP_TROOPS;
+	}
+
+	bool IsStation()
+	{
+		return m_eTask == R3D_EFlightTask.ORBIT || m_eTask == R3D_EFlightTask.PATROL;
+	}
+
+	//! Horizontal distance beyond the task boundary, including at a corner.
+	float Outside(vector pos)
+	{
+		if (m_eTask == R3D_EFlightTask.ORBIT)
+			return Math.Max(0, vector.DistanceXZ(pos, m_vPosition) - m_fRadius);
+		vector d = pos - m_vPosition;
+		float x = Math.Max(0, Math.AbsFloat(d[0]) - m_fAreaSize * 0.5);
+		float z = Math.Max(0, Math.AbsFloat(d[2]) - m_fAreaSize * 0.5);
+		return Math.Sqrt(x * x + z * z);
 	}
 }
 
@@ -225,8 +248,15 @@ class R3D_PlannedFlight
 	//! Its place or settings changed
 	void TaskChanged(notnull R3D_FlightTask task)
 	{
-		if (!task.m_bDone)
-			m_bReplan = true;
+		if (task.m_bDone)
+			return;
+		R3D_AirMissionRun run = GetRun();
+		if (task.IsStation() && run && run.GetStation() && run.GetStation().m_Task == task)
+		{
+			run.GetStation().Refresh();
+			return;
+		}
+		m_bReplan = true;
 	}
 
 	void RemoveTask(R3D_FlightTask task)
@@ -765,15 +795,18 @@ class R3D_PlannedFlight
 			height = m_Profile.m_fHeight;
 		vector p = t.m_vPosition;
 		float altitude = Ground(p) + height;
+		if (t.IsStation())
+		{
+			R3D_AirAction_Station station = new R3D_AirAction_Station();
+			station.m_Task = t;
+			station.m_Profile = m_Profile;
+			AddPoint(station.Describe(), p, altitude, station.Speed()).m_aActions.Insert(station);
+			return "";
+		}
 		switch (t.m_eTask)
 		{
 			case R3D_EFlightTask.FLY_OVER:
 				AddPoint("Point", p, altitude, t.m_fSpeedKmh);
-				return "";
-			case R3D_EFlightTask.ORBIT:
-				R3D_AirAction_Orbit orbit = new R3D_AirAction_Orbit();
-				orbit.m_fSeconds = t.m_fSeconds;
-				AddPoint("Orbit", p, altitude, t.m_fSpeedKmh).m_aActions.Insert(orbit);
 				return "";
 			case R3D_EFlightTask.ATTACK:
 				return AddAttack(t, from, outward);
@@ -958,6 +991,14 @@ class R3D_PlannedFlight
 		// The load has already left. Finish the ramp and flap actions before replacing this route.
 		if (m_aDropExits.Contains(run.GetIndex()))
 			return false;
+		R3D_AirAction_Station station = run.GetStation();
+		if (station)
+		{
+			// Edits to later points can wait. Replacing or deleting this point cannot.
+			if (m_aTasks.Contains(station.m_Task))
+				return false;
+			return station.Cancel(run);
+		}
 		R3D_EAutopilotMode mode = m_AP.GetMode();
 		if (m_bRecall)
 			return mode == R3D_EAutopilotMode.TAXI || mode == R3D_EAutopilotMode.ROUTE || mode == R3D_EAutopilotMode.ORBIT;
@@ -1050,6 +1091,8 @@ class R3D_PlannedFlight
 			if (t.m_bDone || t.m_iLastWaypoint <= 0 || waypoint <= t.m_iLastWaypoint)
 				continue;
 			t.m_bDone = true;
+			if (t.m_eTask == R3D_EFlightTask.PATROL)
+				Tell(string.Format("Patrol complete. Farthest outside the area: %1 m", Math.Ceil(t.m_fMaxOutside)));
 			if (t.m_eTask == R3D_EFlightTask.DROP_TROOPS && GetRun())
 			{
 				array<IEntity> troops = {};
