@@ -329,9 +329,11 @@ class R3D_SideMount
 		if (!System.IsConsoleApp())
 		{
 			ParticleEffectEntitySpawnParams flash = new ParticleEffectEntitySpawnParams();
-			flash.TransformMode = ETransformMode.WORLD;
-			Math3D.MatrixFromForwardVec(direction, flash.Transform);
-			flash.Transform[3] = m_Gun.GetOrigin();
+			// Ride along with the muzzle: at flying speed a flash left in the world falls behind at once.
+			flash.TransformMode = ETransformMode.LOCAL;
+			Math3D.MatrixIdentity4(flash.Transform);
+			flash.Parent = m_Gun;
+			flash.UseFrameEvent = true;
 			if (!m_Effects.m_sFlash.IsEmpty())
 				ParticleEffectEntity.SpawnParticleEffect(m_Effects.m_sFlash, flash);
 			WeaponSoundComponent sound = WeaponSoundComponent.Cast(m_Gun.FindComponent(WeaponSoundComponent));
