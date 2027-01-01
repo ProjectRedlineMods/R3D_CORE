@@ -38,6 +38,9 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected vector m_vTaxiStart;
 
+	[RplProp(condition: RplCondition.OwnerOnly)]
+	protected bool m_bPlaceTaxi;	// a transport returning to a Game Master parking place
+
 	// taxi and takeoff (on the simulating machine)
 	protected int m_iTaxiSeqSeen;
 	protected int m_iTaxiSeg;
@@ -76,6 +79,11 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 	//! stop on the last point with the parking brake set. Then the autopilot disengages.
 	void EngageTaxi(notnull array<vector> path, float speedKmh = 0)
 	{
+		StartTaxi(path, speedKmh, false);
+	}
+
+	protected void StartTaxi(notnull array<vector> path, float speedKmh, bool placeTaxi)
+	{
 		if (!IsAuthority() || path.IsEmpty())
 			return;
 		ClearQueued();	// (SetTakeoffAfterTaxi is called after this)
@@ -95,6 +103,7 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 		}
 		m_eMode = R3D_EAutopilotMode.TAXI;
 		m_bTaxiByTurnoff = false;
+		m_bPlaceTaxi = placeTaxi;
 		m_vTaxiStart = GetOwner().GetOrigin();
 		m_aTaxiPath.Copy(path);
 		m_fSpeed = m_fTaxiSpeed;
@@ -123,8 +132,7 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 		// a turn round where it stands: rather roll on ahead, if that is not much further
 		else if (LeadsBack(path, owner.GetOrigin(), fwd) && airfield.FindTaxiPathAhead(owner.GetOrigin(), fwd, node, ahead, GetSpan()) && PathLength(ahead) <= PathLength(path) + ROLL_ON_FURTHER)
 			path = ahead;
-		PreparePath(airfield, node, path);
-		EngageTaxi(path, speedKmh);
+		DrivePathTo(airfield, node, path, speedKmh);
 		return true;
 	}
 
@@ -198,6 +206,14 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 		af.RoundCorners(start, path, m_fGroundHalfTrack + Math.Max(m_fGroundTurnClearance, 1.5));
 	}
 
+	//! Keep the parking controls with the taxi command, including when a client drives the path.
+	protected void DrivePathTo(R3D_AirfieldData af, string node, notnull array<vector> path, float speedKmh = 0)
+	{
+		PreparePath(af, node, path);
+		R3D_AirfieldSpot spot = af.FindHeadingSpot(node);
+		StartTaxi(path, speedKmh, m_fGroundTurnRadius > 0 && spot && spot.m_bPlace);
+	}
+
 	//! What a route through the taxi network still needs before it is driven: the turn at its end and rounded corners
 	protected void PreparePath(R3D_AirfieldData af, string node, notnull array<vector> path)
 	{
@@ -269,7 +285,7 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 		RoundTaxiCorners(af, way);
 		way.InsertAt(GetOwner().GetOrigin(), 0);
 
-		// points along the way in where the turn may begin, the first ones furthest from the place, and the direction there
+		// Points along the way in where the turn may begin, working back from the place.
 		array<vector> from = {};
 		array<vector> dirs = {};
 		array<int> legs = {};
@@ -282,6 +298,18 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 			if (len < 0.5)
 				continue;
 			d = d * (1 / len);
+			// A nearby node may lead straight back to the place. Start the swing before
+			// that hairpin so the transport never has to reverse direction at a point.
+			if (m_fGroundTurnRadius > 0 && i == way.Count() - 1 && i > 1 && len < PLACE_TURN_REACH)
+			{
+				vector incoming = way[i - 1] - way[i - 2];
+				incoming[1] = 0;
+				if (vector.Dot(incoming, d) < -0.5 * incoming.Length())
+				{
+					left += len;
+					continue;
+				}
+			}
 			for (float back = 0; back < len && left + back < PLACE_TURN_REACH; back += 6)
 			{
 				vector b = way[i] - d * back;
@@ -299,17 +327,29 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 		float minimum = Math.Max(m_fGroundTurnRadius * m_fGroundMinRadiusFrac, R3D_AirfieldData.ROUND_MIN);
 		array<float> radii = {full, Math.Max(full * 0.8, minimum)};
 		// A transport may need a tighter turn to face the original way on a shallow apron.
-		// Try the wider of these two first, with the same wheel clearance as the usual turns.
+		// Try progressively tighter curves before resorting to full lock.
 		if (m_fGroundTurnRadius > 0 && minimum < radii[1])
 		{
 			radii.Insert((radii[1] + minimum) * 0.5);
+			if (minimum + 1 < radii[2])
+				radii.Insert(minimum + 1);
 			radii.Insert(minimum);
 		}
 		array<vector> best = {};
 		array<vector> turn = {};
 		int bestLeg;
-		for (int off = 0; off <= 75 && best.IsEmpty(); off += 15)
+		// Give a transport a full turn radius to straighten after the swing. Retry the same
+		// heading at 4 m if the longer straight would force a minimum-radius turn.
+		for (int attempt = 0; attempt <= 6 && best.IsEmpty(); attempt++)
 		{
+			int off = Math.Max(0, attempt - 1) * 15;
+			float straight = PARK_STRAIGHT;
+			if (attempt == 0)
+			{
+				if (m_fGroundTurnRadius <= PARK_STRAIGHT)
+					continue;
+				straight = m_fGroundTurnRadius;
+			}
 			float bestLength = 1e12;
 			for (int side = -1; side <= 1; side += 2)
 			{
@@ -317,13 +357,20 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 				vector nose = Vector(Math.Sin(h), 0, Math.Cos(h));
 				foreach (int ri, float r : radii)
 				{
+					if (attempt == 0 && r <= minimum)
+						break;
 					if (ri >= 2 && (off > 0 || !best.IsEmpty()))
 						break;	// only to recover the requested heading when neither usual radius fits
+					// On the shallowest aprons, trade half a metre of straight for
+					// a metre more turn radius before trying the tightest curve.
+					float lead = straight;
+					if (attempt == 1 && r > minimum && r <= minimum + 1)
+						lead -= 0.5;
 					foreach (int k, vector b : from)
 					{
 						for (int shape = 0; shape < 4; shape++)
 						{
-							float length = CurvesTo(b, dirs[k], goal - nose * PARK_STRAIGHT, nose, r, shape, turn);
+							float length = CurvesTo(b, dirs[k], goal - nose * lead, nose, r, shape, turn);
 							// the way in up to there counts too; a tighter turn only where the usual one has no room
 							if (length < 0)
 								continue;
@@ -647,8 +694,7 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 				missed = missed || tooClose;
 				continue;
 			}
-			PreparePath(af, node, path);
-			EngageTaxi(path);
+			DrivePathTo(af, node, path);
 			m_bTaxiByTurnoff = true;
 			string which = "primary";
 			if (i > 0)
@@ -660,8 +706,7 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 		string exit;
 		if (!R3D_TestSwitch.IsOn("r3dMissTurnoff") && af.FindExitPath(rwy, pos, minAhead, node, GetSpan(), path, exit))
 		{
-			PreparePath(af, node, path);
-			EngageTaxi(path);
+			DrivePathTo(af, node, path);
 			m_bTaxiByTurnoff = true;
 			Print(string.Format("R3D_AutopilotComponent: leaving runway %1 at %2, the best way ahead to %3 (span %4 m)", rwy.m_sName, exit, node, Math.Round(GetSpan() * 10) / 10), LogLevel.NORMAL);
 			return true;
@@ -842,8 +887,7 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 		// (nor when it is all but standing on the node it wants: no tour of the airfield to come back to it)
 		if (vector.DistanceXZ(af.GetNodePosition(node), pos) > 40 && af.FindTaxiPathFacing(pos, fwd, node, path, GetSpan()))
 		{
-			PreparePath(af, node, path);
-			EngageTaxi(path);
+			DrivePathTo(af, node, path);
 			m_NextTakeoffRunway = thenTakeoff;
 			return true;
 		}
@@ -860,8 +904,7 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 				break;
 			path.RemoveOrdered(0);
 		}
-		PreparePath(af, node, path);
-		EngageTaxi(path);
+		DrivePathTo(af, node, path);
 		m_NextTakeoffRunway = thenTakeoff;
 		return true;
 	}
@@ -1108,8 +1151,13 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 			remaining = vector.DistanceXZ(here, b);	// past the last point: how far from it (the stop reports this)
 		m_fTaxiRemaining = remaining;
 
+		// A short final straight needs steering nearly to the mark. Full braking ends pursuit.
+		float stopRadius = m_fTaxiStopRadius;
+		if (m_bPlaceTaxi)
+			stopRadius = Math.Min(stopRadius, 0.5);
+
 		// at the end (or past it): brakes, then hold with the parking brake and hand back
-		if (m_bTaxiDone || remaining < m_fTaxiStopRadius || past)
+		if (m_bTaxiDone || remaining < stopRadius || past)
 		{
 			m_Input.SetPilotControls(0, 0, 0);
 			m_Input.SetPilotThrust(0);
@@ -1158,6 +1206,9 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 		float speed = kmh / 3.6;
 		// at least a good part of the turning circle: a large aircraft that starts turning at the corner swings wide of it
 		float look = Math.Clamp(speed * 2.5, Math.Clamp(m_fGroundTurnRadius * 0.6, 8, 14), 20);
+		// At parking speed follow the last curve closely instead of aiming across it at the stop.
+		if (m_bPlaceTaxi && remaining <= 70)
+			look = Math.Min(look, 7);
 		vector aim = PathAhead(onPath, look);
 		// level with the aircraft: the path's points have height 0, which on high ground (Chernarus NW Airfield, 340 m) lies
 		// behind the nose of an aircraft standing a degree or two nose up or down, and it held full steering lock
@@ -1210,7 +1261,9 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 				toCorner += vector.DistanceXZ(TaxiPoint(ci), TaxiPoint(ci + 1));
 			}
 		}
-		want = Math.Min(want, Math.Max(Math.Sqrt(2 * 0.6 * Math.Max(remaining - m_fTaxiStopRadius * 0.5, 0)) * 3.6, 3));
+		if (m_bPlaceTaxi && remaining < 80)
+			want = Math.Min(want, m_fTaxiTurnSpeed);
+		want = Math.Min(want, Math.Max(Math.Sqrt(2 * 0.6 * Math.Max(remaining - stopRadius * 0.5, 0)) * 3.6, 3));
 		m_fTaxiWantKmh = want;
 
 		float err = want - kmh;
