@@ -65,19 +65,31 @@ class R3D_AircraftSetup
 		Resource res = Resource.Load(profile.m_aLoadouts[index].m_sRack);
 		if (!slot || !res || !res.IsValid())
 			return "This loadout cannot be loaded";
-		IEntity old = slot.GetAttachedEntity();
-		if (old)
-		{
-			slot.DetachEntity(true);
-			SCR_EntityHelper.DeleteEntityAndChildren(old);
-		}
 		EntitySpawnParams sp = new EntitySpawnParams();
 		sp.TransformMode = ETransformMode.WORLD;
 		aircraft.GetWorldTransform(sp.Transform);
 		IEntity rack = GetGame().SpawnEntityPrefab(res, aircraft.GetWorld(), sp);
 		if (!rack)
 			return "This loadout cannot be loaded";
-		slot.AttachEntity(rack);
+		// AttachEntity deletes anything still in the slot. Keep the old rack
+		// detached until the new one has actually been accepted.
+		IEntity old = slot.GetAttachedEntity();
+		if (old)
+			slot.DetachEntity(true);
+		if (!slot.GetAttachedEntity())
+			slot.AttachEntity(rack);
+		if (!rack || slot.GetAttachedEntity() != rack)
+		{
+			if (rack)
+				SCR_EntityHelper.DeleteEntityAndChildren(rack);
+			if (old && !slot.GetAttachedEntity())
+				slot.AttachEntity(old);
+			if (old && slot.GetAttachedEntity() != old)
+				return "The loadout failed and the old rack could not be reattached";
+			return "The new rack could not be attached";
+		}
+		if (old)
+			SCR_EntityHelper.DeleteEntityAndChildren(old);
 		return "";
 	}
 
