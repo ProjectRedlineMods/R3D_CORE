@@ -833,9 +833,17 @@ class ADM_EngineComponent : R3D_AircraftFrameComponent
 	//! Litres per hour at the current power (before the global consumption scale); 0 when off
 	float GetFuelFlow()
 	{
-		if (!m_bIsEngineOn || !UsesFuel())
+		if (!m_bIsEngineOn)
 			return 0;
-		return m_fFuelBurnIdle + (m_fFuelBurnMax - m_fFuelBurnIdle) * Math.Min(Math.AbsFloat(m_fPower), 1);
+		return FuelFlowAtPower(m_fPower);
+	}
+
+	//! Litres per hour for flight planning, independent of the current throttle and engine switch.
+	float FuelFlowAtPower(float power)
+	{
+		if (!UsesFuel())
+			return 0;
+		return m_fFuelBurnIdle + (m_fFuelBurnMax - m_fFuelBurnIdle) * Math.Min(Math.AbsFloat(power), 1);
 	}
 
 	protected float m_fPowerSum;	// power told since the last settlement, times s

@@ -907,6 +907,9 @@ class R3D_PlannedFlight
 			if (!AddLanding(destination, from))
 				return "No landing runway at the destination";
 		}
+		float litres;
+		if (ground && withTasks && AtReturnReserve(litres, true))
+			return "Too little fuel for the return. Refuel before takeoff.";
 		return "";
 	}
 
@@ -1015,8 +1018,8 @@ class R3D_PlannedFlight
 		return taxi;
 	}
 
-	//! Lined up on the runway nearest to come to that is long enough, land, taxi home, engines off
-	protected bool AddLanding(notnull R3D_AirfieldData af, vector from)
+	//! The nearest approach to a runway long enough for the aircraft.
+	protected R3D_AirfieldRunway LandingRunway(notnull R3D_AirfieldData af, vector from)
 	{
 		R3D_AircraftLandingProfile landing = R3D_AircraftLandingProfile.Get(R3D_FlightProfiles.PrefabOf(m_Aircraft));
 		float mass;
@@ -1036,6 +1039,13 @@ class R3D_PlannedFlight
 			bestCost = cost;
 			best = r;
 		}
+		return best;
+	}
+
+	//! Line up, land, taxi home, engines off
+	protected bool AddLanding(notnull R3D_AirfieldData af, vector from)
+	{
+		R3D_AirfieldRunway best = LandingRunway(af, from);
 		if (!best)
 			return false;
 		vector entry = best.GetPoint(-FINAL_LENGTH);
@@ -1281,6 +1291,48 @@ class R3D_PlannedFlight
 			m_bRecall = true;
 	}
 
+	//! Estimate the route we would fly if recalled now. A temporary idle or full throttle
+	//! during a manoeuvre is a poor estimate of the power needed all the way home.
+	protected bool AtReturnReserve(out float litres, bool departing)
+	{
+		float scale = SCR_FuelConsumptionComponent.GetGlobalFuelConsumptionScale();
+		FuelManagerComponent fuel = FuelManagerComponent.Cast(m_Aircraft.FindComponent(FuelManagerComponent));
+		ADM_AirplaneControllerComponent controller = ADM_AirplaneControllerComponent.Cast(m_Aircraft.FindComponent(ADM_AirplaneControllerComponent));
+		if (scale <= 0 || !fuel || !controller || fuel.GetTotalMaxFuel() <= 0)
+			return false;
+
+		vector from = m_Aircraft.GetOrigin();
+		vector to = m_Mission.GetWaypointWorld(m_Mission.CountWaypoints() - 1);
+		if (!m_bAway)
+		{
+			// The nearest approach can change as the aircraft flies past the airfield.
+			R3D_AirfieldData af = R3D_Airfields.Find(m_sAirfield);
+			if (af)
+			{
+				R3D_AirfieldRunway runway = LandingRunway(af, from);
+				if (runway)
+					to = runway.GetPoint(-FINAL_LENGTH);
+			}
+		}
+		// Cruise to the approach or exit, plus 45 s to break off and turn.
+		// For a landing allow 210 s for approach and rollout, then 240 s for taxi.
+		float seconds = 45 + vector.DistanceXZ(from, to) * 3.6 / Math.Max(m_Profile.m_fSpeedKmh, 1);
+		float reserve;
+		foreach (ADM_EngineComponent engine : controller.GetEngines())
+		{
+			if (!engine)
+				continue;
+			// Once committed to takeoff, recall has to wait for the initial climb.
+			if (departing)
+				reserve += 45 * engine.FuelFlowAtPower(1);
+			reserve += seconds * engine.FuelFlowAtPower(0.4);
+			if (!m_bAway)
+				reserve += 210 * engine.FuelFlowAtPower(0.2) + 240 * engine.FuelFlowAtPower(0.05);
+		}
+		litres = fuel.GetTotalFuel();
+		return reserve > 0 && litres <= reserve * scale / 3600;
+	}
+
 	//! It can be given another way now: between tasks in the air, or on the way to the runway when called back
 	protected bool CanTurn(notnull R3D_AirMissionRun run)
 	{
@@ -1382,6 +1434,17 @@ class R3D_PlannedFlight
 		if (run && !run.IsOver())
 		{
 			NoteDone(run.GetIndex());
+			float litres;
+			bool taxiing = m_AP.GetMode() == R3D_EAutopilotMode.TAXI;
+			if (!m_bParkLocked && !m_bRecall && CountTasksLeft() > 0 && AtReturnReserve(litres, taxiing))
+			{
+				string warning = string.Format("Low fuel (%1 L). Returning home.", Math.Round(litres));
+				run.Log(warning);
+				Tell(warning);
+				// Preserve the landing destination in flight. A departing taxi can only go back to its start.
+				ClearTasks(!taxiing);
+				m_bRecall = true;	// use the same safe handover as a manual recall
+			}
 			if ((m_bReplan || m_bRecall) && CanTurn(run))
 			{
 				if (m_bRecall || CountTasksLeft() == 0)

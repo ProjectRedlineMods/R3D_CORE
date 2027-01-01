@@ -15,6 +15,11 @@ Takeoff and return are automatic. The crew starts the engines, taxis to the runw
 original parking spot and shuts down. Leave space for the final turn. The pilot may use a nearby heading if space is tight.
 The Game Master who ordered the flight receives a message when it returns or if the order fails.
 
+The pilot checks fuel before takeoff and during the flight. At the estimated return reserve, the pilot cancels
+remaining air tasks and tells the Game Master how many litres are left. The aircraft keeps its landing destination
+or flies back off the map. If it is still taxiing out, it goes back to its starting place. The estimate allows for
+the trip back, a turn, and, when landing, one approach and a taxi to parking. A second approach may need more fuel.
+
 ## Plan a route
 
 Place ground instructions **before the first flight task**. The pilot takes the latest taxi and takeoff instructions
