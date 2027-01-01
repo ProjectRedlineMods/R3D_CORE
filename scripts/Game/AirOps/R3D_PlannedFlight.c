@@ -1346,7 +1346,7 @@ class R3D_PlannedFlight
 	}
 
 	//! Same destination and allowances for a recall now or an estimate from a future station.
-	protected float ReturnFuel(vector from, bool departing)
+	protected float ReturnFuel(vector from, bool departing, float capacity)
 	{
 		vector to = m_Mission.GetWaypointWorld(m_Mission.CountWaypoints() - 1);
 		if (!m_bAway)
@@ -1360,16 +1360,21 @@ class R3D_PlannedFlight
 					to = runway.GetPoint(-FINAL_LENGTH);
 			}
 		}
-		// Cruise to the approach or exit, plus 45 s to break off and turn.
-		// For a landing allow 210 s for approach and rollout, then 240 s for taxi.
-		float seconds = 45 + vector.DistanceXZ(from, to) * 3.6 / Math.Max(m_Profile.m_fSpeedKmh, 1);
-		float reserve = seconds * FuelRate(m_Profile.m_fCruisePower);
+		float cruise = FuelRate(m_Profile.m_fCruisePower);
+		if (cruise <= 0)
+			return 0;
+		float speed = Math.Max(m_Profile.m_fSpeedKmh, 1) / 3.6;
+		float reserve = vector.DistanceXZ(from, to) / speed * cruise;
 		// Once committed to takeoff, recall has to wait for the initial climb.
 		if (departing)
 			reserve += 45 * FuelRate(1);
-		if (!m_bAway)
-			reserve += 210 * FuelRate(0.2) + 240 * FuelRate(0.05);
-		return reserve;
+		if (m_bAway)
+			return reserve + 45 * cruise;
+
+		// Arland logs: 15 s extra to turn for the gate, then about 190 s
+		// (fast aircraft) to 240 s (transports) through rollout. Taxi is near idle.
+		float landing = (120 + FINAL_LENGTH / speed) * FuelRate(0.85 * m_Profile.m_fCruisePower);
+		return reserve + 15 * cruise + landing + 240 * FuelRate(0) + 0.1 * capacity;
 	}
 
 	protected bool AtReturnReserve(out float litres, bool departing, bool fullTanks = false)
@@ -1380,7 +1385,7 @@ class R3D_PlannedFlight
 		litres = fuel.GetTotalFuel();
 		if (fullTanks)
 			litres = fuel.GetTotalMaxFuel();
-		float reserve = ReturnFuel(m_Aircraft.GetOrigin(), departing);
+		float reserve = ReturnFuel(m_Aircraft.GetOrigin(), departing, fuel.GetTotalMaxFuel());
 		return reserve > 0 && litres <= reserve;
 	}
 
@@ -1428,27 +1433,40 @@ class R3D_PlannedFlight
 			if (!R3D_AircraftSetup.HasFuelSetting(m_Aircraft) && !R3D_AirCrew.HasPlayerAboard(m_Aircraft))
 				litres = fuel.GetTotalMaxFuel();
 		}
+		// The straight line from parking misses the climb-out and turn back
+		// to a nearby marker. ReturnFuel already includes the takeoff roll.
+		if (departing)
+			litres -= 70 * FuelRate(m_Profile.m_fCruisePower);
 		foreach (R3D_FlightTask task : m_aTasks)
 		{
 			if (task.m_bDone || task.IsGround())
 				continue;
-			float speed = R3D_AirAction_Station.SpeedFor(task, m_Profile, m_AP);
+			bool tight;
+			float speed = R3D_AirAction_Station.SpeedFor(task, m_Profile, m_AP, tight);
 			if (task.IsDrop() && task.m_fSpeedKmh <= 0)
 				speed = m_Profile.m_fDropSpeedKmh;
 			// Allow for higher drag above cruise speed. Don't promise savings for flying slowly in turns.
 			float ratio = Math.Max(1, speed / Math.Max(m_Profile.m_fSpeedKmh, 1));
-			float rate = FuelRate(Math.Min(1, m_Profile.m_fCruisePower * ratio * ratio));
+			float power = Math.Min(1, m_Profile.m_fCruisePower * ratio * ratio);
+			float rate = FuelRate(power);
 			if (rate <= 0)
 				return;
 			float distance = vector.DistanceXZ(from, task.m_vPosition);
-			if (run.GetStation() && run.GetStation().m_Task == task)
+			bool active = run.GetStation() && run.GetStation().m_Task == task;
+			if (active)
 				distance = task.Outside(from);
 			litres -= distance * 3.6 / Math.Max(speed, 1) * rate;
+			vector homeFrom = task.m_vPosition;
+			if (active && distance == 0)
+				homeFrom = from;
 			from = task.m_vPosition;
 			if (!task.IsStation())
 				continue;
+			// Continuous tight turns averaged 38-46% power in the Arland traces.
+			if (tight)
+				rate = FuelRate(Math.Clamp(power + 0.05, 0.38, 1));
 			float remaining = Math.Max(0, task.m_fSeconds - task.m_fStationSeconds);
-			float available = Math.Max(0, (litres - ReturnFuel(from, departing)) / rate);
+			float available = Math.Max(0, (litres - ReturnFuel(homeFrom, departing, fuel.GetTotalMaxFuel())) / rate);
 			if (remaining > available)
 			{
 				string name = "Loiter";

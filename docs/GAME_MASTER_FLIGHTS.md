@@ -31,7 +31,8 @@ The pilot checks fuel before takeoff and during the flight. If the return alread
 pilot refuses the ground departure. On reaching the return reserve, the pilot cancels remaining air tasks and
 tells the Game Master how many litres are left. The aircraft keeps its landing destination
 or flies back off the map. If it is still taxiing out, it goes back to its starting place. The estimate allows for
-the trip back, a turn, and, when landing, one approach and a taxi to parking. A second approach may need more fuel.
+the trip back and a turn. For landings it also budgets one approach and rollout, then a taxi at near-idle
+power, with a target of 10% of tank capacity left at parking. A second approach may need more fuel.
 
 ### Estimated time on full tanks
 
@@ -110,9 +111,10 @@ also clears its queued points.
 Both default to **2 minutes** and the aircraft's usual height and speed. You can also choose 1, 5, 10 or 20 minutes.
 If the requested time exceeds the fuel budget, the ordering Game Master sees the estimated maximum remaining
 time on station in minutes and seconds when submitting the order. Saving a change to a live station checks it
-again. The estimate accounts for fuel on board, departure, straight travel between task points, time still owed
-at earlier stations, and a return from the station centre to the approach or exit. The first station that exceeds
-the budget is reported. Turns, detours and Engage passes may use more fuel. The order stays as entered and the
+again. The estimate includes departure and climb-out, straight travel between task points and time still owed
+at earlier stations. Tight circles use more fuel than straight flight. The warning uses the same return budget
+as recall, from the planned centre or the aircraft's current position on station. The first station that exceeds
+the budget is reported. Detours and Engage passes may use more fuel. The order stays as entered and the
 pilot returns at the reserve if necessary.
 
 The server shares the settings with other Game Masters. Edits to the active marker keep the time already flown.
@@ -229,9 +231,12 @@ name. For example, the short **C-130J** has its own profile even though it share
 
 `m_fCruisePower` is the engine power fraction used to estimate fuel at mission speed. It defaults to 0.4.
 The Su-25 uses 0.2 at 450 km/h, allowing some margin above the estimated 0.173 needed in level flight at full
-weight with the base loadout. This setting affects planning only. It does not command the throttle. The return
-budget includes 45 seconds to turn and, for a landing, 210 seconds at 20% power and 240 seconds at 5% power.
-Before departure the planner also allows 45 seconds at full power for takeoff and climb.
+weight with the base loadout. This setting affects planning only. It does not command the throttle.
+For a landing, the planner allows 15 seconds to turn, then travel to the approach at mission speed.
+Approach and rollout use 85% of cruise power for 120 seconds plus the time to cover 9 km at mission speed.
+Taxi adds 240 seconds at idle. The planner also sets aside 10% of tank capacity. An off-map exit uses a
+45-second turn allowance and travel to the exit. Before takeoff the planner allows 45 seconds at full power.
+Station estimates from parking include another 70 seconds at cruise power for climb-out and the turn back.
 
 ## From script
 

@@ -14,7 +14,7 @@ class R3D_FlightProfile
 	float m_fSpeedKmh;
 
 	[Attribute("0.4", UIWidgets.EditBox, "Engine power share for fuel estimates at mission speed, including margin", "0 1 0.01")]
-	float m_fCruisePower = 0.4;
+	float m_fCruisePower;
 
 	[Attribute("600", UIWidgets.EditBox, "Height above the ground on the way, metres")]
 	float m_fHeight;
@@ -150,6 +150,7 @@ class R3D_FlightProfiles
 		best.m_sPrefab = prefab;
 		best.m_sDisplayName = FilePath.StripExtension(FilePath.StripPath(prefab));
 		best.m_fSpeedKmh = 350;
+		best.m_fCruisePower = 0.4;
 		best.m_fHeight = 600;
 		best.m_fDropSpeedKmh = 240;
 		best.m_fDropHeight = 200;

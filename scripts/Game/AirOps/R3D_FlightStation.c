@@ -74,22 +74,26 @@ class R3D_AirAction_Station : R3D_AirAction
 
 	float Speed(R3D_AutopilotComponent ap)
 	{
-		return SpeedFor(m_Task, m_Profile, ap, true);
+		bool tight;
+		return SpeedFor(m_Task, m_Profile, ap, tight, true);
 	}
 
 	//! Budget edits from the new settings, without replacing a running course before its next tick.
-	static float SpeedFor(notnull R3D_FlightTask task, notnull R3D_FlightProfile profile, notnull R3D_AutopilotComponent ap, bool install = false)
+	static float SpeedFor(notnull R3D_FlightTask task, notnull R3D_FlightProfile profile, notnull R3D_AutopilotComponent ap, out bool tight, bool install = false)
 	{
 		if (task.m_eTask == R3D_EFlightTask.PATROL)
 		{
 			R3D_PatrolPlan plan = new R3D_PatrolPlan(task, profile, ap);
+			tight = plan.m_fLead == 0;
 			if (install)
 				task.m_Patrol = plan;
 			return plan.m_fSpeed;
 		}
+		float speed = profile.m_fSpeedKmh;
 		if (task.m_fSpeedKmh > 0)
-			return task.m_fSpeedKmh;
-		return profile.m_fSpeedKmh;
+			speed = task.m_fSpeedKmh;
+		tight = task.m_eTask == R3D_EFlightTask.ORBIT && task.m_fRadius <= 1.1 * ap.TurnRadius(speed);
+		return speed;
 	}
 
 	//! Sample the entire incoming leg separately. Start pursuing a small circle
