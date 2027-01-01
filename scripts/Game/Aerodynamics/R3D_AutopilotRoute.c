@@ -31,6 +31,10 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 	[RplProp()]
 	protected int m_iRouteSeq;			// bumped by every new route: the simulating owner forgets its waypoint state
 	protected int m_iRouteSeqSeen;
+	protected int m_iFinishedRoute = -1;	// authority only, set by the last point, never by a mode change
+
+	int GetRouteSequence() { return m_iRouteSeq; }
+	bool FinishedRoute(int sequence) { return m_iFinishedRoute == sequence; }
 	protected bool m_bDownwind;			// ENTRY from inside the gate: flying the downwind leg out past it
 	protected float m_fDownwindSide = 1;	// which side of the centreline the downwind leg is on (1 right, -1 left)
 	protected bool m_bInFlare;
@@ -332,6 +336,7 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 				m_iRouteIndex = 0;
 			else
 			{
+				m_iFinishedRoute = m_iRouteSeq;
 				vector last = m_aRoute[m_aRoute.Count() - 1];
 				m_iRouteIndex = m_aRoute.Count() - 1;
 				m_eMode = R3D_EAutopilotMode.ORBIT;

@@ -566,6 +566,7 @@ class R3D_PlannedFlight
 		m_Mission.SetName("R3D_Flight_" + m_sPlace);
 		m_Mission.m_sAircraft = R3D_FlightProfiles.PrefabOf(m_Aircraft);
 		m_Mission.m_UseAircraft = m_Aircraft;
+		m_Mission.m_Planned = this;
 		m_Mission.m_FlightCrew = m_aCrew;
 		m_Mission.m_FlightTroops = m_aTroops;
 		m_Mission.m_bKeepAircraft = true;
@@ -750,8 +751,21 @@ class R3D_PlannedFlight
 	//! Back out to where it came from, and gone
 	protected void AddLeaving()
 	{
-		float altitude = Math.Max(m_vHome[1], Ground(m_vHome) + m_Profile.m_fHeight);
-		AddPoint("Off the map", m_vHome, altitude, 0).m_aActions.Insert(new R3D_AirAction_LeaveMap());
+		// "Right here" may have spawned inside the map. Continue out on
+		// the same side, with room for the arrival tolerance beyond the edge.
+		vector low, high;
+		GetGame().GetWorldEntity().GetWorldBounds(low, high);
+		vector centre = (low + high) * 0.5;
+		vector dir = m_vHome - centre;
+		dir[1] = 0;
+		if (dir.LengthSq() < 1)
+			dir = "0 0 1";
+		dir.Normalize();
+		float edge = Math.Min((high[0] - centre[0]) / Math.Max(Math.AbsFloat(dir[0]), 0.0001),
+			(high[2] - centre[2]) / Math.Max(Math.AbsFloat(dir[2]), 0.0001));
+		vector exitPoint = centre + dir * Math.Max(vector.DistanceXZ(centre, m_vHome), edge + 1500);
+		float altitude = Math.Max(m_vHome[1], Ground(exitPoint) + m_Profile.m_fHeight);
+		AddPoint("Off the map", exitPoint, altitude, 0).m_aActions.Insert(new R3D_AirAction_LeaveMap());
 	}
 
 	protected R3D_AirAction_Taxi TaxiHome()
@@ -1101,6 +1115,14 @@ class R3D_PlannedFlight
 		End(R3D_EFlightState.STOPPED, "It could not come back to where it was parked");
 	}
 
+	//! The mission ticks faster than the planner, even on a very short final leg.
+	void Returning(int waypoint)
+	{
+		NoteDone(waypoint);
+		if (CountTasksLeft() == 0)
+			SetState(R3D_EFlightState.RETURNING);
+	}
+
 	//! Tasks behind it
 	protected void NoteDone(int waypoint)
 	{
@@ -1213,8 +1235,19 @@ class R3D_PlannedFlight
 //! Back where it came in from: aircraft and crew are gone
 class R3D_AirAction_LeaveMap : R3D_AirAction_Despawn
 {
+	static const float REACH = 1000;
+
 	override void Begin(R3D_AirMissionRun run)
 	{
+		vector pos = run.GetAircraft().GetOrigin();
+		vector low, high;
+		GetGame().GetWorldEntity().GetWorldBounds(low, high);
+		bool inside = pos[0] >= low[0] && pos[0] <= high[0] && pos[2] >= low[2] && pos[2] <= high[2];
+		if (inside || vector.DistanceXZ(pos, run.GetWaypointPos(run.GetIndex())) > REACH)
+		{
+			run.Finish("Still inside the map or too far from the exit", false);
+			return;
+		}
 		run.ReleaseAircraft();
 		super.Begin(run);
 	}

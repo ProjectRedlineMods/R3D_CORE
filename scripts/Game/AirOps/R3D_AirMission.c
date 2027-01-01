@@ -846,6 +846,8 @@ class R3D_AirMissionEntity : GenericEntity
 	//! Set by script before the start: an aircraft that already stands (or flies) in the world is flown, instead of a new one
 	IEntity m_UseAircraft;
 
+	R3D_PlannedFlight m_Planned;
+
 	//! A planned flight can change routes. The same people stay aboard across runs.
 	ref array<IEntity> m_FlightCrew;
 	ref array<IEntity> m_FlightTroops;
@@ -1444,6 +1446,7 @@ class R3D_AirMissionRun
 	protected ref R3D_AirAction m_Active;	// begun and not finished yet
 	protected bool m_bFlying;		// on the leg to m_iIndex
 	protected bool m_bToStation;
+	protected int m_iLegRoute;
 	protected vector m_vLegDir;
 	ref array<string> m_aFailed = {};
 	bool m_bTaxiFromLanding;	//!< the landing just done is already taxiing on to the next action's node
@@ -1771,9 +1774,13 @@ class R3D_AirMissionRun
 			}
 			bool passed = ahead <= DropLead() || gaveUp;
 			// A circuit can begin on the autopilot's arrival, even if it turns short of the line.
-			if (m_bToStation && m_AP.GetRouteIndex() > 0)
+			if (m_bToStation && m_AP.GetRouteSequence() == m_iLegRoute && m_AP.GetRouteIndex() > 0)
 				passed = true;
-			if (!passed && to.Length() > 40 && (m_AP.GetMode() == R3D_EAutopilotMode.ROUTE || m_AP.GetMode() == R3D_EAutopilotMode.ORBIT))
+			// A mode left over from another action cannot complete this leg.
+			if (!passed && to.Length() > 40 && !m_AP.FinishedRoute(m_iLegRoute))
+				return;
+			// A wide turn can cross the arrival line well away from the approach or exit.
+			if (IsReturnLeg() && to.Length() > R3D_AirAction_LeaveMap.REACH)
 				return;
 			// a drop belongs over the waypoint: too far beside it, round again, then without the drop
 			float beside = Math.Sqrt(Math.Max(to.LengthSq() - ahead * ahead, 0));
@@ -1849,7 +1856,10 @@ class R3D_AirMissionRun
 		// A timed circuit can end kilometres from its centre. Measure the next leg from the aircraft.
 		bool leftStation = count > 0 && R3D_AirAction_Station.Cast(wp.m_aActions[0]);
 		vector from = m_Aircraft.GetOrigin();
-		if (!leftStation && m_iIndex > 0 && !(m_RadioAttack && m_iIndex == 2))
+		// The previous point may be the start of a long action. Its departure line
+		// can already be behind the aircraft, even with kilometres left to fly.
+		bool leftRun = m_Mission.m_Planned && count > 0 && R3D_AirAction_Attack.Cast(wp.m_aActions[count - 1]);
+		if (!IsReturnLeg() && !leftStation && !leftRun && m_iIndex > 0 && !(m_RadioAttack && m_iIndex == 2))
 			from = GetWaypointPos(m_iIndex - 1);
 		// a taxi or takeoff that failed, or a route with no takeoff in it: a parked aircraft is not sent along the route
 		if (IsParked())
@@ -1890,6 +1900,7 @@ class R3D_AirMissionRun
 		m_bGoingBack = true;
 		m_fGoBackUntil = Now() + GO_BACK_TIME;
 		m_AP.EngageRoute({p - m_vLegDir * GO_BACK, p, p + m_vLegDir * 5000}, m_fSpeedKmh);
+		m_iLegRoute = m_AP.GetRouteSequence();
 	}
 
 	//! Arrival uses the actual leg direction, including when breaking off far from the initial point.
@@ -1900,12 +1911,13 @@ class R3D_AirMissionRun
 		vector p = GetWaypointPos(m_iIndex);
 		m_vLegDir = p - from;
 		m_vLegDir[1] = 0;
-		if (m_vLegDir.LengthSq() < 1)
+		vector remaining = p - m_Aircraft.GetOrigin();
+		remaining[1] = 0;
+		if (m_vLegDir.LengthSq() < 1 || (m_Mission.m_Planned && vector.Dot(remaining, m_vLegDir) <= 0))
 		{
-			// two waypoints at one place: from where the aircraft is now, or straight ahead
-			m_vLegDir = p - m_Aircraft.GetOrigin();
-			m_vLegDir[1] = 0;
-			if (m_vLegDir.LengthSq() < 10000)
+			// Co-located points, or already past the nominal line when the leg starts.
+			m_vLegDir = remaining;
+			if (m_vLegDir.LengthSq() < 10000 && (!m_Mission.m_Planned || remaining.LengthSq() < 1))
 				m_vLegDir = m_Aircraft.GetTransformAxis(2);
 			m_vLegDir[1] = 0;
 		}
@@ -1918,7 +1930,15 @@ class R3D_AirMissionRun
 		else
 			pts.Insert(p + m_vLegDir * 5000);	// the autopilot circles the last point of a route well before it
 		m_AP.EngageRoute(pts, m_fSpeedKmh);
+		m_iLegRoute = m_AP.GetRouteSequence();
 		m_bFlying = true;
+		if (IsReturnLeg())
+			m_Mission.m_Planned.Returning(m_iIndex);
+	}
+
+	protected bool IsReturnLeg()
+	{
+		return m_Mission.m_Planned && m_iIndex == m_Mission.CountWaypoints() - 1;
 	}
 
 	//! On its way to a waypoint, none of whose actions has begun
