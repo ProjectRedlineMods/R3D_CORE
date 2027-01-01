@@ -499,6 +499,8 @@ class R3D_PlannedFlight
 				return "There is no airfield at the parking place";
 			return "There is no airfield here that AI aircraft know";
 		}
+		if (moved && !R3D_AirMissionEntity.FindRunway(best.m_sName, ""))
+			return "No landing runway at the destination";
 		m_sAirfield = best.m_sName;
 		m_vHome = pos;
 		m_fHomeHeading = heading;
@@ -552,9 +554,35 @@ class R3D_PlannedFlight
 	//! A mission for what is ahead: all tasks and the way home, or only that. "" when it is flying.
 	protected string Launch(bool withTasks)
 	{
-		RemoveMission();
-		m_aDropExits.Clear();
+		// Build and validate before handing over the autopilot. A rejected
+		// destination must never strand a flight that already has a return route.
+		R3D_AirMissionEntity previous = m_Mission;
+		array<int> exits = m_aDropExits;
+		m_aDropExits = {};
 		m_bReplan = false;
+		string why = BuildRoute(withTasks);
+		if (!why.IsEmpty())
+		{
+			RemoveMission();
+			m_Mission = previous;
+			m_aDropExits = exits;
+			return why;
+		}
+		if (previous)
+		{
+			if (previous.GetRun())
+				previous.GetRun().Finish("new orders", false);
+			SCR_EntityHelper.DeleteEntityAndChildren(previous);
+		}
+		m_Mission.SetName("R3D_Flight_" + m_sPlace);
+		string started = m_Mission.StartMission();
+		if (started.IsEmpty())
+			m_bSpawned = false;
+		return started;
+	}
+
+	protected string BuildRoute(bool withTasks)
+	{
 		m_Mission = R3D_AirMissionEntity.Cast(GetGame().SpawnEntity(R3D_AirMissionEntity, GetGame().GetWorld()));
 		if (!m_Mission)
 			return "The flight could not be set up";
@@ -563,7 +591,6 @@ class R3D_PlannedFlight
 			s_iNext++;
 			m_sPlace = "Entry " + s_iNext;
 		}
-		m_Mission.SetName("R3D_Flight_" + m_sPlace);
 		m_Mission.m_sAircraft = R3D_FlightProfiles.PrefabOf(m_Aircraft);
 		m_Mission.m_UseAircraft = m_Aircraft;
 		m_Mission.m_Planned = this;
@@ -590,9 +617,6 @@ class R3D_PlannedFlight
 			af = GetFieldAt(from);	// where it leaves from; with a PARK task it comes back to another place
 		if (ground && !af)
 			return "Its airfield is gone";
-		string parkWhy = SetPark();
-		if (!parkWhy.IsEmpty())
-			return parkWhy;
 		vector outward = m_Aircraft.GetTransformAxis(2);
 		if (ground && withTasks)
 		{
@@ -649,6 +673,9 @@ class R3D_PlannedFlight
 				from = t.m_vPosition;
 			}
 		}
+		string parkWhy = SetPark();
+		if (!parkWhy.IsEmpty())
+			return parkWhy;
 		if (ground && !withTasks)
 		{
 			first.m_aActions.Insert(TaxiHome());
@@ -666,10 +693,7 @@ class R3D_PlannedFlight
 			if (!AddLanding(destination, from))
 				return "No landing runway at the destination";
 		}
-		string started = m_Mission.StartMission();
-		if (started.IsEmpty())
-			m_bSpawned = false;
-		return started;
+		return "";
 	}
 
 	//! The airfield it stands on
@@ -1044,6 +1068,16 @@ class R3D_PlannedFlight
 		string why = Launch(false);
 		if (why.IsEmpty())
 			SetState(R3D_EFlightState.RETURNING);
+		else if (GetRun() && !GetRun().IsOver())
+		{
+			Tell(why + ". Keeping the current route.");
+			R3D_FlightTask rejected = FindTask(R3D_EFlightTask.PARK);
+			if (rejected)
+			{
+				RemovePoint(rejected);
+				m_aTasks.RemoveItemOrdered(rejected);
+			}
+		}
 		else
 			End(R3D_EFlightState.STOPPED, why);
 	}
@@ -1052,21 +1086,20 @@ class R3D_PlannedFlight
 	{
 		if (!IsUnderWay())
 			return;
+		R3D_AirMissionRun run = GetRun();
 		if (!m_Aircraft || !m_AP)
 		{
-			if (m_bAway && m_eState == R3D_EFlightState.RETURNING)
+			if (run && run.DidLeaveMap())
 				End(R3D_EFlightState.HOME, "");
 			else
 				End(R3D_EFlightState.STOPPED, "The aircraft is gone");
 			return;
 		}
-		R3D_AirMissionRun run = GetRun();
 		if (run && !run.IsOver())
 		{
 			NoteDone(run.GetIndex());
 			if ((m_bReplan || m_bRecall) && CanTurn(run))
 			{
-				run.Finish("new orders", false);
 				if (m_bRecall || CountTasksLeft() == 0)
 				{
 					GoHome();
@@ -1085,6 +1118,11 @@ class R3D_PlannedFlight
 			}
 			if (m_eState == R3D_EFlightState.OUTBOUND && CountTasksLeft() == 0)
 				SetState(R3D_EFlightState.RETURNING);
+			return;
+		}
+		if (run && run.DidLeaveMap())
+		{
+			End(R3D_EFlightState.HOME, "");
 			return;
 		}
 		if (IsDestroyed())
@@ -1182,6 +1220,9 @@ class R3D_PlannedFlight
 
 	protected void End(R3D_EFlightState state, string why)
 	{
+		// Failed entry flights may only be cleaned up outside the map.
+		if (state == R3D_EFlightState.STOPPED && m_bFromEntry && m_Aircraft && !IsDestroyed() && !R3D_AirAction_LeaveMap.Inside(m_Aircraft.GetOrigin()))
+			R3D_AirMissionRun.RemoveFlight(m_Aircraft, m_aCrew, m_aTroops);
 		m_sWhy = why;
 		GetGame().GetCallqueue().Remove(Tick);
 		Print(string.Format("R3D_PlannedFlight: %1 over, %2 %3", m_sPlace, typename.EnumToString(R3D_EFlightState, state), why), LogLevel.NORMAL);
@@ -1237,15 +1278,24 @@ class R3D_AirAction_LeaveMap : R3D_AirAction_Despawn
 {
 	static const float REACH = 1000;
 
+	static bool Inside(vector pos)
+	{
+		vector low, high;
+		GetGame().GetWorldEntity().GetWorldBounds(low, high);
+		return pos[0] >= low[0] && pos[0] <= high[0] && pos[2] >= low[2] && pos[2] <= high[2];
+	}
+
 	override void Begin(R3D_AirMissionRun run)
 	{
 		vector pos = run.GetAircraft().GetOrigin();
-		vector low, high;
-		GetGame().GetWorldEntity().GetWorldBounds(low, high);
-		bool inside = pos[0] >= low[0] && pos[0] <= high[0] && pos[2] >= low[2] && pos[2] <= high[2];
-		if (inside || vector.DistanceXZ(pos, run.GetWaypointPos(run.GetIndex())) > REACH)
+		if (Inside(pos) || vector.DistanceXZ(pos, run.GetWaypointPos(run.GetIndex())) > REACH)
 		{
 			run.Finish("Still inside the map or too far from the exit", false);
+			return;
+		}
+		if (R3D_AirCrew.HasPlayerAboard(run.GetAircraft()))
+		{
+			run.Finish("A player is aboard", false);
 			return;
 		}
 		run.ReleaseAircraft();

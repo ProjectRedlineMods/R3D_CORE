@@ -1954,16 +1954,19 @@ class R3D_AirMissionRun
 	}
 
 	//! Seated in this mission's aircraft (someone who got out may be sitting in another vehicle), and not a player's
-	protected bool IsAboard(IEntity who)
+	protected static bool IsAboard(IEntity who, IEntity aircraft)
 	{
 		ChimeraCharacter ch = ChimeraCharacter.Cast(who);
-		if (!ch || !m_Aircraft || !ch.GetCompartmentAccessComponent())
+		if (!ch || !aircraft || !ch.GetCompartmentAccessComponent())
 			return false;
 		if (SCR_PossessingManagerComponent.GetPlayerIdFromControlledEntity(ch) > 0)
 			return false;
 		BaseCompartmentSlot seat = ch.GetCompartmentAccessComponent().GetCompartment();
-		return seat && seat.GetOwner() && seat.GetOwner().GetRootParent() == m_Aircraft;
+		return seat && seat.GetOwner() && seat.GetOwner().GetRootParent() == aircraft;
 	}
+
+	protected bool m_bLeftMap;
+	bool DidLeaveMap() { return m_bLeftMap; }
 
 	//! An aircraft that was to stay in the world goes with the mission after all
 	void ReleaseAircraft()
@@ -1991,14 +1994,23 @@ class R3D_AirMissionRun
 			m_AP.SetNoBoarding(false);
 		if (!remove || m_bKeep)
 			return;
-		foreach (IEntity t : m_aTroops)
-		{
-			if (IsAboard(t))
-				SCR_EntityHelper.DeleteEntityAndChildren(t);	// still aboard: goes with the aircraft
-		}
-		m_aTroops.Clear();
-		R3D_AirCrew.Remove(m_aCrew, m_Aircraft);
+		bool removed = RemoveFlight(m_Aircraft, m_aCrew, m_aTroops);
+		m_bLeftMap = removed && m_Mission && m_Mission.m_Planned;
 		m_Aircraft = null;
+	}
+
+	static bool RemoveFlight(IEntity aircraft, notnull array<IEntity> crew, notnull array<IEntity> troops)
+	{
+		if (!R3D_AirCrew.HasPlayer(crew) && !R3D_AirCrew.HasPlayerAboard(aircraft))
+		{
+			foreach (IEntity t : troops)
+			{
+				if (IsAboard(t, aircraft))
+					SCR_EntityHelper.DeleteEntityAndChildren(t);
+			}
+		}
+		troops.Clear();
+		return R3D_AirCrew.Remove(crew, aircraft);
 	}
 
 	//------------------------------------------------------------------------------------------------
