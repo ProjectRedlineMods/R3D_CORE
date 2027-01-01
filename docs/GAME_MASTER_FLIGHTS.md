@@ -7,7 +7,7 @@ with a usable runway and taxiways. An aircraft called in from an entry point can
 
 1. Open the Entity Browser with **Tab**. Search for the aircraft, for example **A-10**, and click its card.
 2. Move the preview to clear tarmac near a taxiway. Hold **Left Shift** and move the mouse to turn it, then click to place it.
-3. Double-click the aircraft to choose its ordnance, repair state and AI crew. Click **Save and close** after making changes.
+3. Setup is optional. Double-click the aircraft to change fuel, ordnance, repair state or AI crew. Click **Save and close**.
 4. With the aircraft selected, click a task on the command bar, then left-click its destination. For an A-10 mission,
    choose **Attack** and click open ground at the target. If placement is refused, move the cursor clear of trees and steep surfaces.
 
@@ -15,10 +15,37 @@ Takeoff and return are automatic. The crew starts the engines, taxis to the runw
 original parking spot and shuts down. Leave space for the final turn. The pilot may use a nearby heading if space is tight.
 The Game Master who ordered the flight receives a message when it returns or if the order fails.
 
-The pilot checks fuel before takeoff and during the flight. At the estimated return reserve, the pilot cancels
-remaining air tasks and tells the Game Master how many litres are left. The aircraft keeps its landing destination
+## Fuel and return
+
+For a simple mission, leave **Fuel** alone. A parked aircraft with no players aboard fills its tanks when the
+Game Master launches the flight. A call from an entry point always starts full. Queuing points, a refused launch,
+changes in flight and recall add no fuel. Ordinary air missions and player aircraft keep their usual fuel behaviour.
+
+To choose a lighter load, change **Vehicle → Fuel** while parked. The percentage shows the fuel actually on board,
+rounded to a whole percent. Saving a change sets every tank to that share of its capacity, including 0%.
+That aircraft then keeps its remaining fuel between flights. Set **Fuel** again to refuel it. Opening setup or
+changing only the crew or stores leaves automatic filling in effect on an aircraft whose fuel was never set.
+Full tanks add weight. Check runway length when carrying a heavy load.
+
+The pilot checks fuel before takeoff and during the flight. If the return already needs all available fuel, the
+pilot refuses the ground departure. On reaching the return reserve, the pilot cancels remaining air tasks and
+tells the Game Master how many litres are left. The aircraft keeps its landing destination
 or flies back off the map. If it is still taxiing out, it goes back to its starting place. The estimate allows for
 the trip back, a turn, and, when landing, one approach and a taxi to parking. A second approach may need more fuel.
+
+### Estimated time on full tanks
+
+These are **full-to-empty** estimates in steady level flight at 600 m with the standard 8× consumption setting,
+the base loadout, crew and no cargo. They use the mod's sampled lift and drag curves, engine thrust and fuel flow,
+and the change in mass as fuel is used. A mission also needs fuel for departure, turns, the task and return.
+
+| Aircraft | Mission speed | Tanks | Mean use | Full to empty |
+|---|---:|---:|---:|---:|
+| Su-25 | 450 km/h | 3,790 L | 3.21 L/s | 19.7 min |
+| A-10 | 450 km/h | 6,000 L | 1.52 L/s | 66.0 min |
+| C-130J-30 | 290 km/h | 28,500 L | 4.71 L/s | 100.9 min |
+| C-130J | 290 km/h | 28,500 L | 4.63 L/s | 102.5 min |
+| An-12B | 290 km/h | 27,940 L | 4.61 L/s | 100.9 min |
 
 ## Plan a route
 
@@ -81,6 +108,13 @@ also clears its queued points.
 | Patrol | The amber square is aligned with the map. **Area size** is the full length of one side. | 4, 6, 8, 10, 12 | 8 km per side |
 
 Both default to **2 minutes** and the aircraft's usual height and speed. You can also choose 1, 5, 10 or 20 minutes.
+If the requested time exceeds the fuel budget, the ordering Game Master sees the estimated maximum remaining
+time on station in minutes and seconds when submitting the order. Saving a change to a live station checks it
+again. The estimate accounts for fuel on board, departure, straight travel between task points, time still owed
+at earlier stations, and a return from the station centre to the approach or exit. The first station that exceeds
+the budget is reported. Turns, detours and Engage passes may use more fuel. The order stays as entered and the
+pilot returns at the reserve if necessary.
+
 The server shares the settings with other Game Masters. Edits to the active marker keep the time already flown.
 For example, changing 5 minutes to 2 after 90 seconds leaves 30 seconds. If the new time has already elapsed,
 the pilot moves on. Moving the area out from under the aircraft pauses the clock until it reaches the new area.
@@ -113,6 +147,7 @@ leaves the area or stops qualifying. The pilot finishes levelling before changin
 | Property | What it does |
 |---|---|
 | AI flight | Waiting, Fly (starts the points placed with Ctrl), Come home |
+| Vehicle → Fuel | Current tank percentage. Change it while parked to choose the fuel load |
 | Ordnance | A full, fresh set of stores. The choices are the aircraft's own |
 | Repair state | Undamaged, light or heavy damage |
 | AI crew | None, pilot only, full crew |
@@ -157,7 +192,14 @@ modded class R3D_FlightProfiles
 
 The `.conf` is an `R3D_FlightProfile` with prefab, name, speed, height, crew, side, drop speed and height, `m_aAttacks`
 (`R3D_AirAction_Attack`, the first is the usual one) and `m_aLoadouts` (weapon racks for the aircraft's `SCR_WeaponRackSlotInfo`).
-Variants of the prefab use the nearest profile up their inheritance.
+Variants use the nearest profile in their prefab ancestry. Flight messages and the mission start log use its display
+name. For example, the short **C-130J** has its own profile even though it shares a resupply entry with the **C-130J-30**.
+
+`m_fCruisePower` is the engine power fraction used to estimate fuel at mission speed. It defaults to 0.4.
+The Su-25 uses 0.2 at 450 km/h, allowing some margin above the estimated 0.173 needed in level flight at full
+weight with the base loadout. This setting affects planning only. It does not command the throttle. The return
+budget includes 45 seconds to turn and, for a landing, 210 seconds at 20% power and 240 seconds at 5% power.
+Before departure the planner also allows 45 seconds at full power for takeoff and climb.
 
 ## From script
 
@@ -178,7 +220,9 @@ patrol.m_bEngage = false;
 string why = R3D_PlannedFlight.Order(aircraft, {loiter, patrol});
 ```
 
-Call `Order` on the server. An empty string means the flight started. `R3D_PlannedFlight.Call` starts an aircraft in
+Call `Order` on the server. It uses the same fuel rules as a Game Master order. Use `R3D_AircraftSetup.SetFuel(aircraft, 0.75)`
+before ordering to choose 75% explicitly. `R3D_AircraftSetup.GetFuel(aircraft)` returns the live fraction, or -1
+if there are no tanks. An empty string from `Order` means the flight started. `R3D_PlannedFlight.Call` starts an aircraft in
 the air. After changing a task in script, call its marker's `SettingsChanged()` or, for a task without a marker,
 `flight.TaskChanged(task)`. Use `GetOnState()` for flight status. On the server, `m_fStationSeconds` holds elapsed
 time on the task and `m_fMaxOutside` holds the Patrol result in metres. Reusing a task in another order copies its
