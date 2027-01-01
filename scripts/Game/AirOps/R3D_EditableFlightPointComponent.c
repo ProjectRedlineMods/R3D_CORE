@@ -18,6 +18,7 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 	protected ref R3D_FlightTask m_Task;	// server
 	protected IEntity m_Aircraft;
 	protected R3D_EditableFlightEntryComponent m_Entry;
+	protected ref array<ref R3D_FlightTask> m_aOrder;	// only on the submitting entry marker
 
 	[RplProp()]
 	protected ResourceName m_sAircraftPrefab;
@@ -119,6 +120,7 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 	//! Server: the task is done or called off
 	void RemoveMarker()
 	{
+		CancelEntry();
 		m_Task = null;
 		GetGame().GetCallqueue().Remove(StartFlight);
 		GetGame().GetCallqueue().Remove(WatchPlace);
@@ -144,7 +146,10 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 			entry.AddTask(m_Task);
 			GetGame().GetCallqueue().CallLater(WatchPlace, 1000, true);
 			if (!isQueue && !m_Task.IsGround())
-				GetGame().GetCallqueue().CallLater(entry.CallIn, 500, false, playerID);
+			{
+				m_aOrder = entry.TakeOrder();
+				GetGame().GetCallqueue().CallLater(SubmitEntry, 500, false, playerID);
+			}
 			return this;
 		}
 		if (!recipient || !R3D_PlannedFlight.CanFly(recipient.GetOwner()))
@@ -165,6 +170,36 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 		if (!isQueue && !m_Task.IsGround())
 			GetGame().GetCallqueue().CallLater(StartFlight, 500, false, playerID);
 		return this;
+	}
+
+	protected void SubmitEntry(int playerId)
+	{
+		if (!m_Entry || !m_Task || !m_aOrder)
+		{
+			CancelEntry();
+			return;
+		}
+		array<ref R3D_FlightTask> tasks = m_aOrder;
+		m_aOrder = null;
+		for (int i = tasks.Count() - 1; i >= 0; i--)
+		{
+			if (!tasks[i].m_Point)
+				tasks.RemoveOrdered(i);
+		}
+		m_Entry.Submit(tasks, playerId);
+	}
+
+	protected void CancelEntry()
+	{
+		GetGame().GetCallqueue().Remove(SubmitEntry);
+		if (!m_aOrder)
+			return;
+		foreach (R3D_FlightTask task : m_aOrder)
+		{
+			if (task.m_Point && task.m_Point != this)
+				task.m_Point.RemoveMarker();
+		}
+		m_aOrder = null;
 	}
 
 	protected R3D_FlightTask NewTask()
@@ -213,6 +248,7 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 	override void OnDelete(IEntity owner)
 	{
 		s_aStations.RemoveItem(this);
+		CancelEntry();
 		GetGame().GetCallqueue().Remove(WatchPlace);
 		GetGame().GetCallqueue().Remove(StartFlight);
 		R3D_PlannedFlight flight = R3D_PlannedFlight.Find(m_Aircraft);

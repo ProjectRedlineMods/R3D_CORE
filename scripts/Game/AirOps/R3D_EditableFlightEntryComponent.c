@@ -111,13 +111,24 @@ class R3D_EditableFlightEntryComponent : SCR_EditableSystemComponent
 		return from;
 	}
 
-	//! Server: one aircraft with the tasks given so far
-	void CallIn(int playerId = 0)
+	//! The last marker takes its order immediately, before the placement delay.
+	array<ref R3D_FlightTask> TakeOrder()
 	{
-		if (!Replication.IsServer() || m_aTasks.IsEmpty() || !GetOwner())
-			return;
 		array<ref R3D_FlightTask> tasks = m_aTasks;
 		m_aTasks = {};
+		return tasks;
+	}
+
+	void CallIn(int playerId = 0)
+	{
+		if (Replication.IsServer())
+			Submit(TakeOrder(), playerId);
+	}
+
+	void Submit(notnull array<ref R3D_FlightTask> tasks, int playerId)
+	{
+		if (!Replication.IsServer() || tasks.IsEmpty() || !GetOwner())
+			return;
 		string side = m_sSide;
 		string why = R3D_PlannedFlight.Call(GetAircraftPrefab(), GetSpawnPosition(), tasks, side, m_iLoadout, playerId);
 		if (why.IsEmpty())
@@ -132,7 +143,6 @@ class R3D_EditableFlightEntryComponent : SCR_EditableSystemComponent
 
 	override void OnDelete(IEntity owner)
 	{
-		GetGame().GetCallqueue().Remove(CallIn);
 		foreach (R3D_FlightTask t : m_aTasks)
 		{
 			if (t.m_Point)
