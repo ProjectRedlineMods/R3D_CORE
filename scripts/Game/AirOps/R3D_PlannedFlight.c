@@ -143,6 +143,7 @@ class R3D_PlannedFlight
 	protected int m_iHomeTries;
 	protected string m_sWhy;		// how it ended
 	protected bool m_bReplan;		// tasks changed: a new route as soon as it is between tasks
+	protected bool m_bParkLocked;
 	protected bool m_bRecall;		// called back while it could not turn round yet
 	protected int m_iPlayer;		// who ordered it and hears of it
 	protected ref ScriptInvoker m_OnState = new ScriptInvoker();
@@ -279,16 +280,25 @@ class R3D_PlannedFlight
 	}
 
 	//! A plain click replaces the air route with the whole sequence. Fly appends it.
-	void PlaceTask(notnull R3D_FlightTask task, bool queued, int playerId)
+	string PlaceTask(notnull R3D_FlightTask task, bool queued, int playerId)
 	{
+		if (IsUnderWay() && task.IsGround())
+		{
+			if (task.m_eTask != R3D_EFlightTask.PARK)
+				return "Departure is under way. Set taxi and takeoff points before launch.";
+			if (m_bParkLocked)
+				return "Landing or parking has started. The parking space is fixed.";
+			m_iPlayer = playerId;
+		}
 		if (!IsUnderWay() || task.IsGround())
 		{
 			AddTask(task);
-			return;
+			return "";
 		}
 		m_aPending.Insert(task);
 		if (!queued)
 			SubmitPoints(playerId, true);
+		return "";
 	}
 
 	bool HasPending() { return !m_aPending.IsEmpty(); }
@@ -452,6 +462,12 @@ class R3D_PlannedFlight
 			m_sFaction = m_Profile.m_sFaction;
 		string why;
 		m_Park = null;
+		m_bParkLocked = false;
+		foreach (R3D_FlightTask task : m_aTasks)
+		{
+			if (task.m_Point)
+				task.m_Point.SyncPosition();
+		}
 		if (!m_bAway)
 			why = SetHome(m_Aircraft.GetOrigin(), m_Aircraft.GetTransformAxis(2).ToYaw());
 		if (!why.IsEmpty())
@@ -470,6 +486,15 @@ class R3D_PlannedFlight
 		why = Launch(true);
 		if (!why.IsEmpty())
 			return why;
+		// Departure actions are now committed. Retire their editable markers.
+		foreach (R3D_FlightTask ground : m_aTasks)
+		{
+			if (ground.IsGround() && ground.m_eTask != R3D_EFlightTask.PARK)
+			{
+				ground.m_bDone = true;
+				RemovePoint(ground);
+			}
+		}
 		SetState(R3D_EFlightState.OUTBOUND);
 		GetGame().GetCallqueue().Remove(Tick);
 		GetGame().GetCallqueue().CallLater(Tick, 1000, true);
@@ -805,9 +830,15 @@ class R3D_PlannedFlight
 		}
 		string parkWhy = SetPark();
 		if (!parkWhy.IsEmpty())
-			return parkWhy;
+		{
+			if (!IsUnderWay() || (!withTasks && m_eState == R3D_EFlightState.RETURNING))
+				return parkWhy;
+			Tell(parkWhy + " Keeping the previous destination.");
+			DiscardParkChange();
+		}
 		if (ground && !withTasks)
 		{
+			LockParking();
 			first.m_aActions.Insert(TaxiHome());
 			R3D_AirAction_Engines stop = new R3D_AirAction_Engines();
 			stop.m_bOn = false;
@@ -1193,25 +1224,61 @@ class R3D_PlannedFlight
 		R3D_EAutopilotMode mode = m_AP.GetMode();
 		if (m_bRecall)
 			return mode == R3D_EAutopilotMode.TAXI || mode == R3D_EAutopilotMode.ROUTE || mode == R3D_EAutopilotMode.ORBIT;
-		return run.IsOnLeg() && mode == R3D_EAutopilotMode.ROUTE;
+		return run.IsOnLeg() && (mode == R3D_EAutopilotMode.ROUTE || mode == R3D_EAutopilotMode.ORBIT);
 	}
 
-	protected void GoHome()
+	protected void DiscardParkChange()
 	{
-		m_bRecall = false;
-		m_iHomeTries++;
-		string why = Launch(false);
-		if (why.IsEmpty())
-			SetState(R3D_EFlightState.RETURNING);
-		else if (GetRun() && !GetRun().IsOver())
+		R3D_FlightTask rejected = FindTask(R3D_EFlightTask.PARK);
+		if (!m_Park)
 		{
-			Tell(why + ". Keeping the current route.");
-			R3D_FlightTask rejected = FindTask(R3D_EFlightTask.PARK);
 			if (rejected)
 			{
 				RemovePoint(rejected);
 				m_aTasks.RemoveItemOrdered(rejected);
 			}
+			return;
+		}
+		// Keep the retained destination visible and cancellable after a bad move.
+		if (rejected)
+			m_Park = rejected;
+		else
+			m_aTasks.Insert(m_Park);
+		m_Park.m_vPosition = m_vHome;
+		m_Park.m_fHeading = m_fHomeHeading;
+		vector transform[4];
+		if (m_Park.m_Point && m_Park.m_Point.GetTransform(transform))
+		{
+			transform[3] = m_vHome;
+			m_Park.m_Point.SetTransform(transform);
+		}
+	}
+
+	protected void GoHome()
+	{
+		// A recalled taxi must not hand over to the old takeoff during the
+		// new mission's first tick, even if the way home becomes blocked.
+		bool taxi = m_bRecall && m_AP.GetMode() == R3D_EAutopilotMode.TAXI;
+		if (taxi)
+		{
+			m_AP.Disengage();
+			ADM_AirplaneInput input = GetRun().GetInput();
+			if (input)
+			{
+				input.SetPilotThrust(0);
+				input.SetPilotSteer(0);
+				input.SetPilotBrakes(1, true);
+			}
+		}
+		m_bRecall = false;
+		m_iHomeTries++;
+		string why = Launch(false);
+		if (why.IsEmpty())
+			SetState(R3D_EFlightState.RETURNING);
+		else if (!taxi && GetRun() && !GetRun().IsOver() && GetRun().IsOnLeg())
+		{
+			Tell(why + " Keeping the current route.");
+			DiscardParkChange();
 		}
 		else
 			End(R3D_EFlightState.STOPPED, why);
@@ -1255,7 +1322,7 @@ class R3D_PlannedFlight
 				GoHome();
 				return;
 			}
-			if (m_eState == R3D_EFlightState.OUTBOUND && CountTasksLeft() == 0)
+			if (!m_bRecall && !m_bReplan && m_eState == R3D_EFlightState.OUTBOUND && CountTasksLeft() == 0)
 				SetState(R3D_EFlightState.RETURNING);
 			return;
 		}
@@ -1319,14 +1386,26 @@ class R3D_PlannedFlight
 				Tell(string.Format("Patrol complete. Farthest outside the area: %1 m", Math.Ceil(t.m_fMaxOutside)));
 			RemovePoint(t);
 		}
-		if (waypoint < 1)
-			return;
-		foreach (R3D_FlightTask g : m_aTasks)
+	}
+
+	//! Last check before the mission commits to landing or leaving.
+	bool CommitDestination()
+	{
+		if (m_Park && m_Park.m_Point)
+			m_Park.m_Point.SyncPosition();
+		if (m_bReplan || m_bRecall)
+			return false;
+		LockParking();
+		return true;
+	}
+
+	protected void LockParking()
+	{
+		m_bParkLocked = true;
+		if (m_Park && m_Park.m_Point)
 		{
-			if (g.m_bDone || !g.IsGround() || g.m_eTask == R3D_EFlightTask.PARK)
-				continue;
-			g.m_bDone = true;	// it is off the ground
-			RemovePoint(g);
+			RemovePoint(m_Park);
+			Tell("The parking space is now fixed for landing and taxi.");
 		}
 	}
 

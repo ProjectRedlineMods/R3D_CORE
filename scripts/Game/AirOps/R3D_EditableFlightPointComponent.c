@@ -162,7 +162,13 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 		m_Task = NewTask();
 		SetAircraftPrefab(R3D_FlightProfiles.PrefabOf(m_Aircraft));
 		R3D_PlannedFlight flight = R3D_PlannedFlight.FindOrMake(m_Aircraft);
-		flight.PlaceTask(m_Task, isQueue, playerID);
+		string why = flight.PlaceTask(m_Task, isQueue, playerID);
+		if (!why.IsEmpty())
+		{
+			R3D_AirResupplySystem.NotifyPlayer(playerID, why);
+			RemoveMarker();
+			return this;
+		}
 		GetGame().GetCallqueue().CallLater(WatchPlace, 1000, true);
 		// All ground instructions wait for an air task or an explicit Fly order.
 		if (!flight.IsUnderWay() && !isQueue && !m_Task.IsGround())
@@ -233,6 +239,13 @@ class R3D_EditableFlightPointComponent : SCR_EditableSystemComponent
 			RemoveMarker();
 			return;
 		}
+		SyncPosition();
+	}
+
+	void SyncPosition()
+	{
+		if (!m_Task || !GetOwner())
+			return;
 		vector p = GetOwner().GetOrigin();
 		float threshold = MOVED;
 		if (m_Task.IsGround() || m_Task.IsStation())

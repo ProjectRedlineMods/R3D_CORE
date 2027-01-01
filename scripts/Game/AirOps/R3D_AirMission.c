@@ -1783,7 +1783,7 @@ class R3D_AirMissionRun
 			if (!passed && to.Length() > 40 && !m_AP.FinishedRoute(m_iLegRoute))
 				return;
 			// A wide turn can cross the arrival line well away from the approach or exit.
-			if (IsReturnLeg() && to.Length() > R3D_AirAction_LeaveMap.REACH)
+			if (IsReturnLeg() && (to.Length() > R3D_AirAction_LeaveMap.REACH || !m_Mission.m_Planned.CommitDestination()))
 				return;
 			// a drop belongs over the waypoint: too far beside it, round again, then without the drop
 			float beside = Math.Sqrt(Math.Max(to.LengthSq() - ahead * ahead, 0));
