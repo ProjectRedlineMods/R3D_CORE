@@ -124,6 +124,7 @@ class R3D_PlannedFlight
 	protected ref array<ref R3D_FlightTask> m_aPending = {};	// Ctrl placements during a flight
 	protected ref array<int> m_aDropExits = {};	// waypoints that finish the drop and close the ramp
 	protected string m_sAirfield;	// home
+	protected ref array<ref R3D_AirfieldData> m_aHomeFields = {};
 	protected string m_sPlace;		// its taxi node there
 	protected vector m_vHome;
 	protected float m_fHomeHeading;
@@ -532,7 +533,6 @@ class R3D_PlannedFlight
 		R3D_FlightTask park = FindTask(R3D_EFlightTask.PARK);
 		if (!park && !m_Park)
 			return "";
-		R3D_AirfieldData old = R3D_Airfields.Find(m_sAirfield);
 		vector destination = m_vDeparture;
 		float heading = m_fDepartureHeading;
 		if (park)
@@ -545,8 +545,7 @@ class R3D_PlannedFlight
 		}
 		else if (m_bFromEntry)
 		{
-			if (old)
-				old.RemovePlace(m_sPlace, this);
+			FreePlace();
 			m_sAirfield = "";
 			m_Park = null;
 			m_bAway = true;
@@ -661,9 +660,8 @@ class R3D_PlannedFlight
 				return "No taxiway leads to the parking place";
 			return "No taxiway leads to where it stands";
 		}
-		R3D_AirfieldData old = R3D_Airfields.Find(m_sAirfield);
-		if (old)
-			old.RemovePlace(m_sPlace, this);
+		FreePlace();
+		m_aHomeFields.Insert(best);
 		m_sPlace = name;
 		m_sAirfield = best.m_sName;
 		m_vHome = pos;
@@ -679,8 +677,17 @@ class R3D_PlannedFlight
 		{
 			if (!af.AddPlace(m_sPlace, m_vHome, m_fHomeHeading, m_AP.GetSpan(), m_AP.GetGroundTurnRadius(), this))
 				return null;
+			m_aHomeFields.Insert(af);
 		}
 		return af;
+	}
+
+	//! Marker rebuilds can temporarily hide registered fields with the same name.
+	protected void FreePlace()
+	{
+		foreach (R3D_AirfieldData af : m_aHomeFields)
+			af.RemovePlace(m_sPlace, this);
+		m_aHomeFields.Clear();
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -1502,9 +1509,7 @@ class R3D_PlannedFlight
 		ClearTasks();
 		m_bReplan = false;
 		m_bRecall = false;
-		R3D_AirfieldData af = R3D_Airfields.Find(m_sAirfield);
-		if (af)
-			af.RemovePlace(m_sPlace, this);
+		FreePlace();
 		s_aAll.RemoveItem(this);
 	}
 }
