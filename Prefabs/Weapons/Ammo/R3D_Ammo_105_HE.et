@@ -1,0 +1,25 @@
+TracerProjectile : "{A47C098284929418}Prefabs/Weapons/Ammo/Ammo_25x137/Ammo_25x137_HEIT_M792.et" {
+ ID "81699ACD54AD7303"
+ components {
+  CollisionTriggerComponent "{62B0F25E05EF1700}" {
+   PROJECTILE_EFFECTS {
+    ExplosionEffect "{62B0F25E29D33FE3}" {
+     EffectPrefab "{6B8EE808E69A69E0}Prefabs/Weapons/Warheads/Warhead_Shell_HE_M821.et"
+     ParticleEffect "{318510C6FB1633D9}Particles/Weapon/Explosion_Mortar_Base.ptc"
+    }
+   }
+  }
+  ShellMoveComponent "{851AA4A2AE0A5691}" {
+   InitSpeed 500
+   InitSpeedVariation 0
+   Mass 12
+   TimeToLive 9
+   TriggerWhenTimeout 0
+   BallisticTableConfig "{81699ACD54AD6503}Configs/Weapons/AIBallisticTables/R3D_AIBT_105_HE.conf"
+   AirDrag 7.9e-05
+   Diameter 105
+   Length 400
+  }
+ }
+ "Tracer Burn Time" 7
+}

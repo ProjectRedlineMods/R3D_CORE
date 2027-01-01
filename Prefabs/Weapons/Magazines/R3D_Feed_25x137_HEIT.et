@@ -1,0 +1,42 @@
+GenericEntity : "{F9E1A46E3ABA116F}Prefabs/Weapons/Core/Magazine_Base.et" {
+ ID "81699ACD54AD7201"
+ components {
+  InventoryMagazineComponent "{51EED12B803954CC}" {
+   Attributes SCR_ItemAttributeCollection "{51EED12B86960275}" {
+    ItemDisplayName UIInfo "{51FEE38527BFEA5B}" {
+     Name "25 mm rotary feed"
+     Description "25x137 mm HEIT"
+    }
+    m_bVisible 0
+   }
+  }
+  MagazineComponent "{CA6BE4D6B4DAFD69}" {
+   MagazineWell MagazineWell_Cannon_M242_HEIT "{81699ACD54AD8201}" {
+   }
+   UIInfo MagazineUIInfo "{57126733AA401586}" {
+    Name "25 mm rotary feed"
+    Description "25x137 mm HEIT"
+    m_sAmmoCaliber "25x137 mm"
+    m_sAmmoType "HEIT"
+    m_bShowAmmoTypeText 1
+   }
+   MaxAmmo 1500
+   AmmoConfig "{4B735215480BF99B}Configs/Weapons/Ammo/Ammo_25x137.conf"
+   AmmoMapping {
+    0
+   }
+  }
+  MeshObject "{CA6BE4D6A23F8EF0}" {
+   Object "{AAD3D58CE0E6C60F}Assets/Weapons/Magazines/Magazine_M242/Magazine_25x137_M242_dummy.xob"
+   Materials {
+    MaterialAssignClass "{9E4ADB82D804F4AA}" {
+     SourceMaterial "Common/Materials/Default"
+     AssignedMaterial "{8FBC3A6E946F056E}Common/Materials/Default_Transparent.emat"
+    }
+   }
+  }
+  ActionsManagerComponent "{F092E6B0537754FD}" {
+   Enabled 0
+  }
+ }
+}

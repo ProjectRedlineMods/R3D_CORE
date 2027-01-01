@@ -1,0 +1,42 @@
+GenericEntity : "{F9E1A46E3ABA116F}Prefabs/Weapons/Core/Magazine_Base.et" {
+ ID "81699ACD54AD7202"
+ components {
+  InventoryMagazineComponent "{51EED12B803954CC}" {
+   Attributes SCR_ItemAttributeCollection "{51EED12B86960275}" {
+    ItemDisplayName UIInfo "{51FEE38527BFEA5B}" {
+     Name "30 mm cannon feed"
+     Description "30x165 mm OFZ"
+    }
+    m_bVisible 0
+   }
+  }
+  MagazineComponent "{CA6BE4D6B4DAFD69}" {
+   MagazineWell R3D_MagazineWellGSh30_2 "{81699ACD54AD8202}" {
+   }
+   UIInfo MagazineUIInfo "{57126733AA401586}" {
+    Name "30 mm cannon feed"
+    Description "30x165 mm OFZ"
+    m_sAmmoCaliber "30x165 mm"
+    m_sAmmoType "OFZ"
+    m_bShowAmmoTypeText 1
+   }
+   MaxAmmo 250
+   AmmoConfig "{DDE2B29DF0982C5E}Configs/Weapons/Ammo/Ammo_30x165.conf"
+   AmmoMapping {
+    0
+   }
+  }
+  MeshObject "{CA6BE4D6A23F8EF0}" {
+   Object "{AAD3D58CE0E6C60F}Assets/Weapons/Magazines/Magazine_M242/Magazine_25x137_M242_dummy.xob"
+   Materials {
+    MaterialAssignClass "{9E4ADB82D804F4AA}" {
+     SourceMaterial "Common/Materials/Default"
+     AssignedMaterial "{8FBC3A6E946F056E}Common/Materials/Default_Transparent.emat"
+    }
+   }
+  }
+  ActionsManagerComponent "{F092E6B0537754FD}" {
+   Enabled 0
+  }
+ }
+}

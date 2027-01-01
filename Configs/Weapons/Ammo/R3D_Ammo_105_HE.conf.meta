@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{81699ACD54AD6403}Configs/Weapons/Ammo/R3D_Ammo_105_HE.conf"
+ Configurations {
+  ConfResourceClass PC {
+  }
+  ConfResourceClass XBOX_ONE : PC {
+  }
+  ConfResourceClass XBOX_SERIES : PC {
+  }
+  ConfResourceClass PS4 : PC {
+  }
+  ConfResourceClass PS5 : PC {
+  }
+  ConfResourceClass HEADLESS : PC {
+  }
+ }
+}

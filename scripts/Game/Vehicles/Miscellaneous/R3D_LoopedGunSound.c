@@ -7,12 +7,17 @@ class R3D_LoopedGunSound : ScriptGameComponent
 	
 	[Attribute()]
 	protected float m_fSignalReleaseDelay;
+
+	[Attribute("0", UIWidgets.CheckBox, "The aircraft has a second recording for listeners inside it: they get the signals VehicleFireIn and VehicleFireInReleased in place of VehicleFire and VehicleFireReleased")]
+	protected bool m_bInsideSignals;
 	
 	private SignalsManagerComponent m_WeaponSignalsManager;
 	protected BaseMuzzleComponent m_Muzzle = null;
 	private int m_iPreviousAmmoCount = 0;
 	private int m_iWeaponSignal = -1;
 	private int m_iWeaponWasFiringSignal = -1;
+	private int m_iInsideSignal = -1;
+	private int m_iInsideWasFiringSignal = -1;
 	// ms, tick counts, kept whole: a float is too coarse for them once the PC has been on for some hours
 	private int m_iLastFireTime;
 	private int m_iReleaseTime;
@@ -38,6 +43,11 @@ class R3D_LoopedGunSound : ScriptGameComponent
 		{
 			m_iWeaponSignal = m_WeaponSignalsManager.AddOrFindSignal("VehicleFire", 0);
 			m_iWeaponWasFiringSignal = m_WeaponSignalsManager.AddOrFindSignal("VehicleFireReleased", 0);
+			if (m_bInsideSignals)
+			{
+				m_iInsideSignal = m_WeaponSignalsManager.AddOrFindSignal("VehicleFireIn", 0);
+				m_iInsideWasFiringSignal = m_WeaponSignalsManager.AddOrFindSignal("VehicleFireInReleased", 0);
+			}
 		}
 				
 		SetEventMask(owner, EntityEvent.FRAME);
@@ -84,8 +94,16 @@ class R3D_LoopedGunSound : ScriptGameComponent
 			}
 			
 			bool didRelease = m_bFired && !vehicleFire && now - m_iReleaseTime < m_fSignalReleaseDelay && now - m_iLastFireTime > 50;
-			m_WeaponSignalsManager.SetSignalValue(m_iWeaponSignal, (int)vehicleFire);
-			m_WeaponSignalsManager.SetSignalValue(m_iWeaponWasFiringSignal, (int)didRelease);
+			bool inside;
+			if (m_bInsideSignals && (vehicleFire || didRelease))
+				inside = R3D_OutsideMuffle.IsLocalPlayerInside(SCR_EntityHelper.GetMainParent(owner, true));
+			m_WeaponSignalsManager.SetSignalValue(m_iWeaponSignal, (int)(vehicleFire && !inside));
+			m_WeaponSignalsManager.SetSignalValue(m_iWeaponWasFiringSignal, (int)(didRelease && !inside));
+			if (m_bInsideSignals)
+			{
+				m_WeaponSignalsManager.SetSignalValue(m_iInsideSignal, (int)(vehicleFire && inside));
+				m_WeaponSignalsManager.SetSignalValue(m_iInsideWasFiringSignal, (int)(didRelease && inside));
+			}
 			
 			if (deltaAmmo < 0)
 			{

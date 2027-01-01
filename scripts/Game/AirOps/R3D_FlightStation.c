@@ -58,11 +58,16 @@ class R3D_AirAction_Station : R3D_AirAction
 	protected bool m_bJoining;
 	protected bool m_bCancelled;
 	protected ref R3D_StationPass m_Pass;
+	protected R3D_SideMountComponent m_Side;
+	protected int m_iSideChoice;
+	protected vector m_vSidePoint;
 	protected ref array<IEntity> m_aVisited = {};
 	protected float m_fNextSearch = 5;	// in seconds on station
 
 	override string Describe()
 	{
+		if (m_Task.m_eTask == R3D_EFlightTask.ATTACK)
+			return "Attack";
 		if (m_Task.m_eTask == R3D_EFlightTask.ORBIT)
 			return "Loiter";
 		return "Patrol";
@@ -71,7 +76,7 @@ class R3D_AirAction_Station : R3D_AirAction
 	float Speed(R3D_AutopilotComponent ap)
 	{
 		float speed = SpeedFor(m_Task, m_Profile, ap, m_fCircleRadius, true);
-		if (m_Task.m_eTask == R3D_EFlightTask.ORBIT)
+		if (m_Task.IsCircle())
 			m_fCircleRadius = Math.Max(m_fCircleRadius, m_Task.m_fRadius);
 		return speed;
 	}
@@ -90,9 +95,11 @@ class R3D_AirAction_Station : R3D_AirAction
 			return plan.m_fSpeed;
 		}
 		float speed = profile.m_fSpeedKmh;
+		if (task.m_SideProfile && profile.m_fSideSpeedKmh > 0)
+			speed = profile.m_fSideSpeedKmh;
 		if (task.m_fSpeedKmh > 0)
 			speed = task.m_fSpeedKmh;
-		if (task.m_eTask == R3D_EFlightTask.ORBIT)
+		if (task.IsCircle())
 			minRadius = 1.1 * ap.TurnRadius(speed / ap.EasFactorAt(task.StationAltitude(profile)));
 		return speed;
 	}
@@ -113,6 +120,8 @@ class R3D_AirAction_Station : R3D_AirAction
 	//! Coalesce changes from a single Save. Time and Engage edits alone leave the current leg intact.
 	void Refresh()
 	{
+		if (m_Side && (!SideRequested() || m_iSideChoice != m_Task.m_iAttack || m_vSidePoint != m_Task.m_vPosition))
+			StopSide();
 		m_bRefresh = true;
 	}
 
@@ -122,11 +131,12 @@ class R3D_AirAction_Station : R3D_AirAction
 		vector p = m_Task.m_vPosition;
 		p[1] = m_Task.StationAltitude(m_Profile);
 		float size = m_Task.m_fAreaSize;
-		if (m_Task.m_eTask == R3D_EFlightTask.ORBIT)
+		if (m_Task.IsCircle())
 			size = m_Task.m_fRadius;
 		bool moved = vector.DistanceXZ(m_vCentre, p) > 0 || m_fSize != size;
 		if (!resume && !moved && m_vCentre[1] == p[1] && m_fRequestedSpeed == m_Task.m_fSpeedKmh)
 			return;
+		StopSide();
 		m_vCentre = p;
 		m_fSize = size;
 		m_fRequestedSpeed = m_Task.m_fSpeedKmh;
@@ -190,7 +200,7 @@ class R3D_AirAction_Station : R3D_AirAction
 			return radial[1] >= -30 && outside == 0 && ap.GetMode() == R3D_EAutopilotMode.ROUTE;
 		// A single tangent crossing while banked away is not a join.
 		float side = 1;
-		if (m_Task.m_eTask == R3D_EFlightTask.ORBIT)
+		if (m_Task.IsCircle())
 			side = -1;
 		if (Math.AbsFloat(radial[1]) > 30 || side * run.GetAircraft().GetYawPitchRoll()[2] <= 0)
 			return false;
@@ -206,9 +216,44 @@ class R3D_AirAction_Station : R3D_AirAction
 		return side * vector.Dot(track, tangent) > 0.995 * track.Length() * radial.Length();
 	}
 
+	protected bool SideRequested()
+	{
+		return m_Task.m_SideProfile && (m_Task.m_eTask == R3D_EFlightTask.ATTACK || m_Task.m_bEngage);
+	}
+
+	protected void StopSide()
+	{
+		if (m_Side)
+			m_Side.ClearOrder();
+		m_Side = null;
+	}
+
+	//! Keep ORBIT throughout. A loiter searches around the marker while Attack uses
+	//! the placed point itself. A normal pass would interrupt the turn and station clock.
+	protected void UpdateSide(R3D_AirMissionRun run)
+	{
+		if (!SideRequested() || run.GetAutopilot().GetMode() != R3D_EAutopilotMode.ORBIT)
+		{
+			StopSide();
+			return;
+		}
+		if (m_Side || !m_Profile.m_aSideOptions.IsIndexValid(m_Task.m_iAttack))
+			return;
+		R3D_FlightSideOption choice = m_Profile.m_aSideOptions[m_Task.m_iAttack];
+		if (!choice)
+			return;
+		m_Side = R3D_SideMountComponent.Cast(run.GetAircraft().FindComponent(R3D_SideMountComponent));
+		if (!m_Side)
+			return;
+		m_iSideChoice = m_Task.m_iAttack;
+		m_vSidePoint = m_Task.m_vPosition;
+		m_Side.SetOrder(m_vSidePoint, m_Task.m_eTask == R3D_EFlightTask.ATTACK, run.GetMission().GetSide(), choice.m_sSlot);
+		run.Log(Describe() + " on station, " + choice.m_sName);
+	}
+
 	protected void Search(R3D_AirMissionRun run)
 	{
-		if (!m_Task.m_bEngage || !m_Profile.CanEngage() || m_Task.m_fStationSeconds < m_fNextSearch)
+		if (!m_Task.m_bEngage || !m_Profile.CanEngage(false) || m_Task.m_fStationSeconds < m_fNextSearch)
 			return;
 		m_fNextSearch = m_Task.m_fStationSeconds + 5;
 		R3D_StationPass candidate = new R3D_StationPass();
@@ -225,6 +270,7 @@ class R3D_AirAction_Station : R3D_AirAction
 
 	override void Stop(R3D_AirMissionRun run)
 	{
+		StopSide();
 		m_Task.m_bPatrolEstablished = false;
 		if (m_Pass)
 			m_Pass.Stop(run);
@@ -252,6 +298,7 @@ class R3D_AirAction_Station : R3D_AirAction
 	//! Deleting, replacing or recalling the active task must not start its old successor.
 	bool Cancel(R3D_AirMissionRun run)
 	{
+		StopSide();
 		m_Task.m_bPatrolEstablished = false;
 		m_bCancelled = true;
 		return EndPass(run);
@@ -280,6 +327,7 @@ class R3D_AirAction_Station : R3D_AirAction
 		{
 			if (!m_Task.StationFits())
 			{
+				StopSide();
 				m_Task.m_bMissedStation = true;
 				run.Fail("Area outside the flight limits");
 				return true;
@@ -317,7 +365,7 @@ class R3D_AirAction_Station : R3D_AirAction
 			if (patrol)
 				run.Log(string.Format("Patrol established, joining maximum outside %1 m, speed %2 km/h, lead %3 m, minimum side %4 m", Math.Ceil(m_Task.m_fJoinOutside), m_fSpeed, patrol.m_fLead, patrol.m_fMinSide));
 			else
-				run.Log(string.Format("Loiter established, radius %1 m", m_fCircleRadius));
+				run.Log(string.Format("%1 established, radius %2 m", Describe(), m_fCircleRadius));
 			m_Task.m_bPatrolEstablished = true;
 			dt = 0;
 		}
@@ -330,13 +378,16 @@ class R3D_AirAction_Station : R3D_AirAction
 		m_Task.m_fStationSeconds += dt;
 		if (m_Task.m_fStationSeconds >= m_Task.m_fSeconds)
 			return Complete(run);
-		if (outside <= 0)
+		if (m_Task.m_SideProfile)
+			UpdateSide(run);
+		else if (outside <= 0)
 			Search(run);
 		return false;
 	}
 
 	protected bool Complete(R3D_AirMissionRun run)
 	{
+		StopSide();
 		run.m_fSpeedKmh = m_Profile.m_fSpeedKmh;
 		run.Log(string.Format("%1 complete, %2 s on station", Describe(), Math.Round(m_Task.m_fStationSeconds)));
 		m_Task.m_bPatrolEstablished = false;

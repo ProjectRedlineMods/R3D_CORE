@@ -28,12 +28,15 @@ enum R3D_EFlightState
 //! One thing to do
 class R3D_FlightTask
 {
+	protected static const float DEFAULT_RADIUS = 2500;
+
 	R3D_EFlightTask m_eTask;
 	vector m_vPosition;
 	float m_fHeight;		// metres above the ground there; 0: the aircraft's usual height for it
 	float m_fSpeedKmh;		// 0: the aircraft's usual speed for it
 	float m_fSeconds = 120;	// time on station for ORBIT and PATROL
-	float m_fRadius = 2500;	// ORBIT: metres from the point
+	float m_fRadius = DEFAULT_RADIUS;	// metres from a circle's centre
+	ref R3D_FlightProfile m_SideProfile;	// only for a side orbit, including a fixed point Attack
 	float m_fAreaSize = 8000;	// PATROL: full side of the square, metres
 	bool m_bEngage;			// opt in on this task only
 	float m_fStationSeconds;	// time already flown on station
@@ -45,7 +48,7 @@ class R3D_FlightTask
 	bool m_bMissedStation;	// unable to reach a moved or resized area
 	bool m_bEngaging;
 	int m_iPasses;			// ATTACK; 0: as the aircraft's profile has it
-	int m_iAttack;			// ATTACK: which of the profile's attacks
+	int m_iAttack;			// which of the profile's attacks or side system choices
 	int m_iTarget = -1;		// ATTACK: R3D_EAirAttackTarget; -1: as the profile has it
 	float m_fHeading = -1;	// ATTACK and drops: direction of the run, degrees; -1: chosen
 	bool m_bDone;
@@ -71,6 +74,7 @@ class R3D_FlightTask
 		copy.m_fSpeedKmh = m_fSpeedKmh;
 		copy.m_fSeconds = m_fSeconds;
 		copy.m_fRadius = m_fRadius;
+		copy.m_SideProfile = m_SideProfile;
 		copy.m_fAreaSize = m_fAreaSize;
 		copy.m_bEngage = m_bEngage;
 		copy.m_iPasses = m_iPasses;
@@ -91,14 +95,41 @@ class R3D_FlightTask
 		return m_eTask == R3D_EFlightTask.DROP_SUPPLIES || m_eTask == R3D_EFlightTask.DROP_WEAPONS || m_eTask == R3D_EFlightTask.DROP_TROOPS;
 	}
 
+	//! Markers can change aircraft before an entry order is submitted. Scripted orders
+	//! arrive without a marker, so the planner also binds the actual aircraft profile.
+	void ConfigureStation(notnull R3D_FlightProfile profile)
+	{
+		if (m_eTask != R3D_EFlightTask.ORBIT && m_eTask != R3D_EFlightTask.ATTACK)
+			return;
+		if (profile.HasSideOrbit())
+		{
+			if (!m_SideProfile && (m_fRadius == DEFAULT_RADIUS || m_fRadius <= 0))
+				m_fRadius = profile.m_aSideRadii[0];
+			m_SideProfile = profile;
+		}
+		else if (m_SideProfile)
+		{
+			m_SideProfile = null;
+			m_fRadius = DEFAULT_RADIUS;
+			m_iAttack = 0;
+		}
+	}
+
+	bool IsCircle()
+	{
+		return m_eTask == R3D_EFlightTask.ORBIT || (m_eTask == R3D_EFlightTask.ATTACK && m_SideProfile);
+	}
+
 	bool IsStation()
 	{
-		return m_eTask == R3D_EFlightTask.ORBIT || m_eTask == R3D_EFlightTask.PATROL;
+		return IsCircle() || m_eTask == R3D_EFlightTask.PATROL;
 	}
 
 	float StationAltitude(R3D_FlightProfile profile)
 	{
 		float height = m_fHeight;
+		if (height <= 0 && m_SideProfile)
+			height = m_SideProfile.m_fSideHeight;
 		if (height <= 0)
 			height = profile.m_fHeight;
 		return Math.Max(0, GetGame().GetWorld().GetSurfaceY(m_vPosition[0], m_vPosition[2])) + height;
@@ -106,7 +137,7 @@ class R3D_FlightTask
 
 	bool StationFits()
 	{
-		if (m_eTask == R3D_EFlightTask.ORBIT)
+		if (IsCircle())
 			return R3D_PlannedFlight.InFlightBounds(m_vPosition, m_fRadius);
 		return R3D_PlannedFlight.InFlightBounds(m_vPosition, m_fAreaSize * 0.5);
 	}
@@ -114,7 +145,7 @@ class R3D_FlightTask
 	//! Horizontal distance beyond the task boundary, including at a corner.
 	float Outside(vector pos)
 	{
-		if (m_eTask == R3D_EFlightTask.ORBIT)
+		if (IsCircle())
 			return Math.Max(0, vector.DistanceXZ(pos, m_vPosition) - m_fRadius);
 		vector d = pos - m_vPosition;
 		float x = Math.Max(0, Math.AbsFloat(d[0]) - m_fAreaSize * 0.5);
@@ -317,6 +348,8 @@ class R3D_PlannedFlight
 		if (!task.IsGround())
 			m_bRecall = false;
 		R3D_FlightTask assigned = task.Assign();
+		if (m_Profile)
+			assigned.ConfigureStation(m_Profile);
 		m_aTasks.Insert(assigned);
 		m_bReplan = true;
 		return assigned;
@@ -776,7 +809,7 @@ class R3D_PlannedFlight
 			if (AtReturnReserve(litres, true, fill))
 			{
 				why = "Too little fuel for the return. Refuel before takeoff.";
-				if (FindTask(R3D_EFlightTask.ORBIT) || FindTask(R3D_EFlightTask.PATROL))
+				if (HasStationTask())
 					why = "Too little fuel for the return. Maximum time on station is 0:00. Refuel before takeoff.";
 			}
 		}
@@ -1112,6 +1145,7 @@ class R3D_PlannedFlight
 	//! `from`: where it comes from; `outward`: the way it flies there
 	protected string PlanTask(notnull R3D_FlightTask t, vector from, vector outward)
 	{
+		t.ConfigureStation(m_Profile);
 		float height = t.m_fHeight;
 		if (height <= 0)
 			height = m_Profile.m_fHeight;
@@ -1119,7 +1153,15 @@ class R3D_PlannedFlight
 		float altitude = Ground(p) + height;
 		if (t.IsStation())
 		{
-			if (t.m_eTask == R3D_EFlightTask.ORBIT && t.m_fRadius <= 0)
+			if (t.m_SideProfile)
+			{
+				if (!m_Profile.m_aSideOptions.IsIndexValid(t.m_iAttack))
+					return "Choose an available side system";
+				if ((t.m_eTask == R3D_EFlightTask.ATTACK || t.m_bEngage) && !m_Aircraft.FindComponent(R3D_SideMountComponent))
+					return "This aircraft has no side systems installed";
+				altitude = t.StationAltitude(m_Profile);
+			}
+			if (t.IsCircle() && t.m_fRadius <= 0)
 				t.m_fRadius = 2 * m_AP.TurnRadius(m_Profile.m_fSpeedKmh);
 			if (t.m_eTask == R3D_EFlightTask.PATROL && t.m_fAreaSize <= 0)
 				return "Choose a patrol area size";
@@ -1397,6 +1439,16 @@ class R3D_PlannedFlight
 		return reserve > 0 && litres <= reserve;
 	}
 
+	protected bool HasStationTask()
+	{
+		foreach (R3D_FlightTask t : m_aTasks)
+		{
+			if (!t.m_bDone && t.IsStation())
+				return true;
+		}
+		return false;
+	}
+
 	//! Warn on submission, including a replacement that cannot be flown until the current action ends.
 	//! Keep the order intact. Actual fuel use and the reserve check decide when to return.
 	protected void WarnStationLimits(int playerId)
@@ -1404,7 +1456,7 @@ class R3D_PlannedFlight
 		R3D_AirMissionRun run = GetRun();
 		if (!m_Aircraft || !m_AP || !run || run.IsOver() || !IsUnderWay())
 			return;
-		if (!FindTask(R3D_EFlightTask.ORBIT) && !FindTask(R3D_EFlightTask.PATROL))
+		if (!HasStationTask())
 			return;
 		if (FindTask(R3D_EFlightTask.PATROL))
 		{
@@ -1480,6 +1532,8 @@ class R3D_PlannedFlight
 				string name = "Loiter";
 				if (task.m_eTask == R3D_EFlightTask.PATROL)
 					name = "Patrol";
+				else if (task.m_eTask == R3D_EFlightTask.ATTACK)
+					name = "Attack";
 				string warning = string.Format("%1 fuel limit is about %2 (min:sec) more on station before return.",
 					name, R3D_AirResupplySystem.FormatTime(Math.Floor(available)));
 				run.Log(warning);
