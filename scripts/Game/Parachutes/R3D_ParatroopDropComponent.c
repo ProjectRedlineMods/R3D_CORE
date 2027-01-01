@@ -148,6 +148,7 @@ class R3D_ParatroopDropComponent : ScriptComponent
 	protected ref array<IEntity> m_aQueue = {};		// server: green-light stick still to jump
 	protected int m_iNextExit;
 	protected int m_iJumped;
+	array<IEntity> m_FlightJumpers;	// borrowed during a planned drop, held by its action
 
 	//------------------------------------------------------------------------------------------------
 	protected float HeightAboveGround()
@@ -351,6 +352,8 @@ class R3D_ParatroopDropComponent : ScriptComponent
 			m_mJumpedAt.Set(character, now);
 			m_mCanopyOf.Set(character, canopy);
 			m_iJumped++;
+			if (m_FlightJumpers)
+				m_FlightJumpers.Insert(character);
 			Print(string.Format("R3D_ParatroopDropComponent: %1 jumped through %2 (%3 so far)", character, exit.m_sName, m_iJumped), LogLevel.NORMAL);
 		}
 		else

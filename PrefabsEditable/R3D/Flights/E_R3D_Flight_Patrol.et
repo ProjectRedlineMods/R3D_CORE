@@ -1,0 +1,22 @@
+GenericEntity {
+ ID "6B0F31C7A2D402A0"
+ components {
+  R3D_EditableFlightPointComponent "{6B0F31C7A2D402A1}" {
+   m_EntityType SYSTEM
+   m_UIInfo SCR_EditableEntityUIInfo "{6B0F31C7A2D402A2}" {
+    Name "Patrol"
+    Description "Click the centre of the patrol square. Double-click the marker to set the side length, height and time on station."
+    Icon "{1CEB083DD299041C}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Objective_Move.edds"
+   }
+   m_EntityInteraction SCR_EditableEntityInteraction "{6B0F31C7A2D402A3}" {
+   }
+   m_bAutoRegister ALWAYS
+   m_Flags 20544
+   m_eTask PATROL
+  }
+  SCR_FactionAffiliationComponent "{6B0F31C7A2D402A4}" {
+  }
+  RplComponent "{6B0F31C7A2D402A5}" {
+  }
+ }
+}

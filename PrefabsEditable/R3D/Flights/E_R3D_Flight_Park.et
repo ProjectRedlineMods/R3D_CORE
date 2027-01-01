@@ -1,0 +1,22 @@
+GenericEntity {
+ ID "6B0F31C7A2D40280"
+ components {
+  R3D_EditableFlightPointComponent "{6B0F31C7A2D40281}" {
+   m_EntityType SYSTEM
+   m_UIInfo SCR_EditableEntityUIInfo "{6B0F31C7A2D40282}" {
+    Name "Land and park here"
+    Description "The aircraft ends its flight here instead of where it started: it lands at the airfield nearest to this and parks on this spot."
+    Icon "{6FAED0D746483096}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Waypoint_Defend.edds"
+   }
+   m_EntityInteraction SCR_EditableEntityInteraction "{6B0F31C7A2D40283}" {
+   }
+   m_bAutoRegister ALWAYS
+   m_Flags 20544
+   m_eTask PARK
+  }
+  SCR_FactionAffiliationComponent "{6B0F31C7A2D40284}" {
+  }
+  RplComponent "{6B0F31C7A2D40285}" {
+  }
+ }
+}

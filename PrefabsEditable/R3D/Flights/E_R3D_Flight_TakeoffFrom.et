@@ -1,0 +1,22 @@
+GenericEntity {
+ ID "6B0F31C7A2D40270"
+ components {
+  R3D_EditableFlightPointComponent "{6B0F31C7A2D40271}" {
+   m_EntityType SYSTEM
+   m_UIInfo SCR_EditableEntityUIInfo "{6B0F31C7A2D40272}" {
+    Name "Take off here"
+    Description "The aircraft takes off from the runway end nearest to this. Place it before its task."
+    Icon "{6FAED0D746483096}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Waypoint_Defend.edds"
+   }
+   m_EntityInteraction SCR_EditableEntityInteraction "{6B0F31C7A2D40273}" {
+   }
+   m_bAutoRegister ALWAYS
+   m_Flags 20544
+   m_eTask TAKEOFF_FROM
+  }
+  SCR_FactionAffiliationComponent "{6B0F31C7A2D40274}" {
+  }
+  RplComponent "{6B0F31C7A2D40275}" {
+  }
+ }
+}

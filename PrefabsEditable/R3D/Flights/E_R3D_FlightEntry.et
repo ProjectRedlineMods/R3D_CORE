@@ -1,0 +1,24 @@
+GenericEntity {
+ ID "6B0F31C7A2D40290"
+ components {
+  R3D_EditableFlightEntryComponent "{6B0F31C7A2D40291}" {
+   m_EntityType SYSTEM
+   m_UIInfo SCR_EditableEntityUIInfo "{6B0F31C7A2D40292}" {
+    Name "Aircraft entry point"
+    Description "Aircraft called in from off the map come from here. Choose the aircraft in its properties, then give it a task with the command bar: each order brings one aircraft."
+    Icon "{6FAED0D746483096}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Waypoint_Defend.edds"
+    m_aAuthoredLabels {
+     ENTITYTYPE_OBJECT
+    }
+   }
+   m_EntityInteraction SCR_EditableEntityInteraction "{6B0F31C7A2D40293}" {
+   }
+   m_bAutoRegister ALWAYS
+   m_Flags 20544
+  }
+  SCR_FactionAffiliationComponent "{6B0F31C7A2D40294}" {
+  }
+  RplComponent "{6B0F31C7A2D40295}" {
+  }
+ }
+}

@@ -961,40 +961,47 @@ class R3D_AirDropFlight
 
 	protected void GiveDefendWaypoint()
 	{
+		m_Group = FormSquad(m_sSquad, m_vTarget, m_aTroops, m_Drop);
+	}
+
+	//! Server: those of the paratroopers who came down alive become a squad that holds the place. Null when none did.
+	static SCR_AIGroup FormSquad(ResourceName squad, vector place, notnull array<IEntity> jumped, R3D_ParatroopDropComponent drop)
+	{
 		array<IEntity> troops = {};
-		foreach (IEntity t : m_aTroops)
+		foreach (IEntity t : jumped)
 		{
-			if (!t || (m_Drop && m_Drop.IsPassenger(t)))
+			if (!t || (drop && drop.IsPassenger(t)))
 				continue;
 			CharacterControllerComponent ctl = CharacterControllerComponent.Cast(t.FindComponent(CharacterControllerComponent));
 			if (ctl && !ctl.IsDead())
 				troops.Insert(t);
 		}
 		if (troops.IsEmpty())
-			return;
+			return null;
 
-		Resource gres = Resource.Load(m_sSquad);
+		Resource gres = Resource.Load(squad);
 		if (!gres || !gres.IsValid())
-			return;
+			return null;
 		EntitySpawnParams gp = new EntitySpawnParams();
 		gp.TransformMode = ETransformMode.WORLD;
-		gp.Transform[3] = m_vTarget;
+		gp.Transform[3] = place;
 		SCR_AIGroup.IgnoreSpawning(true);	// an empty group: the paratroopers who came down join it
-		m_Group = SCR_AIGroup.Cast(GetGame().SpawnEntityPrefab(gres, GetGame().GetWorld(), gp));
+		SCR_AIGroup group = SCR_AIGroup.Cast(GetGame().SpawnEntityPrefab(gres, GetGame().GetWorld(), gp));
 		SCR_AIGroup.IgnoreSpawning(false);
-		JoinGroup(m_Group, troops, 30);	// retry every two seconds for one minute
-		if (!m_Group)
-			return;
-		Print(string.Format("R3D_AirDrop: %1 of %2 paratroopers formed up in %3", m_Group.GetAgentsCount(), m_aTroops.Count(), m_Group), LogLevel.NORMAL);
+		JoinGroup(group, troops, 30);	// retry every two seconds for one minute
+		if (!group)
+			return null;
+		Print(string.Format("R3D_AirDrop: %1 of %2 paratroopers formed up in %3", group.GetAgentsCount(), jumped.Count(), group), LogLevel.NORMAL);
 		Resource res = Resource.Load(R3D_AirDropSystem.DEFEND_WAYPOINT);
 		if (!res || !res.IsValid())
-			return;
+			return group;
 		EntitySpawnParams sp = new EntitySpawnParams();
 		sp.TransformMode = ETransformMode.WORLD;
-		sp.Transform[3] = m_vTarget;
+		sp.Transform[3] = place;
 		AIWaypoint wp = AIWaypoint.Cast(GetGame().SpawnEntityPrefab(res, GetGame().GetWorld(), sp));
 		if (wp)
-			m_Group.AddWaypointToGroup(wp);
+			group.AddWaypointToGroup(wp);
+		return group;
 	}
 
 	//------------------------------------------------------------------------------------------------

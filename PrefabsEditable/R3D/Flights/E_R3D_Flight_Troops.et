@@ -1,0 +1,22 @@
+GenericEntity {
+ ID "6B0F31C7A2D40230"
+ components {
+  R3D_EditableFlightPointComponent "{6B0F31C7A2D40231}" {
+   m_EntityType SYSTEM
+   m_UIInfo SCR_EditableEntityUIInfo "{6B0F31C7A2D40232}" {
+    Name "Drop paratroopers"
+    Description "A squad jumps here and holds the place. The aircraft goes home. Ctrl + click places several, one after another; the last click without Ctrl starts the flight."
+    Icon "{F26F67F2F0A4E838}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Objective_GetOut.edds"
+   }
+   m_EntityInteraction SCR_EditableEntityInteraction "{6B0F31C7A2D40233}" {
+   }
+   m_bAutoRegister ALWAYS
+   m_Flags 20544
+   m_eTask DROP_TROOPS
+  }
+  SCR_FactionAffiliationComponent "{6B0F31C7A2D40234}" {
+  }
+  RplComponent "{6B0F31C7A2D40235}" {
+  }
+ }
+}

@@ -476,6 +476,19 @@ class R3D_AutopilotComponent : R3D_AutopilotLanding
 		}
 	}
 
+	//! Arma Reforger Patrol plans a level turn, even if ordered during a landing.
+	//! Use the clean climb-out setting, the flaps-up gate and a weight-adjusted
+	//! approach speed scaled for the lift needed at full bank, whichever is higher.
+	void PatrolLimits(out float floorKmh, out float rollSeconds, out float radiusFactor)
+	{
+		float bank = Math.Clamp(m_fMaxBank, 5, 80);
+		float weight = WeightFactor();
+		floorKmh = Math.Max(m_fClimbOutSpeed, m_fApproachSpeed * weight / Math.Sqrt(Math.Cos(bank * Math.DEG2RAD)));
+		floorKmh = Math.Max(floorKmh, m_fFlapsUpSpeed * weight + 10);
+		rollSeconds = bank / Math.Max(m_fBankSlew, 1);
+		radiusFactor = 1 / (9.81 * Math.Tan(bank * Math.DEG2RAD));
+	}
+
 	//! Where to, and the bank that takes it there
 	protected void SteerBank(IEntity owner, R3D_AutopilotFrame f, float timeSlice)
 	{

@@ -1,0 +1,22 @@
+GenericEntity {
+ ID "6B0F31C7A2D40220"
+ components {
+  R3D_EditableFlightPointComponent "{6B0F31C7A2D40221}" {
+   m_EntityType SYSTEM
+   m_UIInfo SCR_EditableEntityUIInfo "{6B0F31C7A2D40222}" {
+    Name "Drop weapons"
+    Description "The aircraft drops a pallet of weapons and ammunition here, then goes home. Ctrl + click places several, one after another; the last click without Ctrl starts the flight."
+    Icon "{BFEFCFCAE49617F3}UI/Textures/Editor/Toolbar/Commanding/Toolbar_Commanding_Objective_Attack.edds"
+   }
+   m_EntityInteraction SCR_EditableEntityInteraction "{6B0F31C7A2D40223}" {
+   }
+   m_bAutoRegister ALWAYS
+   m_Flags 20544
+   m_eTask DROP_WEAPONS
+  }
+  SCR_FactionAffiliationComponent "{6B0F31C7A2D40224}" {
+  }
+  RplComponent "{6B0F31C7A2D40225}" {
+  }
+ }
+}

@@ -88,6 +88,8 @@ class R3D_AirAction_SetFlaps : R3D_AirAction
 
 	override void Begin(R3D_AirMissionRun run)
 	{
+		if (run.GetMission().m_Planned)
+			run.m_bDropPrepared = m_fLever > 0;
 		if (run.GetInput())
 			run.GetInput().SetPilotFlaps(m_fLever);
 	}
@@ -843,6 +845,19 @@ class R3D_AirMissionEntity : GenericEntity
 	//! Set by script before the start: the crew takes m_sFaction's side, whatever its prefab says
 	bool m_bCrewJoinsFaction;
 
+	//! Set by script before the start: an aircraft that already stands (or flies) in the world is flown, instead of a new one
+	IEntity m_UseAircraft;
+
+	R3D_PlannedFlight m_Planned;
+
+	//! A planned flight can change routes. The same people stay aboard across runs.
+	ref array<IEntity> m_FlightCrew;
+	ref array<IEntity> m_FlightTroops;
+
+	//! Set by script before the start: aircraft and crew stay when the flight is over, however it ended
+	bool m_bHotStart;	// m_UseAircraft has just been spawned in the air: it starts flying at the mission's speed
+	bool m_bKeepAircraft;
+
 	[Attribute("", UIWidgets.ResourceNamePicker, "Cargo loaded in the hold at the start (e.g. an airdrop pallet; empty: none)", "et", category: "Aircraft")]
 	ResourceName m_sCargoPrefab;
 
@@ -1432,18 +1447,27 @@ class R3D_AirMissionRun
 	protected int m_iAction = -1;
 	protected ref R3D_AirAction m_Active;	// begun and not finished yet
 	protected bool m_bFlying;		// on the leg to m_iIndex
+	protected R3D_AirAction_Station m_ToStation;
+	protected int m_iLegRoute;
+	protected float m_fBestDistance;
+	protected float m_fProgressUntil;
+	protected bool m_bLegFailed;
+
+	bool LegFailed() { return m_bLegFailed; }
 	protected vector m_vLegDir;
 	ref array<string> m_aFailed = {};
 	bool m_bTaxiFromLanding;	//!< the landing just done is already taxiing on to the next action's node
 	bool m_bAirborneAfterFail;	//!< a landing was given up in the air: the rest of its waypoint, on the ground, is left out
 	protected bool m_bNoLanding;	// given up once in this mission
 	protected bool m_bOver;
+	protected bool m_bKeep;	// the aircraft and its crew stay when it is over
 	protected R3D_AirAction_Attack m_RadioAttack;
 	protected FuelManagerComponent m_RadioFuel;
 	protected bool m_bEgressRequested;
 	protected float m_fStartedAt;
 	float m_fSpeedKmh;
 	IEntity m_Dropped;
+	bool m_bDropPrepared;	// GM run-in through the end of Clear
 
 	R3D_AirMissionEntity GetMission() { return m_Mission; }
 	IEntity GetAircraft() { return m_Aircraft; }
@@ -1464,6 +1488,7 @@ class R3D_AirMissionRun
 	int GetIndex() { return m_iIndex; }
 	bool IsFlyingLeg() { return m_bFlying; }
 	bool IsOver() { return m_bOver; }
+	R3D_AirAction_Station GetStation() { return R3D_AirAction_Station.Cast(m_Active); }
 
 	//! The radio CAS template has its attack on WP 1, egress on WP 2 and exit on WP 3.
 	bool IsEgressing()
@@ -1553,8 +1578,10 @@ class R3D_AirMissionRun
 		m_Mission = mission;
 		m_fSpeedKmh = mission.m_fSpeedKmh;
 		m_Def = FindDef(mission.m_sAircraft);
+		m_bKeep = mission.m_bKeepAircraft;
+		bool adopted = mission.m_UseAircraft != null;
 		Resource res = Resource.Load(mission.m_sAircraft);
-		if (!res || !res.IsValid())
+		if (!adopted && (!res || !res.IsValid()))
 			return "Cannot load the aircraft " + mission.m_sAircraft;
 		BaseWorld world = GetGame().GetWorld();
 		vector p = mission.GetWaypointWorld(0);
@@ -1571,7 +1598,10 @@ class R3D_AirMissionRun
 		sp.TransformMode = ETransformMode.WORLD;
 		Math3D.AnglesToMatrix(Vector(yaw, 0, 0), sp.Transform);
 		sp.Transform[3] = p;
-		m_Aircraft = GetGame().SpawnEntityPrefab(res, world, sp);
+		if (adopted)
+			m_Aircraft = mission.m_UseAircraft;
+		else
+			m_Aircraft = GetGame().SpawnEntityPrefab(res, world, sp);
 		if (!m_Aircraft)
 			return "The aircraft could not be spawned";
 		m_AP = R3D_AutopilotComponent.Cast(m_Aircraft.FindComponent(R3D_AutopilotComponent));
@@ -1580,7 +1610,13 @@ class R3D_AirMissionRun
 		m_Input = ADM_AirplaneInput.Cast(m_Aircraft.FindComponent(ADM_AirplaneInput));
 		m_Drop = R3D_ParatroopDropComponent.Cast(m_Aircraft.FindComponent(R3D_ParatroopDropComponent));
 		m_Ramp = FindRamp(m_Def.m_sRampSignal);
-		SeatCrew();
+		if (mission.m_FlightCrew)
+			m_aCrew = mission.m_FlightCrew;
+		if (mission.m_FlightTroops)
+			m_aTroops = mission.m_FlightTroops;
+		Vehicle placed = Vehicle.Cast(mission.m_UseAircraft);
+		if (!placed || !placed.GetPilot())
+			SeatCrew();
 		m_AP.SetNoBoarding(true);
 		if (mission.CountWaypoints() >= 4 && mission.GetWaypoint(1).m_aActions)
 		{
@@ -1606,16 +1642,29 @@ class R3D_AirMissionRun
 			R3D_StoresFire.s_OnStoreLaunched.Insert(OnMissionStore);
 		}
 		if (!mission.m_sCargoPrefab.IsEmpty())
-			LoadCargo(mission.m_sCargoPrefab);
+		{
+			if (!LoadCargo(mission.m_sCargoPrefab) && adopted)
+				return "The cargo could not be loaded";
+		}
 		if (!mission.m_sTroopGroup.IsEmpty())
+		{
 			LoadTroops(mission.m_sTroopGroup, mission.m_iTroops);
-		if (!mission.m_bStartOnGround)
+			if (adopted && m_aTroops.IsEmpty())
+				return "No paratroopers could board";
+		}
+		if (!mission.m_bStartOnGround && (!adopted || mission.m_bHotStart))
 			m_AP.HotStart(m_Mission.LegSpeed(0, m_fSpeedKmh) * m_AP.WeightFactor());
 		m_fStartedAt = Now();
 		m_iIndex = 0;
 		m_bFlying = false;	// at the first point: its actions first
 		m_iAction = -1;
-		Log(string.Format("started: %1 at %2, heading %3, %4 waypoints", m_Def.m_sDisplayName, p, Math.Round(yaw), mission.CountWaypoints()));
+		// Variants can share a resupply entry but have different names in GM flights.
+		string aircraftName;
+		if (mission.m_Planned)
+			aircraftName = mission.m_Planned.GetAircraftName();
+		if (aircraftName.IsEmpty())
+			aircraftName = m_Def.m_sDisplayName;
+		Log(string.Format("started: %1 at %2, heading %3, %4 waypoints", aircraftName, p, Math.Round(yaw), mission.CountWaypoints()));
 		GetGame().GetCallqueue().CallLater(Tick, 250, true);
 		return "";
 	}
@@ -1732,13 +1781,41 @@ class R3D_AirMissionRun
 			{
 				gaveUp = Now() > m_fGoBackUntil;
 				if (gaveUp || ahead > GO_BACK * 0.8)
+				{
 					m_bGoingBack = false;
+					m_fProgressUntil = Now() + 240;
+					m_fBestDistance = to.Length();
+				}
 				if (!gaveUp)
 					return;
 				m_iGoneBack = GO_BACK_TRIES;
 			}
+			if (m_Mission.m_Planned)
+			{
+				// Allow a wide initial turn. A stalled route or an orbit around
+				// the extension must eventually hand back to the planner.
+				if (to.Length() < m_fBestDistance - 50)
+				{
+					m_fBestDistance = to.Length();
+					m_fProgressUntil = Now() + 240;
+				}
+				bool missed = IsReturnLeg() && to.Length() > R3D_AirAction_LeaveMap.REACH && m_AP.FinishedRoute(m_iLegRoute);
+				if (gaveUp || missed || Now() > m_fProgressUntil)
+				{
+					m_bLegFailed = true;
+					Finish("Could not reach the next flight point", false);
+					return;
+				}
+			}
 			bool passed = ahead <= DropLead() || gaveUp;
-			if (!passed && to.Length() > 40 && (m_AP.GetMode() == R3D_EAutopilotMode.ROUTE || m_AP.GetMode() == R3D_EAutopilotMode.ORBIT))
+			// A circuit can begin on the autopilot's arrival, even if it turns short of the line.
+			if (m_ToStation && m_AP.GetRouteSequence() == m_iLegRoute && (m_ToStation.Approach(m_Aircraft.GetOrigin()) || m_AP.GetRouteIndex() > 0))
+				passed = true;
+			// A mode left over from another action cannot complete this leg.
+			if (!passed && to.Length() > 40 && !m_AP.FinishedRoute(m_iLegRoute))
+				return;
+			// A wide turn can cross the arrival line well away from the approach or exit.
+			if (IsReturnLeg() && (to.Length() > R3D_AirAction_LeaveMap.REACH || !m_Mission.m_Planned.CommitDestination()))
 				return;
 			// a drop belongs over the waypoint: too far beside it, round again, then without the drop
 			float beside = Math.Sqrt(Math.Max(to.LengthSq() - ahead * ahead, 0));
@@ -1811,8 +1888,13 @@ class R3D_AirMissionRun
 				Finish("route flown (aircraft left circling the last point)", false);
 			return;
 		}
+		// A timed circuit can end kilometres from its centre. Measure the next leg from the aircraft.
+		bool leftStation = count > 0 && R3D_AirAction_Station.Cast(wp.m_aActions[0]);
 		vector from = m_Aircraft.GetOrigin();
-		if (m_iIndex > 0 && !(m_RadioAttack && m_iIndex == 2))
+		// The previous point may be the start of a long action. Its departure line
+		// can already be behind the aircraft, even with kilometres left to fly.
+		bool leftRun = m_Mission.m_Planned && count > 0 && R3D_AirAction_Attack.Cast(wp.m_aActions[count - 1]);
+		if (!IsReturnLeg() && !leftStation && !leftRun && m_iIndex > 0 && !(m_RadioAttack && m_iIndex == 2))
 			from = GetWaypointPos(m_iIndex - 1);
 		// a taxi or takeoff that failed, or a route with no takeoff in it: a parked aircraft is not sent along the route
 		if (IsParked())
@@ -1852,7 +1934,20 @@ class R3D_AirMissionRun
 		vector p = GetWaypointPos(m_iIndex);
 		m_bGoingBack = true;
 		m_fGoBackUntil = Now() + GO_BACK_TIME;
-		m_AP.EngageRoute({p - m_vLegDir * GO_BACK, p, p + m_vLegDir * 5000}, m_fSpeedKmh);
+		vector back = p - m_vLegDir * GO_BACK;
+		if (m_Mission.m_Planned)
+		{
+			if (!R3D_PlannedFlight.InFlightBounds(back))
+			{
+				m_bLegFailed = true;
+				Finish("Retry point outside the flight limits", false);
+				return;
+			}
+			m_AP.EngageRoute({back, p, R3D_PlannedFlight.Extension(p, m_vLegDir)}, m_fSpeedKmh);
+		}
+		else
+			m_AP.EngageRoute({back, p, p + m_vLegDir * 5000}, m_fSpeedKmh);
+		m_iLegRoute = m_AP.GetRouteSequence();
 	}
 
 	//! Arrival uses the actual leg direction, including when breaking off far from the initial point.
@@ -1863,35 +1958,86 @@ class R3D_AirMissionRun
 		vector p = GetWaypointPos(m_iIndex);
 		m_vLegDir = p - from;
 		m_vLegDir[1] = 0;
-		if (m_vLegDir.LengthSq() < 1)
+		vector remaining = p - m_Aircraft.GetOrigin();
+		remaining[1] = 0;
+		if (m_vLegDir.LengthSq() < 1 || (m_Mission.m_Planned && vector.Dot(remaining, m_vLegDir) <= 0))
 		{
-			// two waypoints at one place: from where the aircraft is now, or straight ahead
-			m_vLegDir = p - m_Aircraft.GetOrigin();
-			m_vLegDir[1] = 0;
-			if (m_vLegDir.LengthSq() < 10000)
+			// Co-located points, or already past the nominal line when the leg starts.
+			m_vLegDir = remaining;
+			if (m_vLegDir.LengthSq() < 10000 && (!m_Mission.m_Planned || remaining.LengthSq() < 1))
 				m_vLegDir = m_Aircraft.GetTransformAxis(2);
 			m_vLegDir[1] = 0;
 		}
 		m_vLegDir.Normalize();
+		if (m_Mission.m_Planned && !R3D_PlannedFlight.InFlightBounds(p))
+		{
+			m_bLegFailed = true;
+			Finish("Destination outside the flight limits", false);
+			return;
+		}
+		m_fBestDistance = remaining.Length();
+		m_fProgressUntil = Now() + 240;
 		array<vector> pts = {p};
-		if (m_iIndex + 1 < m_Mission.CountWaypoints() && !m_Mission.IsGroundPoint(m_iIndex + 1))
+		R3D_AirWaypoint waypoint = m_Mission.GetWaypoint(m_iIndex);
+		m_ToStation = null;
+		if (waypoint.m_aActions && !waypoint.m_aActions.IsEmpty())
+			m_ToStation = R3D_AirAction_Station.Cast(waypoint.m_aActions[0]);
+		if (m_ToStation && m_ToStation.m_Task.m_Patrol)
+			m_fSpeedKmh = m_ToStation.Speed(m_AP);	// actual departure load, including fuel and crew
+		if (!m_ToStation && m_iIndex + 1 < m_Mission.CountWaypoints() && !m_Mission.IsGroundPoint(m_iIndex + 1))
 			pts.Insert(GetWaypointPos(m_iIndex + 1));
+		else if (m_Mission.m_Planned)
+			pts.Insert(R3D_PlannedFlight.Extension(p, m_vLegDir));
 		else
 			pts.Insert(p + m_vLegDir * 5000);	// the autopilot circles the last point of a route well before it
 		m_AP.EngageRoute(pts, m_fSpeedKmh);
+		m_iLegRoute = m_AP.GetRouteSequence();
 		m_bFlying = true;
+		if (IsReturnLeg())
+			m_Mission.m_Planned.Returning(m_iIndex);
+	}
+
+	protected bool IsReturnLeg()
+	{
+		return m_Mission.m_Planned && m_iIndex == m_Mission.CountWaypoints() - 1;
+	}
+
+	//! On its way to a waypoint, none of whose actions has begun
+	bool IsOnLeg()
+	{
+		return m_bFlying;
+	}
+
+	//! The paratroopers it was loaded with
+	void GetTroops(notnull array<IEntity> troops)
+	{
+		troops.Copy(m_aTroops);
 	}
 
 	//! Seated in this mission's aircraft (someone who got out may be sitting in another vehicle), and not a player's
-	protected bool IsAboard(IEntity who)
+	protected static bool IsAboard(IEntity who, IEntity aircraft)
 	{
 		ChimeraCharacter ch = ChimeraCharacter.Cast(who);
-		if (!ch || !m_Aircraft || !ch.GetCompartmentAccessComponent())
+		if (!ch || !aircraft || !ch.GetCompartmentAccessComponent())
 			return false;
 		if (SCR_PossessingManagerComponent.GetPlayerIdFromControlledEntity(ch) > 0)
 			return false;
 		BaseCompartmentSlot seat = ch.GetCompartmentAccessComponent().GetCompartment();
-		return seat && seat.GetOwner() && seat.GetOwner().GetRootParent() == m_Aircraft;
+		return seat && seat.GetOwner() && seat.GetOwner().GetRootParent() == aircraft;
+	}
+
+	protected bool m_bLeftMap;
+	bool DidLeaveMap() { return m_bLeftMap; }
+
+	//! An aircraft that was to stay in the world goes with the mission after all
+	void ReleaseAircraft()
+	{
+		m_bKeep = false;
+	}
+
+	bool ReleasingLoad()
+	{
+		return (m_Active && m_Active.IsDrop()) || (m_Drop && (m_Drop.IsDropping() || m_Drop.IsCargoLeaving()));
 	}
 
 	//! The mission is over: the aircraft and crew are removed when `remove`
@@ -1900,6 +2046,16 @@ class R3D_AirMissionRun
 		if (m_bOver)
 			return;
 		m_bOver = true;
+		if (m_bDropPrepared && m_Aircraft)
+		{
+			if (m_Drop)
+				m_Drop.SetJumpLight(R3D_EJumpLight.OFF);
+			if (m_Ramp)
+				m_Ramp.SetStateByName(m_Def.m_sRampClosedState);
+			if (m_Input)
+				m_Input.SetPilotFlaps(0);
+			m_bDropPrepared = false;
+		}
 		if (m_Active)
 			m_Active.Stop(this);
 		m_Active = null;
@@ -1910,16 +2066,27 @@ class R3D_AirMissionRun
 		GetGame().GetCallqueue().Remove(Tick);
 		if (m_Mission)
 			Log("over: " + why);
-		if (!remove)
+		if (m_bKeep && m_AP)
+			m_AP.SetNoBoarding(false);
+		if (!remove || m_bKeep)
 			return;
-		foreach (IEntity t : m_aTroops)
-		{
-			if (IsAboard(t))
-				SCR_EntityHelper.DeleteEntityAndChildren(t);	// still aboard: goes with the aircraft
-		}
-		m_aTroops.Clear();
-		R3D_AirCrew.Remove(m_aCrew, m_Aircraft);
+		bool removed = RemoveFlight(m_Aircraft, m_aCrew, m_aTroops);
+		m_bLeftMap = removed && m_Mission && m_Mission.m_Planned;
 		m_Aircraft = null;
+	}
+
+	static bool RemoveFlight(IEntity aircraft, notnull array<IEntity> crew, notnull array<IEntity> troops)
+	{
+		if (!R3D_AirCrew.HasPlayer(crew) && !R3D_AirCrew.HasPlayerAboard(aircraft))
+		{
+			foreach (IEntity t : troops)
+			{
+				if (IsAboard(t, aircraft))
+					SCR_EntityHelper.DeleteEntityAndChildren(t);
+			}
+		}
+		troops.Clear();
+		return R3D_AirCrew.Remove(crew, aircraft);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -2052,14 +2219,14 @@ class R3D_AirMissionRun
 		Log(string.Format("%1 paratroopers seated", m_aTroops.Count()));
 	}
 
-	protected void LoadCargo(ResourceName prefab)
+	protected bool LoadCargo(ResourceName prefab)
 	{
 		R3D_AircraftCargoComponent cargo = R3D_AircraftCargoComponent.Find(m_Aircraft);
 		Resource res = Resource.Load(prefab);
 		if (!cargo || !res || !res.IsValid())
 		{
 			Log("cargo not loaded (no hold or no prefab)");
-			return;
+			return false;
 		}
 		EntitySpawnParams sp = new EntitySpawnParams();
 		sp.TransformMode = ETransformMode.WORLD;
@@ -2070,6 +2237,8 @@ class R3D_AirMissionRun
 			if (e)
 				SCR_EntityHelper.DeleteEntityAndChildren(e);
 			Log("cargo could not be loaded");
+			return false;
 		}
+		return true;
 	}
 }
