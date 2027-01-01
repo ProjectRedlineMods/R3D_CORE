@@ -35,6 +35,9 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected ref array<vector> m_aTaxiPath = {};	// TAXI: points to follow, the last one is where it stops
 
+	[RplProp(condition: RplCondition.OwnerOnly)]
+	protected vector m_vTaxiStart;
+
 	// taxi and takeoff (on the simulating machine)
 	protected int m_iTaxiSeqSeen;
 	protected int m_iTaxiSeg;
@@ -92,6 +95,7 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 		}
 		m_eMode = R3D_EAutopilotMode.TAXI;
 		m_bTaxiByTurnoff = false;
+		m_vTaxiStart = GetOwner().GetOrigin();
 		m_aTaxiPath.Copy(path);
 		m_fSpeed = m_fTaxiSpeed;
 		if (speedKmh > 0)
@@ -899,6 +903,9 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 		// point. A leg counts when the aircraft is alongside it, within 30 m. Starting beside the path (a dump 29 m off
 		// the taxiway, level with its first point) is not part-way: the leg must be at most half as far as that point,
 		// or the aircraft skips the way out to the taxiway and cuts across the grass.
+		// A fresh turn back to a nearby spot may start beyond its final straight.
+		// Only recover a later segment after the aircraft has actually moved.
+		bool resume = vector.DistanceXZ(here, m_vTaxiStart) > 3;
 		float alongside = 30;
 		if (!m_aTaxiPath.IsEmpty())
 		{
@@ -907,7 +914,7 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 				alongside = Math.Min(alongside, toFirst * 0.5);
 		}
 		vector nose = GetOwner().GetTransformAxis(2);
-		for (int i = 1; i < m_aTaxiPath.Count(); i++)
+		for (int i = 1; resume && i < m_aTaxiPath.Count(); i++)
 		{
 			vector a = TaxiPoint(i - 1);
 			vector b = TaxiPoint(i);
@@ -921,7 +928,7 @@ class R3D_AutopilotTaxi : R3D_AutopilotTakeoff
 		}
 		// already past the last point (within 30 m): on the last leg, where the taxi stops, not back to the start
 		int last = m_aTaxiPath.Count() - 1;
-		if (last >= 1)
+		if (resume && last >= 1)
 		{
 			vector la = TaxiPoint(last - 1);
 			vector lb = TaxiPoint(last);
