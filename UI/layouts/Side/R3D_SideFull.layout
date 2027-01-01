@@ -1,0 +1,71 @@
+FrameWidgetClass {
+ Name "StationVideo"
+ Slot FrameWidgetSlot "{6A3D516BE5AB0006}" {
+  Anchor 0 0 1 1
+  PositionX 0
+  OffsetLeft 0
+  PositionY 0
+  OffsetTop 0
+  SizeX 0
+  OffsetRight 0
+  SizeY 0
+  OffsetBottom 0
+ }
+ "Ignore Cursor" 1
+ {
+  ImageWidgetClass "{6A3D516BE5AB0007}" {
+   Name "Shade"
+   Slot FrameWidgetSlot "{6A3D516BE5AB0008}" {
+    Anchor 0 0 1 1
+    PositionX 0
+    OffsetLeft 0
+    PositionY 0
+    OffsetTop 0
+    SizeX 0
+    OffsetRight 0
+    SizeY 0
+    OffsetBottom 0
+   }
+   "Ignore Cursor" 1
+   Color 0.003 0.006 0.007 1
+  }
+  RenderTargetWidgetClass "{6A3D516BE5AB0004}" {
+   Name "Picture"
+   Slot FrameWidgetSlot "{6A3D516BE5AB0005}" {
+    Anchor 0 0 1 1
+    PositionX 0
+    OffsetLeft 0
+    PositionY 0
+    OffsetTop 0
+    SizeX 0
+    OffsetRight 0
+    SizeY 0
+    OffsetBottom 0
+   }
+   "Ignore Cursor" 1
+   "Z Order" 1
+  }
+  CanvasWidgetClass "{6A3D516BE5AB0001}" {
+   Name "Overlay"
+   Slot FrameWidgetSlot "{6A3D516BE5AB0002}" {
+    Anchor 0 0 1 1
+    PositionX 0
+    OffsetLeft 0
+    PositionY 0
+    OffsetTop 0
+    SizeX 0
+    OffsetRight 0
+    SizeY 0
+    OffsetBottom 0
+   }
+   "Ignore Cursor" 1
+   "Z Order" 3
+   Color 1 1 1 1
+   FontProperties {
+    FontProperties "{6A3D516BE5AB0003}" {
+     Font "{0E041C5B1F27DCEA}ui/fonts/robotomono_msdf_28.fnt"
+    }
+   }
+  }
+ }
+}

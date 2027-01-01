@@ -15,6 +15,7 @@ class R3D_SideMountComponent : R3D_AircraftFrameComponent
 	protected ref array<ref R3D_SideMount> m_aState = {};
 	protected SlotManagerComponent m_Slots;
 	protected Faction m_Faction;
+	protected R3D_SideStationComponent m_Station;
 	protected vector m_vPoint;
 	protected bool m_bPoint;
 	protected bool m_bActive;
@@ -33,6 +34,7 @@ class R3D_SideMountComponent : R3D_AircraftFrameComponent
 		m_Slots = SlotManagerComponent.Cast(owner.FindComponent(SlotManagerComponent));
 		if (!m_Slots)
 			return;
+		m_Station = R3D_SideStationComponent.Cast(owner.FindComponent(R3D_SideStationComponent));
 		m_bTest = R3D_TestSwitch.IsOn("r3dSideTest");
 		foreach (R3D_SideMountConfig cfg : m_aMounts)
 		{
@@ -165,7 +167,7 @@ class R3D_SideMountComponent : R3D_AircraftFrameComponent
 		foreach (R3D_SideMount mount : m_aState)
 		{
 			R3D_SideMountConfig cfg = mount.m_Config;
-			if (!mount.m_bSelected || cfg.m_bSensor)
+			if (!mount.m_bSelected || cfg.m_bSensor || (m_Station && m_Station.Holder(IndexOf(cfg.m_sSlot)) >= 0))
 				continue;
 			mount.m_Target = null;
 			float best = m_fSearchRadius + 1;
@@ -183,7 +185,7 @@ class R3D_SideMountComponent : R3D_AircraftFrameComponent
 		}
 	}
 
-	protected bool Bind(R3D_SideMount mount)
+	bool Bind(R3D_SideMount mount)
 	{
 		EntitySlotInfo slot = m_Slots.GetSlotByName(mount.m_Config.m_sSlot);
 		return slot && mount.Bind(slot.GetAttachedEntity());
@@ -217,6 +219,88 @@ class R3D_SideMountComponent : R3D_AircraftFrameComponent
 		return true;
 	}
 
+	int Count() { return m_aState.Count(); }
+
+	R3D_SideMount At(int index)
+	{
+		if (m_aState.IsIndexValid(index))
+			return m_aState[index];
+		return null;
+	}
+
+	int IndexOf(string name)
+	{
+		foreach (int i, R3D_SideMount mount : m_aState)
+			if (mount.m_Config.m_sSlot == name)
+				return i;
+		return -1;
+	}
+
+	vector Centre()
+	{
+		if (m_bActive)
+			return m_vPoint;
+		return vector.Zero;
+	}
+
+	bool IsLost()
+	{
+		return Destroyed(GetOwner());
+	}
+
+	void ChangeOwner(int index)
+	{
+		R3D_SideMount mount = At(index);
+		if (!mount)
+			return;
+		mount.m_Target = null;
+		mount.m_iBurst = 0;
+		mount.m_vTrim = vector.Zero;
+		mount.m_iEpoch++;
+		mount.m_bHandover = true;
+		m_fSearch = 0;
+	}
+
+	protected void Manual(R3D_SideMount mount, R3D_SideOperator op, Physics physics, float dt)
+	{
+		mount.m_bSafe = false;
+		mount.m_iStatus = 5;
+		if (!op || !op.m_bValid || !mount.Available())
+		{
+			if (mount.m_iAmmo == 0)
+				mount.m_iStatus = 7;
+			return;
+		}
+		vector motion;
+		if (op.m_Vehicle && op.m_Vehicle.GetPhysics())
+			motion = op.m_Vehicle.GetPhysics().GetVelocityAt(op.m_vAim);
+		mount.m_bHasAim = true;
+		mount.m_bIn = mount.Solve(physics, op.m_vAim, motion, dt, op.m_bLock);
+		if (!mount.m_bIn || !op.m_bAligned)
+		{
+			if (mount.m_bIn)
+				mount.m_iStatus = 1;
+			return;
+		}
+		if (!mount.ClearBore(GetOwner()))
+			return;
+		mount.m_iStatus = 2;
+		// The warning never overrides the bore or envelope checks.
+		if (mount.m_fCheck <= 0)
+		{
+			mount.m_fCheck = 0.15;
+			Faction previous = m_Faction;
+			m_Faction = Side(op.m_User);
+			if (!m_Faction)
+				m_Faction = previous;
+			mount.m_bWarning = !ClearAt(op.m_vAim, mount.m_Config.m_fSafety) || !ClearAt(mount.m_vIntercept, mount.m_Config.m_fSafety);
+			m_Faction = previous;
+		}
+		if (mount.m_bWarning)
+			mount.m_iStatus = 6;
+		mount.m_bSafe = op.m_bTrigger;
+	}
+
 	protected void Sample(R3D_SideMount mount, bool bound)
 	{
 		int valid, safe, selected;
@@ -224,10 +308,10 @@ class R3D_SideMountComponent : R3D_AircraftFrameComponent
 			valid = 1;
 		if (mount.m_bSafe)
 			safe = 1;
-		if (mount.m_bSelected)
+		if (mount.m_bSelected || mount.m_iOperator >= 0)
 			selected = 1;
-		PrintFormat("R3DSIDE SAMPLE slot=%1 dt=%2 in=%3 safe=%4 selected=%5 bound=%6 ammo=%7 has=%8", mount.m_Config.m_sSlot, m_fSample, valid, safe, selected, bound, mount.m_iAmmo, mount.m_bHasAim);
-		if (bound && mount.m_bSelected)
+		PrintFormat("R3DSIDE SAMPLE slot=%1 dt=%2 in=%3 safe=%4 selected=%5 bound=%6 ammo=%7 has=%8 operator=%9", mount.m_Config.m_sSlot, m_fSample, valid, safe, selected, bound, mount.m_iAmmo, mount.m_bHasAim, mount.m_iOperator);
+		if (bound && selected != 0)
 		{
 			PrintFormat("R3DSIDE AIM slot=%1 want=%2 got=%3 dir=%4 gun=%5 trim=%6", mount.m_Config.m_sSlot, mount.m_vAngles, mount.m_Turret.GetAimingRotation(), mount.m_vDirection, mount.m_Gun.GetTransformAxis(2), mount.m_vTrim);
 		}
@@ -242,9 +326,10 @@ class R3D_SideMountComponent : R3D_AircraftFrameComponent
 		if (!projectile)
 			return;
 		mount.Spent();
-		mount.m_Observer.Track(mount, projectile, p);
+		mount.m_fCountdown = mount.m_fFlight;
+		mount.m_Observer.Track(mount, projectile, p, mount.m_iOperator < 0 || m_Station.Locked(mount.m_iOperator));
 		if (m_bTest)
-			PrintFormat("R3DSIDE SHOT slot=%1 n=%2", mount.m_Config.m_sSlot, mount.m_iShots);
+			PrintFormat("R3DSIDE SHOT slot=%1 n=%2 operator=%3", mount.m_Config.m_sSlot, mount.m_iShots, mount.m_iOperator);
 		Rpc(ShowShot, index, p, dir, v);
 	}
 
@@ -267,6 +352,7 @@ class R3D_SideMountComponent : R3D_AircraftFrameComponent
 		Physics physics = owner.GetPhysics();
 		if (m_bActive && (!physics || !m_Faction || Destroyed(owner)))
 			ClearOrder();
+		bool manual = m_Station && m_Station.Tick(timeSlice, physics && !Destroyed(owner));
 		m_fSearch -= timeSlice;
 		if (m_bActive && !m_bPoint && m_fSearch <= 0)
 		{
@@ -281,7 +367,12 @@ class R3D_SideMountComponent : R3D_AircraftFrameComponent
 			if (mount.m_Config.m_bSensor)
 				continue;
 			mount.m_Observer.Tick(owner.GetWorld(), timeSlice, m_bTest);
-			if (!m_bActive)
+			mount.m_fCountdown = Math.Max(0, mount.m_fCountdown - timeSlice);
+			mount.m_fCheck -= timeSlice;
+			mount.m_iOperator = -1;
+			if (manual)
+				mount.m_iOperator = m_Station.Holder(n);
+			if (!m_bActive && !manual)
 			{
 				mount.m_fWait = Math.Max(0, mount.m_fWait - timeSlice);
 				continue;
@@ -289,11 +380,17 @@ class R3D_SideMountComponent : R3D_AircraftFrameComponent
 			bool bound = Bind(mount);
 			mount.m_bIn = false;
 			mount.m_bHasAim = false;
+			mount.m_iStatus = 0;
+			mount.m_iTurn = 0;
 			if (bound)
 			{
 				mount.m_fWait = Math.Max(0, mount.m_fWait - timeSlice);
-				if (mount.m_bSelected && mount.Available() && Aim(mount, physics, timeSlice))
+				if (mount.m_iOperator >= 0)
+					Manual(mount, m_Station.Operator(mount.m_iOperator), physics, timeSlice);
+				else if (m_bActive && mount.m_bSelected && mount.Available() && Aim(mount, physics, timeSlice))
 				{
+					if (mount.m_bIn && !mount.m_bSafe)
+						mount.m_iStatus = 5;
 					if (!following)
 					{
 						focus = mount.m_vAim;
@@ -308,11 +405,14 @@ class R3D_SideMountComponent : R3D_AircraftFrameComponent
 			if (m_bTest && m_fSample >= 0.2)
 				Sample(mount, bound);
 		}
-		if (!m_bActive)
+		if (!m_bActive && !manual)
+		{
+			m_fSample = 0;
 			return;
+		}
 		foreach (R3D_SideMount sensor : m_aState)
 		{
-			if (!sensor.m_Config.m_bSensor || !Bind(sensor) || sensor.Occupied())
+			if (!m_bActive || !sensor.m_Config.m_bSensor || (manual && m_Station.OwnsSensor(sensor.m_Config.m_sSlot)) || !Bind(sensor) || sensor.Occupied())
 				continue;
 			vector look = focus - sensor.m_Part.GetOrigin();
 			bool ready = sensor.Point(look, timeSlice);
@@ -335,6 +435,8 @@ class R3D_SideMountComponent : R3D_AircraftFrameComponent
 		if (m_fSync > 0)
 			return;
 		m_fSync = 0.1;
+		if (manual)
+			m_Station.Sync(m_aState);
 		foreach (int index, R3D_SideMount state : m_aState)
 			m_aPose[index] = Vector(state.m_vAngles[0], state.m_vAngles[1], state.m_iShots);
 		Replication.BumpMe();

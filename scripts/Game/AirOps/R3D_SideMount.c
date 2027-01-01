@@ -59,6 +59,15 @@ class R3D_SideMount
 	vector m_vAim;
 	vector m_vIntercept;
 	vector m_vTrim;
+	int m_iOperator = -1;
+	int m_iEpoch;
+	bool m_bHandover;
+	int m_iStatus;
+	int m_iTurn;
+	float m_fFlight;
+	float m_fCountdown;
+	float m_fCheck;
+	bool m_bWarning;
 	vector m_vDirection;
 	bool m_bIn;
 	bool m_bHasAim;
@@ -201,6 +210,14 @@ class R3D_SideMount
 		vector d = m_Part.VectorToLocal(direction.Normalized());
 		vector desired = Vector(Math.Atan2(d[0], d[2]), Math.Asin(Math.Clamp(d[1], -1, 1)), 0) * Math.RAD2DEG;
 		vector clamped = Vector(Math.Clamp(desired[0], m_vYaw[0], m_vYaw[1]), Math.Clamp(desired[1], m_vPitch[0], m_vPitch[1]), 0);
+		m_iTurn = 0;
+		if (desired[0] < m_vYaw[0])
+			m_iTurn = -1;
+		else if (desired[0] > m_vYaw[1])
+			m_iTurn = 1;
+		m_iStatus = 1;
+		if (vector.DistanceSq(desired, clamped) >= 0.00001)
+			m_iStatus = 3;
 		vector step = clamped - m_vAngles;
 		float maxStep = m_Config.m_fSlew * dt;
 		if (step.Length() > maxStep)
@@ -228,8 +245,15 @@ class R3D_SideMount
 	//! Iteratively lead in world space. The velocity inherited at launch includes the turn.
 	//! Flight time includes the projectile's quadratic drag. Integrate only to the target
 	//! distance, then correct for the measured residual in the rotating ground frame.
-	bool Solve(Physics physics, vector aim, vector motion, float dt)
+	bool Solve(Physics physics, vector aim, vector motion, float dt, bool corrected = true)
 	{
+		// A handover at the same scene keeps a recent calibration. An unlocked
+		// sight never uses or modifies it, even briefly while a lock is requested.
+		if (m_bHandover && corrected)
+		{
+			m_vTrim = m_Observer.RecentTrim(aim, m_Config.m_fMaxRange * 0.01);
+			m_bHandover = false;
+		}
 		m_vAim = aim;
 		vector p = m_Gun.GetOrigin() + m_Gun.GetTransformAxis(2) * m_Effects.m_fClearance;
 		vector offset = aim - p;
@@ -241,7 +265,9 @@ class R3D_SideMount
 		along[1] = 0;
 		along.Normalize();
 		vector right = Vector(along[2], 0, -along[0]);
-		vector correction = along * m_vTrim[0] + right * m_vTrim[1];
+		vector correction;
+		if (corrected)
+			correction = along * m_vTrim[0] + right * m_vTrim[1];
 		vector inherited = physics.GetVelocityAt(p);
 		float time = distance / speed;
 		vector velocity;
@@ -264,7 +290,15 @@ class R3D_SideMount
 		}
 		m_vDirection = velocity.Normalized();
 		bool ready = Point(m_vDirection, dt);
-		return ready && distance >= m_Config.m_fMinRange && distance <= m_Config.m_fMaxRange;
+		m_fFlight = time;
+		if (distance < m_Config.m_fMinRange || distance > m_Config.m_fMaxRange)
+		{
+			m_iStatus = 4;
+			return false;
+		}
+		if (ready)
+			m_iStatus = 2;
+		return ready;
 	}
 
 	//! Unoccupied turrets aim but do not consume the native trigger. Only the

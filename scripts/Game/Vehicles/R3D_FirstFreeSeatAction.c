@@ -5,6 +5,9 @@ class R3D_FirstFreeSeatAction : ScriptedUserAction
 	[Attribute("Cargo", UIWidgets.EditBox, "Seats whose name (compartment unique name) starts with this, in the order of their names")]
 	protected string m_sSeats;
 
+	[Attribute("0", desc: "Allow this group of crew stations to be boarded during an AI mission")]
+	protected bool m_bR3DAllowMissionBoarding;
+
 	[Attribute("0", UIWidgets.EditBox, "Door used, as an index into the door list of the seat (on the part that holds the seat)")]
 	protected int m_iDoor;
 
@@ -63,7 +66,7 @@ class R3D_FirstFreeSeatAction : ScriptedUserAction
 	//------------------------------------------------------------------------------------------------
 	override bool CanBePerformedScript(IEntity user)
 	{
-		if (R3D_NoBoarding.Blocks(GetOwner()))
+		if (!m_bR3DAllowMissionBoarding && R3D_NoBoarding.Blocks(GetOwner()))
 		{
 			SetCannotPerformReason("#R3D-UI_AISupplyFlight");
 			return false;

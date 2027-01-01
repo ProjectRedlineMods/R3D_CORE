@@ -123,6 +123,9 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 	}
 
 	//! Route point being flown to
+	vector SideOrbitCentre() { return m_vOrbitCentre; }
+	float SideOrbitRadius() { return m_fOrbitRadius; }
+
 	int GetRouteIndex()
 	{
 		return m_iRouteIndex;

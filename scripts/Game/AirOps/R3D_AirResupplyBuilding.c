@@ -162,9 +162,12 @@ class R3D_NoBoarding
 
 modded class SCR_GetInUserAction
 {
+	[Attribute("0", desc: "Allow this crew station to be boarded while an AI mission reserves the aircraft")]
+	protected bool m_bR3DAllowMissionBoarding;
+
 	override bool CanBePerformedScript(IEntity user)
 	{
-		if (R3D_NoBoarding.Blocks(GetOwner()))
+		if (!m_bR3DAllowMissionBoarding && R3D_NoBoarding.Blocks(GetOwner()))
 		{
 			SetCannotPerformReason("#R3D-UI_AISupplyFlight");
 			return false;

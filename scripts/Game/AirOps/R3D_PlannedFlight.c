@@ -393,6 +393,33 @@ class R3D_PlannedFlight
 		WarnStationLimits(playerId);
 	}
 
+	//! A desk can move only the sole established side orbit. Taking the same
+	//! path as a GM drag preserves elapsed station time, altitude and radius.
+	bool MoveSideStation(vector point, int playerId)
+	{
+		if (!Replication.IsServer() || m_bRecall || m_bReplan || !m_aPending.IsEmpty() || CountTasksLeft() != 1)
+			return false;
+		R3D_AirMissionRun run = GetRun();
+		if (!run || run.IsOver() || !run.GetStation())
+			return false;
+		R3D_FlightTask task = run.GetStation().m_Task;
+		if (!task || !task.m_SideProfile || !task.m_bPatrolEstablished || task.m_bDone || !m_aTasks.Contains(task))
+			return false;
+		if (!InFlightBounds(point, task.m_fRadius))
+			return false;
+		task.m_vPosition = point;
+		if (task.m_Point && task.m_Point.GetOwner())
+		{
+			IEntity marker = task.m_Point.GetOwner();
+			marker.SetOrigin(point);
+			marker.Update();
+			task.m_Point.SettingsChanged(playerId);
+		}
+		else
+			TaskChanged(task, playerId);
+		return true;
+	}
+
 	//! Its place or settings changed
 	void TaskChanged(notnull R3D_FlightTask task, int playerId = 0)
 	{
