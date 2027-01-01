@@ -29,7 +29,7 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 	[RplProp(condition: RplCondition.OwnerOnly)]
 	protected bool m_bOrbitRight;
 	[RplProp(condition: RplCondition.OwnerOnly)]
-	protected bool m_bPatrolOrbit;		// centre the tight Patrol circle on the ground track
+	protected bool m_bPatrolOrbit;		// GM Patrol and Loiter use the ground track
 	protected float m_fRouteAskedAt;
 	protected int m_iRouteAsked = -1;	// owner (client): asked the authority to move on from this waypoint
 	[RplProp()]
@@ -96,8 +96,7 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 		m_eMode = R3D_EAutopilotMode.ORBIT;
 		m_vOrbitCentre = centre;
 		m_bPatrolOrbit = patrol;
-		// A Patrol can join from higher up. Widen temporarily in OrbitRadiusNow
-		// instead of keeping the bigger radius for the whole task.
+		// Size the station circle at the requested altitude even when joining from higher up.
 		float factor = EasFactor();
 		if (patrol)
 			factor = EasFactorAt(altitude);
@@ -134,7 +133,10 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 	//! flaps in), so that the turn stays within the bank limit
 	protected float OrbitRadiusNow(vector vel)
 	{
-		if (m_fFlapsUpSpeed <= 0 && !m_bPatrolOrbit)
+		// Keep the station tangent fixed. A burst of ground speed near entry
+		// moved the target out under the aircraft and reversed the bank.
+		// SteerBank still limits the actual turn throughout the join.
+		if (m_bPatrolOrbit || m_fFlapsUpSpeed <= 0)
 			return m_fOrbitRadius;
 		vel[1] = 0;
 		return Math.Max(m_fOrbitRadius, TurnRadius(vel.Length() * 3.6));
@@ -231,12 +233,20 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 					tangent = -tangent;
 					side = -1;
 				}
-				// steer at a point on the circle a few seconds ahead (a carrot): from outside it leads onto the circle
-				// at a tangent, on it the aim stays just ahead along it
+				// Steer at a point on the circle a few seconds ahead.
+				if (m_bPatrolOrbit)
+					vel[1] = 0;
 				float v = vel.Length();
 				float radius = OrbitRadiusNow(vel);
 				float lead = Math.Clamp(v * 6, 200, radius * 1.5);
 				float phi = lead / radius;
+				if (m_bPatrolOrbit)
+				{
+					// Outside: aim at the tangent point on the chosen side (cos phi = R/d).
+					// Inside after a resize: look along the tangent to the smaller circle.
+					// The normal six-second aim takes over continuously near the ring.
+					phi = Math.Max(phi, Math.Acos(Math.Min(d / radius, radius / d)));
+				}
 				vector carrot = m_vOrbitCentre + (radial * Math.Cos(phi) + tangent * Math.Sin(phi)) * radius;
 				vector want = carrot - pos;
 				want[1] = 0;
@@ -249,9 +259,18 @@ class R3D_AutopilotRoute : R3D_AutopilotAim
 				vector wantLocal = owner.VectorToLocal(want);
 				float eta = Math.Clamp(Math.Atan2(wantLocal[0], wantLocal[2]), -Math.PI_HALF, Math.PI_HALF);
 				// Banking shortens the lateral component in aircraft coordinates.
-				// Follow the horizontal ground track for the tight Patrol circle.
+				// Follow the horizontal ground track. Limit the pursuit distance on
+				// a long tangent so the aircraft lines up before reaching the circle.
 				if (m_bPatrolOrbit)
-					eta = Math.Clamp(Math.Atan2(vel[2] * want[0] - vel[0] * want[2], vel[0] * want[0] + vel[2] * want[2]), -Math.PI_HALF, Math.PI_HALF);
+				{
+					if (d > radius)
+						l1 = Math.Min(l1, lead);
+					float alongTrack = vector.Dot(vel, want);
+					eta = Math.Clamp(Math.Atan2(vel[2] * want[0] - vel[0] * want[2], alongTrack), -Math.PI_HALF, Math.PI_HALF);
+					// Already near the ring facing backwards: avoid circling it in reverse.
+					if (alongTrack < 0 && d < 2 * radius)
+						eta = side * Math.PI_HALF;
+				}
 				float lateral = 2 * v * v * Math.Sin(eta) / l1;
 				bankFF = Math.Atan2(lateral, 9.81) * Math.RAD2DEG;
 				vector ahead = owner.GetTransformAxis(2);

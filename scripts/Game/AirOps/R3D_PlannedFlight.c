@@ -38,7 +38,7 @@ class R3D_FlightTask
 	bool m_bEngage;			// opt in on this task only
 	float m_fStationSeconds;	// time already flown on station
 	ref R3D_PatrolPlan m_Patrol;	// server plan, recalculated after a move or resize
-	bool m_bPatrolEstablished;
+	bool m_bPatrolEstablished;	// shared station clock for Patrol and Loiter
 	float m_fJoinOutside;	// inbound leg and acquisition, never station samples
 	float m_fMaxOutside;	// PATROL: established pattern only
 	float m_fHeldOutside;	// same, only while the side meets the minimum (including edits)
@@ -94,6 +94,14 @@ class R3D_FlightTask
 	bool IsStation()
 	{
 		return m_eTask == R3D_EFlightTask.ORBIT || m_eTask == R3D_EFlightTask.PATROL;
+	}
+
+	float StationAltitude(R3D_FlightProfile profile)
+	{
+		float height = m_fHeight;
+		if (height <= 0)
+			height = profile.m_fHeight;
+		return Math.Max(0, GetGame().GetWorld().GetSurfaceY(m_vPosition[0], m_vPosition[2])) + height;
 	}
 
 	bool StationFits()
@@ -1441,8 +1449,8 @@ class R3D_PlannedFlight
 		{
 			if (task.m_bDone || task.IsGround())
 				continue;
-			bool tight;
-			float speed = R3D_AirAction_Station.SpeedFor(task, m_Profile, m_AP, tight);
+			float minRadius;
+			float speed = R3D_AirAction_Station.SpeedFor(task, m_Profile, m_AP, minRadius);
 			if (task.IsDrop() && task.m_fSpeedKmh <= 0)
 				speed = m_Profile.m_fDropSpeedKmh;
 			// Allow for higher drag above cruise speed. Don't promise savings for flying slowly in turns.
@@ -1463,7 +1471,7 @@ class R3D_PlannedFlight
 			if (!task.IsStation())
 				continue;
 			// Continuous tight turns averaged 38-46% power in the Arland traces.
-			if (tight)
+			if (minRadius > 0 && (task.m_eTask == R3D_EFlightTask.PATROL || task.m_fRadius <= minRadius))
 				rate = FuelRate(Math.Clamp(power + 0.05, 0.38, 1));
 			float remaining = Math.Max(0, task.m_fSeconds - task.m_fStationSeconds);
 			float available = Math.Max(0, (litres - ReturnFuel(homeFrom, departing, fuel.GetTotalMaxFuel())) / rate);

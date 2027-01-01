@@ -119,12 +119,16 @@ pilot returns at the reserve if necessary.
 
 The server shares the settings with other Game Masters. Edits to the active marker keep the time already flown.
 For example, changing 5 minutes to 2 after 90 seconds leaves 30 seconds. If the new time has already elapsed,
-the pilot moves on. Moving the area out from under the aircraft pauses the clock until it reaches the new area.
+the pilot moves on. A course change pauses the clock until the aircraft rejoins the pattern.
 On completion the aircraft continues to its next task or returns automatically. Delete the marker to end the task early.
 
 ### Turns and the boundary
 
-Loiter uses the aircraft's minimum turn radius if the requested circle is too small.
+Loiter circles left, using the aircraft's minimum turn radius if the requested circle is too small.
+Circular Patrol turns right. The pilot approaches along a tangent in the direction of the turn. After a
+resize that puts the aircraft inside the circle, it turns out to meet the new radius. For either circle
+the clock waits for the aircraft to be within 5% of the planned radius and 30 m of the ordered altitude,
+tracking the tangent and banking in the correct direction. Once established, the first turn counts.
 
 Patrol starts turning **before** each inset corner. The pilot allows for true speed at the selected height, the
 aircraft's bank limit, time to roll into the turn and drift during the first diagonal turn. On an 8 km square at
@@ -156,8 +160,8 @@ columns give peak distance outside **on station** for each selected side, rounde
 
 | Aircraft | Calm minimum | GM minimum | 2 km | 4 km | 6 km | 8 km |
 |---|---:|---:|---:|---:|---:|---:|
-| A-10 | 1,744 | 1,855 | 0 | 0 | 0 | 0 |
-| Su-25 | 1,589 | 1,676 | 0 | 0 | 0 | 0 |
+| A-10 | 1,704 | 1,855 | 0 | 0 | 0 | 0 |
+| Su-25 | 1,542 | 1,676 | 0 | 0 | 0 | 0 |
 | C-130J-30 | 2,731 | 2,999 | 365 | 0 | 0 | 0 |
 | C-130J | 2,660 | 2,920 | 330 | 0 | 0 | 0 |
 | An-12B | 2,486 | 2,729 | 243 | 0 | 0 | 0 |
