@@ -12,6 +12,9 @@ class R3D_AirAction_Station : R3D_AirAction
 	protected bool m_bRefresh;
 	protected bool m_bJoining;
 	protected bool m_bCancelled;
+	protected ref R3D_StationPass m_Pass;
+	protected ref array<IEntity> m_aVisited = {};
+	protected float m_fNextSearch = 5;	// in seconds on station
 
 	override string Describe()
 	{
@@ -39,7 +42,7 @@ class R3D_AirAction_Station : R3D_AirAction
 		m_bRefresh = true;
 	}
 
-	protected void SetCourse(R3D_AirMissionRun run)
+	protected void SetCourse(R3D_AirMissionRun run, bool resume = false)
 	{
 		m_bRefresh = false;
 		vector p = m_Task.m_vPosition;
@@ -50,7 +53,7 @@ class R3D_AirAction_Station : R3D_AirAction
 		float size = m_Task.m_fAreaSize;
 		if (m_Task.m_eTask == R3D_EFlightTask.ORBIT)
 			size = m_Task.m_fRadius;
-		if (m_vCentre == p && m_fSpeed == Speed() && m_fSize == size)
+		if (!resume && m_vCentre == p && m_fSpeed == Speed() && m_fSize == size)
 			return;
 		m_vCentre = p;
 		m_fSize = size;
@@ -93,11 +96,52 @@ class R3D_AirAction_Station : R3D_AirAction
 		ap.EngageRoute(points, m_fSpeed, true);
 	}
 
+	protected void Search(R3D_AirMissionRun run)
+	{
+		if (!m_Task.m_bEngage || !m_Profile.CanEngage() || m_Task.m_fStationSeconds < m_fNextSearch)
+			return;
+		m_fNextSearch = m_Task.m_fStationSeconds + 5;
+		R3D_StationPass candidate = new R3D_StationPass();
+		if (!candidate.Find(run, m_Task, m_aVisited))
+			return;
+		m_Pass = candidate;
+		m_Pass.Configure(m_Profile.m_aAttacks[0].m_Attack);
+		m_Pass.Begin(run);
+		m_Task.m_bEngaging = true;
+		m_fNextSearch = m_Task.m_fStationSeconds + 30;
+		run.Log(Describe() + " found a match inside the area");
+	}
+
+	override void Stop(R3D_AirMissionRun run)
+	{
+		if (m_Pass)
+			m_Pass.Stop(run);
+		m_Pass = null;
+		m_Task.m_bEngaging = false;
+	}
+
+	//! Release the action immediately, but let the autopilot finish levelling before ordering a turn.
+	protected bool EndPass(R3D_AirMissionRun run)
+	{
+		if (m_Pass)
+		{
+			m_Pass.Stop(run);
+			m_Pass = null;
+			R3D_AutopilotComponent ap = run.GetAutopilot();
+			if (ap.GetMode() == R3D_EAutopilotMode.AIM && !ap.IsAimPullingOut())
+				ap.SetAimPoint(run.GetAircraft().GetOrigin());
+		}
+		if (run.GetAutopilot().GetMode() == R3D_EAutopilotMode.AIM)
+			return false;
+		m_Task.m_bEngaging = false;
+		return true;
+	}
+
 	//! Deleting, replacing or recalling the active task must not start its old successor.
 	bool Cancel(R3D_AirMissionRun run)
 	{
 		m_bCancelled = true;
-		return true;
+		return EndPass(run);
 	}
 
 	override bool Update(R3D_AirMissionRun run)
@@ -107,6 +151,23 @@ class R3D_AirAction_Station : R3D_AirAction
 		float now = run.Now();
 		float dt = now - m_fLast;
 		m_fLast = now;
+		bool expired = m_Task.m_fStationSeconds >= m_Task.m_fSeconds;
+		if (m_Task.m_bEngaging)
+		{
+			// Check the live marker before each step, including after a move or resize.
+			if (!expired && m_Pass && m_Pass.StillEligible() && !m_Pass.Update(run))
+				return false;
+			if (!EndPass(run))
+				return false;
+			if (!expired)
+			{
+				run.Log(Describe() + " resuming after Engage");
+				SetCourse(run, true);
+				return false;
+			}
+		}
+		if (expired)
+			return Complete(run);
 		if (m_bRefresh)
 			SetCourse(run);
 		float outside = m_Task.Outside(run.GetAircraft().GetOrigin());
@@ -121,9 +182,18 @@ class R3D_AirAction_Station : R3D_AirAction
 		m_Task.m_fStationSeconds += dt;
 		if (m_Task.m_eTask == R3D_EFlightTask.PATROL)
 			m_Task.m_fMaxOutside = Math.Max(m_Task.m_fMaxOutside, outside);
-		if (m_Task.m_fStationSeconds < m_Task.m_fSeconds)
-			return false;
-		run.Log(string.Format("%1 complete, %2 s on station, %3 m maximum outside the patrol area", Describe(), Math.Round(m_Task.m_fStationSeconds), Math.Ceil(m_Task.m_fMaxOutside)));
+		if (m_Task.m_fStationSeconds >= m_Task.m_fSeconds)
+			return Complete(run);
+		if (outside <= 0)
+			Search(run);
+		return false;
+	}
+
+	protected bool Complete(R3D_AirMissionRun run)
+	{
+		run.Log(string.Format("%1 complete, %2 s on station", Describe(), Math.Round(m_Task.m_fStationSeconds)));
+		if (m_Task.m_eTask == R3D_EFlightTask.PATROL)
+			run.Log(string.Format("Patrol maximum outside the square: %1 m", Math.Ceil(m_Task.m_fMaxOutside)));
 		return true;
 	}
 }
