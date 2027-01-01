@@ -92,6 +92,13 @@ class R3D_FlightTask
 		return m_eTask == R3D_EFlightTask.ORBIT || m_eTask == R3D_EFlightTask.PATROL;
 	}
 
+	bool StationFits()
+	{
+		if (m_eTask == R3D_EFlightTask.ORBIT)
+			return R3D_PlannedFlight.InFlightBounds(m_vPosition, m_fRadius);
+		return R3D_PlannedFlight.InFlightBounds(m_vPosition, m_fAreaSize * 0.5);
+	}
+
 	//! Horizontal distance beyond the task boundary, including at a corner.
 	float Outside(vector pos)
 	{
@@ -183,12 +190,34 @@ class R3D_PlannedFlight
 		return flight.Start(playerId, faction);
 	}
 
+	//! The mod accepts movement beyond the map. This limit is separate from
+	//! the map edge, and does not guarantee that a particular leg is reachable.
+	static bool InFlightBounds(vector p, float radius = 0)
+	{
+		vector low, high;
+		GetGame().GetWorld().GetBoundBox(low, high);
+		float room = R3D_NwkPlaneMovementComponent.MAP_MARGIN - radius;
+		return p[0] >= low[0] - room && p[0] <= high[0] + room && p[2] >= low[2] - room && p[2] <= high[2] + room
+			&& p[1] <= R3D_NwkPlaneMovementComponent.MAX_HEIGHT;
+	}
+
+	//! The autopilot needs a second point to fly through the first one.
+	static vector Extension(vector point, vector dir)
+	{
+		float distance = 5000;
+		while (distance > 1 && !InFlightBounds(point + dir * distance))
+			distance *= 0.5;
+		return point + dir * distance;
+	}
+
 	//! Server: an aircraft appears in the air at `from` (off the map, say), does its tasks and leaves the way it came, or
 	//! lands when one of them is PARK. "" when it is on its way, else why not.
 	static string Call(ResourceName prefab, vector from, notnull array<ref R3D_FlightTask> tasks, string faction = "", int loadout = -1, int playerId = 0)
 	{
 		if (!Replication.IsServer())
 			return "Only the server orders flights";
+		if (!InFlightBounds(from))
+			return "The entry is too far outside the map. Move it closer.";
 		Resource res = Resource.Load(prefab);
 		if (tasks.IsEmpty() || !res || !res.IsValid())
 			return "This aircraft cannot be called in";
@@ -847,6 +876,11 @@ class R3D_PlannedFlight
 				from = t.m_vPosition;
 			}
 		}
+		for (int index = 1; index < m_Mission.CountWaypoints(); index++)
+		{
+			if (!InFlightBounds(m_Mission.GetWaypointWorld(index)))
+				return "A flight point is too far outside the map. Move the task closer.";
+		}
 		string parkWhy = SetPark();
 		if (!parkWhy.IsEmpty())
 		{
@@ -1033,6 +1067,8 @@ class R3D_PlannedFlight
 				t.m_fRadius = 2 * m_AP.TurnRadius(m_Profile.m_fSpeedKmh);
 			if (t.m_eTask == R3D_EFlightTask.PATROL && t.m_fAreaSize <= 0)
 				return "Choose a patrol area size";
+			if (!t.StationFits())
+				return "The area extends too far outside the map. Move it closer or reduce its size.";
 			R3D_AirAction_Station station = new R3D_AirAction_Station();
 			station.m_Task = t;
 			station.m_Profile = m_Profile;
@@ -1306,7 +1342,9 @@ class R3D_PlannedFlight
 			}
 		}
 		m_bRecall = false;
-		m_iHomeTries++;
+		// Editing a working return route does not consume a recovery attempt.
+		if (!GetRun() || GetRun().IsOver())
+			m_iHomeTries++;
 		string why = Launch(false);
 		if (why.IsEmpty())
 			SetState(R3D_EFlightState.RETURNING);
@@ -1328,12 +1366,14 @@ class R3D_PlannedFlight
 			return;
 		}
 		R3D_AirMissionRun run = GetRun();
+		if (run && run.DidLeaveMap())
+		{
+			End(R3D_EFlightState.HOME, "");
+			return;
+		}
 		if (!m_Aircraft || !m_AP)
 		{
-			if (run && run.DidLeaveMap())
-				End(R3D_EFlightState.HOME, "");
-			else
-				End(R3D_EFlightState.STOPPED, "The aircraft is gone");
+			End(R3D_EFlightState.STOPPED, "The aircraft is gone");
 			return;
 		}
 		if (run && !run.IsOver())
@@ -1361,9 +1401,9 @@ class R3D_PlannedFlight
 				SetState(R3D_EFlightState.RETURNING);
 			return;
 		}
-		if (run && run.DidLeaveMap())
+		if (m_bFromEntry && (R3D_AirCrew.HasPlayer(m_aCrew) || R3D_AirCrew.HasPlayerAboard(m_Aircraft)))
 		{
-			End(R3D_EFlightState.HOME, "");
+			End(R3D_EFlightState.STOPPED, "A player has joined the flight. The aircraft will stay.");
 			return;
 		}
 		if (IsDestroyed())
@@ -1393,10 +1433,21 @@ class R3D_PlannedFlight
 		}
 		if (airborne && m_iHomeTries < HOME_TRIES)
 		{
+			if (run && run.LegFailed())
+			{
+				Tell("Could not reach the next point. Trying the return route.");
+				ClearTasks(true);
+			}
+			// An entry flight can still leave if its landing cannot be reached.
+			if (m_bFromEntry && !m_bAway && m_iHomeTries == HOME_TRIES - 1)
+			{
+				Tell("Could not land. Returning to the entry side of the map.");
+				ClearTasks();
+			}
 			GoHome();
 			return;
 		}
-		End(R3D_EFlightState.STOPPED, "It could not come back to where it was parked");
+		End(R3D_EFlightState.STOPPED, "The aircraft could not reach its destination.");
 	}
 
 	//! The mission ticks faster than the planner, even on a very short final leg.
@@ -1502,7 +1553,7 @@ class R3D_PlannedFlight
 			Tell(why);
 		SetState(state);
 		// ordered on while it was landing
-		if (state == R3D_EFlightState.HOME && m_Aircraft && CountTasksLeft() > 0)
+		if (state == R3D_EFlightState.HOME && !m_bAway && m_Aircraft && CountTasksLeft() > 0)
 		{
 			why = Start(m_iPlayer, m_sFaction);
 			if (!why.IsEmpty())

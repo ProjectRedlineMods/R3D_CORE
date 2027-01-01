@@ -90,7 +90,7 @@ class R3D_AirAction_Station : R3D_AirAction
 		vector dir = m_vCentre - run.GetAircraft().GetOrigin();
 		dir[1] = 0;
 		dir.Normalize();
-		run.GetAutopilot().EngageRoute({m_vCentre, m_vCentre + dir * 5000}, m_fSpeed);
+		run.GetAutopilot().EngageRoute({m_vCentre, R3D_PlannedFlight.Extension(m_vCentre, dir)}, m_fSpeed);
 	}
 
 	protected void FlyCircuit(R3D_AirMissionRun run)
@@ -180,24 +180,32 @@ class R3D_AirAction_Station : R3D_AirAction
 		float dt = now - m_fLast;
 		m_fLast = now;
 		bool expired = m_Task.m_fStationSeconds >= m_Task.m_fSeconds;
-		if (m_Task.m_bEngaging)
+		bool resume = m_Task.m_bEngaging;
+		if (resume)
 		{
 			// Check the live marker before each step, including after a move or resize.
 			if (!expired && m_Pass && m_Pass.StillEligible() && !m_Pass.Update(run))
 				return false;
 			if (!EndPass(run))
 				return false;
-			if (!expired)
-			{
-				run.Log(Describe() + " resuming after Engage");
-				SetCourse(run, true);
-				return false;
-			}
 		}
 		if (expired)
 			return Complete(run);
-		if (m_bRefresh)
-			SetCourse(run);
+		if (m_bRefresh || resume)
+		{
+			if (!m_Task.StationFits())
+			{
+				m_Task.m_bMissedStation = true;
+				run.Fail("Area outside the flight limits");
+				return true;
+			}
+			SetCourse(run, resume);
+			if (resume)
+			{
+				run.Log(Describe() + " resuming after Engage");
+				return false;
+			}
+		}
 		float outside = m_Task.Outside(run.GetAircraft().GetOrigin());
 		if (m_bJoining)
 		{

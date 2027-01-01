@@ -1449,6 +1449,11 @@ class R3D_AirMissionRun
 	protected bool m_bFlying;		// on the leg to m_iIndex
 	protected bool m_bToStation;
 	protected int m_iLegRoute;
+	protected float m_fBestDistance;
+	protected float m_fProgressUntil;
+	protected bool m_bLegFailed;
+
+	bool LegFailed() { return m_bLegFailed; }
 	protected vector m_vLegDir;
 	ref array<string> m_aFailed = {};
 	bool m_bTaxiFromLanding;	//!< the landing just done is already taxiing on to the next action's node
@@ -1770,10 +1775,31 @@ class R3D_AirMissionRun
 			{
 				gaveUp = Now() > m_fGoBackUntil;
 				if (gaveUp || ahead > GO_BACK * 0.8)
+				{
 					m_bGoingBack = false;
+					m_fProgressUntil = Now() + 240;
+					m_fBestDistance = to.Length();
+				}
 				if (!gaveUp)
 					return;
 				m_iGoneBack = GO_BACK_TRIES;
+			}
+			if (m_Mission.m_Planned)
+			{
+				// Allow a wide initial turn. A stalled route or an orbit around
+				// the extension must eventually hand back to the planner.
+				if (to.Length() < m_fBestDistance - 50)
+				{
+					m_fBestDistance = to.Length();
+					m_fProgressUntil = Now() + 240;
+				}
+				bool missed = IsReturnLeg() && to.Length() > R3D_AirAction_LeaveMap.REACH && m_AP.FinishedRoute(m_iLegRoute);
+				if (gaveUp || missed || Now() > m_fProgressUntil)
+				{
+					m_bLegFailed = true;
+					Finish("Could not reach the next flight point", false);
+					return;
+				}
 			}
 			bool passed = ahead <= DropLead() || gaveUp;
 			// A circuit can begin on the autopilot's arrival, even if it turns short of the line.
@@ -1902,7 +1928,19 @@ class R3D_AirMissionRun
 		vector p = GetWaypointPos(m_iIndex);
 		m_bGoingBack = true;
 		m_fGoBackUntil = Now() + GO_BACK_TIME;
-		m_AP.EngageRoute({p - m_vLegDir * GO_BACK, p, p + m_vLegDir * 5000}, m_fSpeedKmh);
+		vector back = p - m_vLegDir * GO_BACK;
+		if (m_Mission.m_Planned)
+		{
+			if (!R3D_PlannedFlight.InFlightBounds(back))
+			{
+				m_bLegFailed = true;
+				Finish("Retry point outside the flight limits", false);
+				return;
+			}
+			m_AP.EngageRoute({back, p, R3D_PlannedFlight.Extension(p, m_vLegDir)}, m_fSpeedKmh);
+		}
+		else
+			m_AP.EngageRoute({back, p, p + m_vLegDir * 5000}, m_fSpeedKmh);
 		m_iLegRoute = m_AP.GetRouteSequence();
 	}
 
@@ -1925,11 +1963,21 @@ class R3D_AirMissionRun
 			m_vLegDir[1] = 0;
 		}
 		m_vLegDir.Normalize();
+		if (m_Mission.m_Planned && !R3D_PlannedFlight.InFlightBounds(p))
+		{
+			m_bLegFailed = true;
+			Finish("Destination outside the flight limits", false);
+			return;
+		}
+		m_fBestDistance = remaining.Length();
+		m_fProgressUntil = Now() + 240;
 		array<vector> pts = {p};
 		R3D_AirWaypoint waypoint = m_Mission.GetWaypoint(m_iIndex);
 		m_bToStation = waypoint.m_aActions && !waypoint.m_aActions.IsEmpty() && R3D_AirAction_Station.Cast(waypoint.m_aActions[0]);
 		if (!m_bToStation && m_iIndex + 1 < m_Mission.CountWaypoints() && !m_Mission.IsGroundPoint(m_iIndex + 1))
 			pts.Insert(GetWaypointPos(m_iIndex + 1));
+		else if (m_Mission.m_Planned)
+			pts.Insert(R3D_PlannedFlight.Extension(p, m_vLegDir));
 		else
 			pts.Insert(p + m_vLegDir * 5000);	// the autopilot circles the last point of a route well before it
 		m_AP.EngageRoute(pts, m_fSpeedKmh);
