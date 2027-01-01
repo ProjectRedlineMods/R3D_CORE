@@ -38,6 +38,7 @@ class R3D_FlightTask
 	bool m_bEngage;			// opt in on this task only
 	float m_fStationSeconds;	// time already flown on station
 	float m_fMaxOutside;	// PATROL: greatest distance beyond the square, metres
+	bool m_bMissedStation;	// unable to reach a moved or resized area
 	bool m_bEngaging;
 	int m_iPasses;			// ATTACK; 0: as the aircraft's profile has it
 	int m_iAttack;			// ATTACK: which of the profile's attacks
@@ -263,6 +264,8 @@ class R3D_PlannedFlight
 	{
 		if (!task || !m_aTasks.Contains(task))
 			return;
+		if (task.IsStation())
+			CancelStation(task);
 		if (!task.m_bDone)
 			m_bReplan = true;
 		m_aTasks.RemoveItemOrdered(task);
@@ -275,6 +278,7 @@ class R3D_PlannedFlight
 	//! Everything not done yet is called off (it goes on with what is added next, or comes home)
 	void ClearTasks(bool keepGround = false)
 	{
+		CancelStation();
 		array<ref R3D_FlightTask> old = m_aTasks;
 		m_aTasks = {};
 		m_bReplan = true;
@@ -285,6 +289,16 @@ class R3D_PlannedFlight
 			else
 				RemovePoint(t);
 		}
+	}
+
+	//! Stop the action as soon as the order is removed. CanTurn waits for the pilot before replanning.
+	protected void CancelStation(R3D_FlightTask task = null)
+	{
+		R3D_AirMissionRun run = GetRun();
+		if (!run || !run.GetStation() || !m_Aircraft || !m_AP)
+			return;
+		if (!task || run.GetStation().m_Task == task)
+			run.GetStation().Cancel(run);
 	}
 
 	protected static void RemovePoint(notnull R3D_FlightTask t)
@@ -797,10 +811,14 @@ class R3D_PlannedFlight
 		float altitude = Ground(p) + height;
 		if (t.IsStation())
 		{
+			if (t.m_eTask == R3D_EFlightTask.ORBIT && t.m_fRadius <= 0)
+				t.m_fRadius = 2 * m_AP.TurnRadius(m_Profile.m_fSpeedKmh);
+			if (t.m_eTask == R3D_EFlightTask.PATROL && t.m_fAreaSize <= 0)
+				return "Choose a patrol area size";
 			R3D_AirAction_Station station = new R3D_AirAction_Station();
 			station.m_Task = t;
 			station.m_Profile = m_Profile;
-			AddPoint(station.Describe(), p, altitude, station.Speed()).m_aActions.Insert(station);
+			AddPoint(station.Describe(), p, altitude, station.Speed(m_AP)).m_aActions.Insert(station);
 			return "";
 		}
 		switch (t.m_eTask)
@@ -1091,7 +1109,9 @@ class R3D_PlannedFlight
 			if (t.m_bDone || t.m_iLastWaypoint <= 0 || waypoint <= t.m_iLastWaypoint)
 				continue;
 			t.m_bDone = true;
-			if (t.m_eTask == R3D_EFlightTask.PATROL)
+			if (t.m_bMissedStation)
+				Tell("Could not reach the marked area. The pilot continued to the next point.");
+			else if (t.m_eTask == R3D_EFlightTask.PATROL)
 				Tell(string.Format("Patrol complete. Farthest outside the area: %1 m", Math.Ceil(t.m_fMaxOutside)));
 			if (t.m_eTask == R3D_EFlightTask.DROP_TROOPS && GetRun())
 			{

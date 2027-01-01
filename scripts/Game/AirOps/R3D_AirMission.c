@@ -1443,6 +1443,7 @@ class R3D_AirMissionRun
 	protected int m_iAction = -1;
 	protected ref R3D_AirAction m_Active;	// begun and not finished yet
 	protected bool m_bFlying;		// on the leg to m_iIndex
+	protected bool m_bToStation;
 	protected vector m_vLegDir;
 	ref array<string> m_aFailed = {};
 	bool m_bTaxiFromLanding;	//!< the landing just done is already taxiing on to the next action's node
@@ -1769,6 +1770,9 @@ class R3D_AirMissionRun
 				m_iGoneBack = GO_BACK_TRIES;
 			}
 			bool passed = ahead <= DropLead() || gaveUp;
+			// A circuit can begin on the autopilot's arrival, even if it turns short of the line.
+			if (m_bToStation && m_AP.GetRouteIndex() > 0)
+				passed = true;
 			if (!passed && to.Length() > 40 && (m_AP.GetMode() == R3D_EAutopilotMode.ROUTE || m_AP.GetMode() == R3D_EAutopilotMode.ORBIT))
 				return;
 			// a drop belongs over the waypoint: too far beside it, round again, then without the drop
@@ -1907,7 +1911,9 @@ class R3D_AirMissionRun
 		}
 		m_vLegDir.Normalize();
 		array<vector> pts = {p};
-		if (m_iIndex + 1 < m_Mission.CountWaypoints() && !m_Mission.IsGroundPoint(m_iIndex + 1))
+		R3D_AirWaypoint waypoint = m_Mission.GetWaypoint(m_iIndex);
+		m_bToStation = waypoint.m_aActions && !waypoint.m_aActions.IsEmpty() && R3D_AirAction_Station.Cast(waypoint.m_aActions[0]);
+		if (!m_bToStation && m_iIndex + 1 < m_Mission.CountWaypoints() && !m_Mission.IsGroundPoint(m_iIndex + 1))
 			pts.Insert(GetWaypointPos(m_iIndex + 1));
 		else
 			pts.Insert(p + m_vLegDir * 5000);	// the autopilot circles the last point of a route well before it

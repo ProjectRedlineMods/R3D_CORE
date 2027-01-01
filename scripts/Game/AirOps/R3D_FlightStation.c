@@ -6,9 +6,11 @@ class R3D_AirAction_Station : R3D_AirAction
 	R3D_FlightProfile m_Profile;
 
 	protected vector m_vCentre;
+	protected float m_fRequestedSpeed;
 	protected float m_fSpeed;
 	protected float m_fSize;
 	protected float m_fLast;
+	protected float m_fJoinUntil;
 	protected bool m_bRefresh;
 	protected bool m_bJoining;
 	protected bool m_bCancelled;
@@ -23,11 +25,20 @@ class R3D_AirAction_Station : R3D_AirAction
 		return "Patrol";
 	}
 
-	float Speed()
+	//! Leave room for a turn in a small patrol square even when a higher speed was requested.
+	float Speed(R3D_AutopilotComponent ap)
 	{
-		if (m_Task.m_fSpeedKmh > 0)
-			return m_Task.m_fSpeedKmh;
-		return m_Profile.m_fSpeedKmh;
+		float speed = m_Task.m_fSpeedKmh;
+		if (speed <= 0)
+			speed = m_Profile.m_fSpeedKmh;
+		if (m_Task.m_eTask == R3D_EFlightTask.PATROL)
+		{
+			float radius = ap.TurnRadius(speed / ap.EasFactor());
+			float limit = m_Task.m_fAreaSize * 0.32;
+			if (radius > limit)
+				speed *= Math.Sqrt(limit / radius);
+		}
+		return speed;
 	}
 
 	override void Begin(R3D_AirMissionRun run)
@@ -53,16 +64,33 @@ class R3D_AirAction_Station : R3D_AirAction
 		float size = m_Task.m_fAreaSize;
 		if (m_Task.m_eTask == R3D_EFlightTask.ORBIT)
 			size = m_Task.m_fRadius;
-		if (!resume && m_vCentre == p && m_fSpeed == Speed() && m_fSize == size)
+		bool moved = vector.DistanceXZ(m_vCentre, p) > 0 || m_fSize != size;
+		if (!resume && !moved && m_vCentre[1] == p[1] && m_fRequestedSpeed == m_Task.m_fSpeedKmh)
 			return;
 		m_vCentre = p;
 		m_fSize = size;
-		m_fSpeed = Speed();
-		m_bJoining = m_Task.Outside(run.GetAircraft().GetOrigin()) > 0;
+		m_fRequestedSpeed = m_Task.m_fSpeedKmh;
+		m_fSpeed = Speed(run.GetAutopilot());
+		run.m_fSpeedKmh = m_fSpeed;
+		if (moved || resume)
+			m_bJoining = m_Task.Outside(run.GetAircraft().GetOrigin()) > 0;
 		if (m_bJoining)
-			run.GetAutopilot().EngageRoute({p}, m_fSpeed);
+		{
+			float distance = vector.DistanceXZ(run.GetAircraft().GetOrigin(), p);
+			m_fJoinUntil = run.Now() + 240 + distance / Math.Max(m_fSpeed / 3.6, 1);
+			Join(run);
+		}
 		else
 			FlyCircuit(run);
+	}
+
+	//! Fly through the centre. With a single point the autopilot may start orbiting outside the area.
+	protected void Join(R3D_AirMissionRun run)
+	{
+		vector dir = m_vCentre - run.GetAircraft().GetOrigin();
+		dir[1] = 0;
+		dir.Normalize();
+		run.GetAutopilot().EngageRoute({m_vCentre, m_vCentre + dir * 5000}, m_fSpeed);
 	}
 
 	protected void FlyCircuit(R3D_AirMissionRun run)
@@ -175,7 +203,18 @@ class R3D_AirAction_Station : R3D_AirAction
 		{
 			// Transit to a moved marker is not time on station.
 			if (outside > 0)
+			{
+				if (now >= m_fJoinUntil)
+				{
+					m_Task.m_bMissedStation = true;
+					run.m_fSpeedKmh = m_Profile.m_fSpeedKmh;
+					run.Fail(Describe() + " could not reach the marked area");
+					return true;
+				}
+				if (run.GetAutopilot().GetMode() == R3D_EAutopilotMode.ORBIT)
+					Join(run);
 				return false;
+			}
 			FlyCircuit(run);
 			dt = 0;
 		}
@@ -191,6 +230,7 @@ class R3D_AirAction_Station : R3D_AirAction
 
 	protected bool Complete(R3D_AirMissionRun run)
 	{
+		run.m_fSpeedKmh = m_Profile.m_fSpeedKmh;
 		run.Log(string.Format("%1 complete, %2 s on station", Describe(), Math.Round(m_Task.m_fStationSeconds)));
 		if (m_Task.m_eTask == R3D_EFlightTask.PATROL)
 			run.Log(string.Format("Patrol maximum outside the square: %1 m", Math.Ceil(m_Task.m_fMaxOutside)));
