@@ -432,7 +432,7 @@ class R3D_AirfieldData
 		float bestCost = 1e12;
 		for (int e = 0; e < count; e++)
 		{
-			if (!onRunway[e])
+			if (!onRunway[e] || m_aTaxiNodes[e].m_bPlace)
 				continue;
 			float along;
 			runway.ToRunway(m_aTaxiNodes[e].m_vPosition, along, right);
@@ -440,7 +440,7 @@ class R3D_AirfieldData
 				continue;
 			for (int f = 0; f < count; f++)
 			{
-				if (onRunway[f] || dist[f] >= 1e12 || !Linked(e, f) || !LinkFits(e, f, span))
+				if ((m_aTaxiNodes[f].m_bPlace && f != target) || onRunway[f] || dist[f] >= 1e12 || !Linked(e, f) || !LinkFits(e, f, span))
 					continue;
 				vector leg = m_aTaxiNodes[f].m_vPosition - m_aTaxiNodes[e].m_vPosition;
 				leg[1] = 0;
@@ -846,7 +846,7 @@ class R3D_AirfieldData
 		foreach (int i, R3D_AirfieldTaxiNode n : m_aTaxiNodes)
 		{
 			float d = vector.DistanceXZ(n.m_vPosition, from);
-			if (d < atDist)
+			if (d < atDist && (!n.m_bPlace || n.m_sName == targetNode))
 			{
 				atDist = d;
 				at = i;
@@ -957,7 +957,7 @@ class R3D_AirfieldData
 		array<bool> taken = {};
 		for (int tn = 0; tn < count; tn++)
 		{
-			taken.Insert(m_aTaxiNodes[tn].m_bPlace && tn != target && vector.DistanceXZ(m_aTaxiNodes[tn].m_vPosition, from) > 15);
+			taken.Insert(m_aTaxiNodes[tn].m_bPlace && tn != target);
 			if (taken[tn])
 				dist[tn] = 1e12;
 		}
@@ -993,7 +993,7 @@ class R3D_AirfieldData
 		{
 			for (int an = 0; an < count; an++)
 			{
-				if (vector.DistanceXZ(m_aTaxiNodes[an].m_vPosition, from) <= nearestAny)
+				if (!taken[an] && vector.DistanceXZ(m_aTaxiNodes[an].m_vPosition, from) <= nearestAny)
 					at0 = an;
 			}
 		}
