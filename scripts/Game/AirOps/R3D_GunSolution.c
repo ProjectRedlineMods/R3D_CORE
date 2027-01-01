@@ -145,6 +145,38 @@ class R3D_GunImpactTracker
 		Stop();
 	}
 
+	//! A rack-fired round can name the mission aircraft instead of the AI
+	//! pilot. The engine cannot use a vehicle as a character instigator.
+	//! Repair only that aircraft's fallback, including its collision trigger.
+	protected void RestorePilotCredit(IEntity projectile, ShellMoveComponent shell)
+	{
+		Instigator source = shell.GetInstigator();
+		if (!source || source.GetInstigatorType() != InstigatorType.INSTIGATOR_OTHER || source.GetInstigatorEntity() != m_Aircraft)
+			return;
+
+		Vehicle aircraft = Vehicle.Cast(m_Aircraft);
+		if (!aircraft)
+			return;
+		IEntity pilot = aircraft.GetPilot();
+		if (!pilot)
+			return;
+		Instigator pilotCredit = Instigator.CreateInstigator(pilot);
+		if (!pilotCredit || pilotCredit.GetInstigatorType() != InstigatorType.INSTIGATOR_AI)
+			return;
+
+		array<Managed> parts = {};
+		projectile.FindComponents(BaseProjectileComponent, parts);
+		foreach (Managed entry : parts)
+		{
+			BaseProjectileComponent part = BaseProjectileComponent.Cast(entry);
+			if (!part)
+				continue;
+			Instigator owner = part.GetInstigator();
+			if (owner && owner.GetInstigatorType() == InstigatorType.INSTIGATOR_OTHER && owner.GetInstigatorEntity() == m_Aircraft)
+				owner.SetInstigator(pilot);
+		}
+	}
+
 	protected bool OnRound(IEntity e)
 	{
 		if (!e || m_aSeen.Find(e) >= 0)
@@ -154,7 +186,10 @@ class R3D_GunImpactTracker
 			return true;
 		// Dedicated servers can skip muzzle effects. Credit the pilot's own rounds before impact sampling.
 		if (m_Run)
+		{
+			RestorePilotCredit(e, shell);
 			m_Run.CreditGunRound(e, shell);
+		}
 		// this gun's: just out of the muzzle, ahead of the aircraft (not incoming fire or another aircraft's rounds)
 		vector mp, md;
 		if (!R3D_GunSolution.Muzzle(m_Aircraft, mp, md) || vector.Distance(e.GetOrigin(), mp) > 90 || vector.Dot(e.GetOrigin() - mp, md) < 0)
