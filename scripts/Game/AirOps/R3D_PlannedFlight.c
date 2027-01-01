@@ -1138,7 +1138,7 @@ class R3D_PlannedFlight
 	protected bool CanTurn(notnull R3D_AirMissionRun run)
 	{
 		// The load has already left. Finish the ramp and flap actions before replacing this route.
-		if (m_aDropExits.Contains(run.GetIndex()))
+		if (run.ReleasingLoad() || m_aDropExits.Contains(run.GetIndex()))
 			return false;
 		R3D_AirAction_Station station = run.GetStation();
 		if (station)

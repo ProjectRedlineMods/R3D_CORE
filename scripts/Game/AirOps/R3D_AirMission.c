@@ -88,6 +88,8 @@ class R3D_AirAction_SetFlaps : R3D_AirAction
 
 	override void Begin(R3D_AirMissionRun run)
 	{
+		if (run.GetMission().m_Planned)
+			run.m_bDropPrepared = m_fLever > 0;
 		if (run.GetInput())
 			run.GetInput().SetPilotFlaps(m_fLever);
 	}
@@ -1460,6 +1462,7 @@ class R3D_AirMissionRun
 	protected float m_fStartedAt;
 	float m_fSpeedKmh;
 	IEntity m_Dropped;
+	bool m_bDropPrepared;	// GM run-in through the end of Clear
 
 	R3D_AirMissionEntity GetMission() { return m_Mission; }
 	IEntity GetAircraft() { return m_Aircraft; }
@@ -1974,12 +1977,27 @@ class R3D_AirMissionRun
 		m_bKeep = false;
 	}
 
+	bool ReleasingLoad()
+	{
+		return (m_Active && m_Active.IsDrop()) || (m_Drop && (m_Drop.IsDropping() || m_Drop.IsCargoLeaving()));
+	}
+
 	//! The mission is over: the aircraft and crew are removed when `remove`
 	void Finish(string why, bool remove)
 	{
 		if (m_bOver)
 			return;
 		m_bOver = true;
+		if (m_bDropPrepared && m_Aircraft)
+		{
+			if (m_Drop)
+				m_Drop.SetJumpLight(R3D_EJumpLight.OFF);
+			if (m_Ramp)
+				m_Ramp.SetStateByName(m_Def.m_sRampClosedState);
+			if (m_Input)
+				m_Input.SetPilotFlaps(0);
+			m_bDropPrepared = false;
+		}
 		if (m_Active)
 			m_Active.Stop(this);
 		m_Active = null;
