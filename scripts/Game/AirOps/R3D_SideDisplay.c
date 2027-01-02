@@ -328,16 +328,19 @@ class R3D_SideCanvas
 			coords[i] = m_fX + coords[i] * m_fScale;
 			coords[i + 1] = m_fY + coords[i + 1] * m_fScale;
 		}
+		width = Math.Max(1, width * m_fScale);
+		if (edge)	// a wider dark line below: the outline of a LineDrawCommand hides the line itself on a screen texture
+			Stroke(coords, m_iDark, width + 2 * Math.Max(1, m_fScale), closed);
+		Stroke(coords, color, width, closed);
+	}
+
+	protected void Stroke(array<float> coords, int color, float width, bool closed)
+	{
 		LineDrawCommand pen = new LineDrawCommand();
 		pen.m_Vertices = coords;
 		pen.m_iColor = color;
-		pen.m_fWidth = Math.Max(1, width * m_fScale);
+		pen.m_fWidth = width;
 		pen.m_bShouldEnclose = closed;
-		if (edge)
-		{
-			pen.m_fOutlineWidth = Math.Max(1, m_fScale);
-			pen.m_iOutlineColor = m_iDark;
-		}
 		m_aInk.Insert(pen);
 	}
 
@@ -542,6 +545,10 @@ class R3D_SideScope : R3D_SideCanvas
 class R3D_SideAux : R3D_SideCanvas
 {
 	protected static const ResourceName MAP_LAYOUT = "{0651202E9F2646DE}UI/layouts/Map/Map.layout";
+	protected static const float MAP_TOP = 48;		// the map shows between the two bars
+	protected static const float MAP_BOTTOM = 464;
+	protected static const float MAP_LEAST = 750;	// metres it has to hold, however close the target is
+	protected static const float MAP_MOST = 0.6;	// of the terrain's shorter side, so never all of it
 	protected CanvasWidget m_wMap;
 	protected bool m_bMapOpen;
 
@@ -658,96 +665,134 @@ class R3D_SideAux : R3D_SideCanvas
 		Split(station, 481);
 	}
 
+	//! The map fills the page from edge to edge and is always only a part of the terrain. It holds the orbit's centre,
+	//! or what the operator aims at, and the aircraft if there is room; what is beyond its edge gets an arrow there.
 	protected void Navigation(R3D_SideStationComponent station)
 	{
 		IEntity plane = station.GetOwner();
 		vector position = plane.GetOrigin();
 		float radius = station.Radius();
-		vector centre = position;
+		vector target = position;
 		if (radius > 0)
-			centre = station.Orbit();
-		float extent = Math.Max(500, Math.Max(radius, vector.DistanceXZ(position, centre)));
-		for (int i = 0; i < 2; i++)
-		{
-			vector point = station.Aim(i);
-			if (station.Manned(i) && point != vector.Zero)
-				extent = Math.Max(extent, vector.DistanceXZ(point, centre));
-		}
-		float scale = 157.0 / (Math.Ceil(extent / 100) * 100);
+			target = station.Orbit();
+		else if (station.Aim(station.Seat()) != vector.Zero)
+			target = station.Aim(station.Seat());
+		float span = Math.Max(MAP_LEAST, Math.Max(radius, vector.DistanceXZ(position, target)));
+		float across = Math.Ceil(span / 250) * 250 * 1.1 * 904 / (MAP_BOTTOM - MAP_TOP);
 		SCR_MapEntity atlas = SCR_MapEntity.GetMapInstance();
+		if (atlas)
+			atlas.R3D_KeepOnTerrain(target, across, 512.0 / 904, MAP_MOST);	// the width first: it limits how far the middle goes
+		vector middle = target;
+		float reach = across * 0.4;
+		middle[0] = middle[0] + Math.Clamp((position[0] - target[0]) * 0.5, -reach, reach);
+		reach *= (MAP_BOTTOM - MAP_TOP) / 904;
+		middle[2] = middle[2] + Math.Clamp((position[2] - target[2]) * 0.5, -reach, reach);
+		if (atlas)
+			middle = atlas.R3D_KeepOnTerrain(middle, across, 512.0 / 904, MAP_MOST);
+		float scale = 904.0 / across;
 		m_bMapOpen = m_wMap && atlas && atlas.R3D_OpenCockpit(plane);
 		if (m_wMap)
 			m_wMap.SetVisible(m_bMapOpen);
 		if (m_bMapOpen)
-			atlas.R3D_ShowCockpit(m_wMap, centre, 904.0 / scale);
+			atlas.R3D_ShowCockpit(m_wMap, middle, across);
 		Rect(0, 0, 904, 512, ColorOf(8, 21, 21, 222));
-		Rect(0, 0, 904, 48, m_iDark);
-		Rect(0, 464, 904, 48, m_iDark);
-		Label(27, 24, "NAV", m_iWhite, 21);
-		Label(877, 24, "NORTH UP", m_iMuted, 18, 1);
+
 		if (radius > 0)
 		{
-			Label(452, 24, "LEFT ORBIT", m_iGreen, 19, 0.5);
-			Label(28, 90, "RADIUS", m_iMuted, 16);
-			Label(28, 117, Math.Round(radius).ToString() + " M", m_iWhite);
+			float cx = 452 + (target[0] - middle[0]) * scale;
+			float cy = 256 - (target[2] - middle[2]) * scale;
 			array<float> ring = {};
 			for (int j = 0; j < 72; j++)
 			{
 				float a = j * Math.PI2 / 72;
-				ring.Insert(452 + Math.Sin(a) * scale * radius);
-				ring.Insert(256 - Math.Cos(a) * scale * radius);
+				ring.Insert(cx + Math.Sin(a) * scale * radius);
+				ring.Insert(cy - Math.Cos(a) * scale * radius);
 			}
 			Line(ring, m_iGreen, 2, true, true);
-			Line({442, 256, 462, 256}, m_iWhite);
-			Line({452, 246, 452, 266}, m_iWhite);
+			Line({cx - 10, cy, cx + 10, cy}, m_iWhite);
+			Line({cx, cy - 10, cx, cy + 10}, m_iWhite);
 		}
-		else
-			Label(452, 24, "AIRCRAFT CENTRED", m_iGreen, 19, 0.5);
-		for (int mark = 0; mark < 36; mark++)
-		{
-			float bearing = mark * Math.PI2 / 36;
-			float u = Math.Sin(bearing);
-			float v = -Math.Cos(bearing);
-			int inner = 174;
-			if (mark % 9 == 0)
-				inner = 167;
-			Line({452 + u * inner, 256 + v * inner, 452 + u * 180, 256 + v * 180}, m_iMuted, 1);
-		}
-		Label(452, 62, "N", m_iWhite, 16, 0.5);
-		Label(452, 450, "S", m_iWhite, 16, 0.5);
-		Label(646, 256, "E", m_iWhite, 16, 0.5);
-		Label(258, 256, "W", m_iWhite, 16, 0.5);
 
-		float x = 452 + (position[0] - centre[0]) * scale;
-		float y = 256 - (position[2] - centre[2]) * scale;
+		float ox = 452 + (target[0] - middle[0]) * scale;
+		float oy = 256 - (target[2] - middle[2]) * scale;
+		float x = 452 + (position[0] - middle[0]) * scale;
+		float y = 256 - (position[2] - middle[2]) * scale;
 		vector nose = plane.GetTransformAxis(2);
 		float yaw = Math.Atan2(nose[0], nose[2]);
 		float dx = Math.Sin(yaw);
 		float dy = -Math.Cos(yaw);
-		Line({x + 17 * dx, y + 17 * dy, x - 11 * dx - 10 * dy, y - 11 * dy + 10 * dx, x - 5 * dx, y - 5 * dy, x - 11 * dx + 10 * dy, y - 11 * dy - 10 * dx}, m_iWhite, 2.4, true, true);
+		if (OnMap(x, y))
+			Line({x + 17 * dx, y + 17 * dy, x - 11 * dx - 10 * dy, y - 11 * dy + 10 * dx, x - 5 * dx, y - 5 * dy, x - 11 * dx + 10 * dy, y - 11 * dy - 10 * dx}, m_iWhite, 2.4, true, true);
+		else
+			Edge(ox, oy, x, y, m_iWhite, "AIRCRAFT");
 		for (int seat = 0; seat < 2; seat++)
 		{
-			vector target = station.Aim(seat);
-			if (!station.Manned(seat) || target == vector.Zero)
+			vector point = station.Aim(seat);
+			if (!station.Manned(seat) || point == vector.Zero)
 				continue;
-			float tx = 452 + (target[0] - centre[0]) * scale;
-			float ty = 256 - (target[2] - centre[2]) * scale;
+			float tx = 452 + (point[0] - middle[0]) * scale;
+			float ty = 256 - (point[2] - middle[2]) * scale;
 			int tint = m_iWhite;
 			if (seat == station.Seat())
 				tint = m_iGreen;
-			float offset = seat * 2 - 1;
 			Line({x, y, tx, ty}, tint, 1);
+			if (!OnMap(tx, ty))
+			{
+				Edge(ox, oy, tx, ty, tint, station.SensorName(seat));
+				continue;
+			}
+			float offset = seat * 2 - 1;
 			float r = 6 + 4 * seat;
 			Line({tx - r, ty - r, tx + r, ty - r, tx + r, ty + r, tx - r, ty + r}, tint, 1.5, true, true);
 			Label(tx + 42 * offset, ty + 21 * offset, station.SensorName(seat), tint, 17, 0.5);
 		}
 
+		int bar = ColorOf(8, 15, 15);
+		Rect(0, 0, 904, MAP_TOP, bar);
+		Rect(0, MAP_BOTTOM, 904, 512 - MAP_BOTTOM, bar);
+		Label(27, 24, "NAV", m_iWhite, 21);
+		Label(877, 24, "NORTH UP", m_iMuted, 18, 1);
+		if (radius > 0)
+			Label(452, 24, "LEFT ORBIT   " + Math.Round(radius).ToString() + " M", m_iGreen, 19, 0.5);
+		else
+			Label(452, 24, "NO ORBIT", m_iGreen, 19, 0.5);
 		float metres = 1000;
 		while (metres * scale > 182)
 			metres *= 0.5;
 		float end = 28 + metres * scale;
-		Line({28, 433, 28, 441, end, 441, end, 433}, m_iWhite);
-		Label(28, 488, Math.Round(metres).ToString() + " M", m_iWhite, 17);
+		Line({28, 484, 28, 492, end, 492, end, 484}, m_iWhite);
+		Label(end + 16, 488, Math.Round(metres).ToString() + " M", m_iWhite, 17);
 		Label(876, 488, "HDG  " + Heading(yaw * Math.RAD2DEG), m_iGreen, 17, 1);
+	}
+
+	protected bool OnMap(float x, float y)
+	{
+		return x > 12 && x < 892 && y > MAP_TOP + 12 && y < MAP_BOTTOM - 12;
+	}
+
+	//! Arrow at the edge of the map towards a place beyond it, on the line to it from a place on the map
+	protected void Edge(float fromX, float fromY, float x, float y, int tint, string name)
+	{
+		float dx = x - fromX;
+		float dy = y - fromY;
+		float length = Math.Sqrt(dx * dx + dy * dy);
+		if (length < 1)
+			return;
+		float part = 1;
+		if (dx != 0)
+			part = Math.Min(part, (Math.Clamp(x, 22, 882) - fromX) / dx);
+		if (dy != 0)
+			part = Math.Min(part, (Math.Clamp(y, MAP_TOP + 22, MAP_BOTTOM - 22) - fromY) / dy);
+		if (part < 0)
+			return;
+		x = fromX + dx * part;
+		y = fromY + dy * part;
+		dx /= length;
+		dy /= length;
+		Line({x + 15 * dx, y + 15 * dy, x - 13 * dx - 9 * dy, y - 13 * dy + 9 * dx, x - 7 * dx, y - 7 * dy, x - 13 * dx + 9 * dy, y - 13 * dy - 9 * dx}, tint, 2, true, true);
+		float side = 1;
+		if (x > 452)
+			side = -1;
+		Label(x + side * (26 + name.Length() * 5), y, name, tint, 17, 0.5);
 	}
 }
