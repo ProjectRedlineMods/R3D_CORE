@@ -117,6 +117,22 @@ modded class SCR_MapEntity
 		SetFrame(middle - half, middle + half);
 	}
 
+	//! The same view moved and, where it has to be, narrowed, so that it shows nothing outside the terrain.
+	//! across: metres from the left edge to the right, never more than most (0 to 1) of the terrain's shorter side.
+	//! shape: height of the view by its width, up to 1
+	vector R3D_KeepOnTerrain(vector middle, inout float across, float shape, float most)
+	{
+		vector kept = middle;
+		if (m_iMapSizeX <= 0 || m_iMapSizeY <= 0)
+			return kept;
+		across = Math.Min(across, Math.Min(m_iMapSizeX, m_iMapSizeY) * most);
+		float half = across * 0.5;
+		kept[0] = Math.Clamp(middle[0], m_iMapOffsetX + half, m_iMapOffsetX + m_iMapSizeX - half);
+		half *= shape;
+		kept[2] = Math.Clamp(middle[2], m_iMapOffsetY + half, m_iMapOffsetY + m_iMapSizeY - half);
+		return kept;
+	}
+
 	vector R3D_GetMapSize()
 	{
 		return Vector(m_iMapSizeX, m_iMapSizeY, 0);
