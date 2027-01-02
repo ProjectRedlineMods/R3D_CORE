@@ -332,9 +332,16 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 			m_Target = Acquire(run, p);
 		if (m_Target)
 			p = TargetPoint(m_Target);
+		// A planned point (including the fallback when no entity matches) has one reference
+		// for all passes. Do not transfer its correction to or from a tracked entity.
+		bool pointGun = m_bGivenTarget && !m_bRadio && !m_Target && m_eWeapon == R3D_EAirAttackWeapon.TRIGGER_HELD
+			&& m_fGunSpeed > 0 && !R3D_TestSwitch.IsOn("r3dCasNoGunsight");
+		if (pointGun != m_bPointGun)
+			m_vPassCorr = vector.Zero;
+		m_bPointGun = pointGun;
 		m_vAim = GroundAim(world, p);
 		m_vSpread = vector.Zero;
-		if (m_fSpread > 0 && (!m_bRadio || m_fRadioHalfWidth <= 0))
+		if (!m_bPointGun && m_fSpread > 0 && (!m_bRadio || m_fRadioHalfWidth <= 0))
 		{
 			float ang = Math.RandomFloat(0, Math.PI2);
 			float r = m_fSpread * Math.Sqrt(Math.RandomFloat01());
@@ -417,6 +424,24 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 		m_ePhase = R3D_EAirAttackPhase.AIM;
 	}
 
+	//! Optional comparison with the pass report, in the same signed axes.
+	protected void LogPointAim(R3D_AirMissionRun run, vector correction)
+	{
+		IEntity aircraft = run.GetAircraft();
+		ADM_FixedWingSimulation sim = ADM_FixedWingSimulation.Cast(aircraft.FindComponent(ADM_FixedWingSimulation));
+		vector wind = vector.Zero;
+		if (sim)
+			wind = sim.GetWindVector();
+		BaseWorld world = aircraft.GetWorld();
+		vector right = AttackRight();
+		vector a = m_vAim - right * 10;
+		vector b = m_vAim + right * 10;
+		float rise = world.GetSurfaceY(b[0], b[2]) - world.GetSurfaceY(a[0], a[2]);
+		run.Log(string.Format("Attack point %1: predicted along/right %2/%3 m, pass %4/%5 m, trim %6/%7 m, wind %8 m/s, ground rise over 20 m right %9 m",
+			m_vAim, vector.Dot(m_vMissDbg, m_vDir), vector.Dot(m_vMissDbg, right), vector.Dot(m_vPassCorr, m_vDir), vector.Dot(m_vPassCorr, right),
+			vector.Dot(correction, m_vDir), vector.Dot(correction, right), wind, rise));
+	}
+
 	//! True when the action is done
 	protected bool UpdateAim(R3D_AirMissionRun run, R3D_AutopilotComponent ap)
 	{
@@ -425,7 +450,8 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 		bool hitBefore = m_bHitKnown;
 		vector hitWas = m_vHit;
 		float now = run.Now();
-		float miss = NoseMiss(run.GetAircraft(), Math.Clamp(now - m_fLastAimUpdate, 0, 0.5));
+		vector sideTrim;
+		float miss = NoseMiss(run.GetAircraft(), Math.Clamp(now - m_fLastAimUpdate, 0, 0.5), sideTrim);
 		m_fLastAimUpdate = now;
 		float slant = vector.Distance(run.GetAircraft().GetOrigin(), m_vAim);
 		vector correction = vector.Zero;
@@ -435,7 +461,7 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 			correction = m_vBias * slant;
 		}
 		else if (!m_bRadio)
-			correction = m_vGunTrim;
+			correction = m_vGunTrim + sideTrim;
 		ap.SetAimPoint(NoseOnAim(run.GetAircraft()) + correction);
 		bool aiming = ap.GetMode() == R3D_EAutopilotMode.AIM && !ap.IsAimPullingOut();
 		if (!aiming)
@@ -450,9 +476,9 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 				if (m_iPass + 1 < m_iPasses && m_Impacts.m_iLastCount >= 8 && !R3D_TestSwitch.IsOn("r3dCasNoWalk"))
 				{
 					vector missMedian = m_Impacts.m_vLastMedian;
-					// The initial approach has a different turn-in. Learn its range error, but
-					// learn lateral trim only between passes flown around the same racetrack.
-					if (m_iPass == 0)
+					// A fixed planned point can use both axes from the first pass. Other
+					// missions still wait for the repeated approach to learn across the line.
+					if (m_iPass == 0 && !m_bPointGun)
 						missMedian = m_vDir * vector.Dot(missMedian, m_vDir);
 					m_vPassCorr = m_vPassCorr - missMedian * 0.8;
 					if (m_vPassCorr.Length() > 40)
@@ -511,11 +537,18 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 			vector vn = v.Normalized();
 			float dPitch = (Math.Asin(nose[1]) - Math.Asin(vn[1])) * Math.RAD2DEG;
 			float dYaw = SCR_Math.DeltaAngle(vn.ToYaw(), nose.ToYaw());
+			if (m_bPointGun)
+				dYaw = SCR_Math.FixAngle(nose.ToYaw() - vn.ToYaw(), 180);	// DeltaAngle loses the sign
 			string source = "nose line";
 			if (m_bGunAimed)
 				source = "predicted impact";
 			string missText = string.Format("%1 miss %2 m", source, Math.Round(miss));
 			run.Log(string.Format("Attack aim: slant %1 m, path off %2 deg, nose %3 deg up / %4 deg right of the path, %5, aimed %6, rounds predicted %7, steering correction %8 m, %9", Math.Round(slant), off, dPitch, dYaw, missText, ap.IsAimed(m_fAimTolerance), m_bGunAimed, Math.Round(correction.Length()), m_vMissDbg));
+			if (m_bPointGun && m_bGunAimed && R3D_TestSwitch.IsOn("r3dApAimDebug"))
+			{
+				m_fNextDebug = now + 1;
+				LogPointAim(run, correction);
+			}
 		}
 		if (UpdateMissile(run, slant))
 			return false;	// the missile has the trigger this moment
@@ -527,6 +560,10 @@ class R3D_AirAction_Attack : R3D_AirAttackRelease
 			float radius = m_fFireRadius;
 			if (m_bGunAimed)
 				radius = Math.Min(radius, m_fGunFireRadius);	// the predicted impact is much closer to where the rounds go
+			// A minimum burst can use all that is left on a later pass. Wait for a
+			// closer first sample, then keep the configured continuation window.
+			if (m_bPointGun && m_bGunAimed && !m_bFiredThisPass)
+				radius = Math.Min(radius, 25);
 			onTarget = miss >= 0 && miss <= radius;
 		}
 		// The friendly smoke is protected from the rounds, not only from the aim point: stop a burst that is walking

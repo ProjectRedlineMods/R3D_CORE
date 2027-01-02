@@ -31,6 +31,7 @@ class R3D_AirAttackRelease : R3D_AirAttackTargets
 
 	protected ref R3D_GunImpactTracker m_Impacts;
 	protected bool m_bGunAimed;		// the miss is the predicted impact's (else the nose line's)
+	protected bool m_bPointGun;		// planned flight, fixed point and prediction enabled
 	protected vector m_vPassCorr;	// aim point shift from the earlier passes' misses (horizontal)
 	protected vector m_vGunOffset;	// steering offset from the predicted direction relative to the flight path
 	protected vector m_vGunTrim;	// remaining predicted miss trimmed out this pass, in horizontal metres
@@ -273,10 +274,36 @@ class R3D_AirAttackRelease : R3D_AirAttackTargets
 			m_vGunTrim = m_vGunTrim.Normalized() * 40;
 	}
 
-	//! Horizontal miss of the predicted impact when available, otherwise the nose line
-	//! at aim height (-1 if too shallow). Steering trim never moves the scoring point.
-	protected float NoseMiss(IEntity aircraft, float dt)
+	//! The final leg can still be oblique. Use the current line to the mark so a large
+	//! range error during turn-in cannot look like a sideways error. Keep the slow trim
+	//! along that line only. AIM already integrates heading error, so give it a bounded
+	//! proportional correction across the line, with no lateral history to unwind.
+	protected vector UpdatePointGunTrim(vector to, vector err, float dt)
 	{
+		float blend = Math.Clamp((m_fFireMax + 1000 - to.Length()) / 500, 0, 1);
+		to[1] = 0;
+		float distance = to.Length();
+		if (distance < 1)
+		{
+			m_vGunTrim = vector.Zero;
+			return vector.Zero;
+		}
+		vector along = to.Normalized();
+		vector right = Vector(along[2], 0, -along[0]);
+		m_vGunTrim = along * vector.Dot(m_vGunTrim, along);
+		UpdateGunTrim(along * vector.Dot(err, along), dt);
+
+		// Fade in before the window and limit the extra steering angle to two degrees.
+		float limit = distance * Math.Tan(2 * Math.DEG2RAD);
+		float side = Math.Clamp(2.5 * vector.Dot(err, right), -limit, limit);
+		return right * (side * blend);
+	}
+
+	//! Horizontal miss of the predicted impact when available, otherwise the nose line
+	//! at aim height (-1 if too shallow).
+	protected float NoseMiss(IEntity aircraft, float dt, out vector sideTrim)
+	{
+		sideTrim = vector.Zero;
 		vector o = aircraft.GetOrigin();
 		vector nose = aircraft.GetTransformAxis(2);
 		m_bGunAimed = false;
@@ -345,9 +372,15 @@ class R3D_AirAttackRelease : R3D_AirAttackTargets
 				if (m_vBias.Length() > 0.1)
 					m_vBias = m_vBias.Normalized() * 0.1;
 			}
+			else if (m_bPointGun)
+				sideTrim = UpdatePointGunTrim(m_vAim - o, err, dt);
 			else if (!m_bRadio)
 				UpdateGunTrim(err, dt);
 		}
+		// On a fixed point the previous pass moves the steering request only. Judge the
+		// current prediction against the same mark as the impact report.
+		if (m_bPointGun && m_bGunAimed)
+			return vector.DistanceXZ(hit, m_vAim);
 		return err.Length();
 	}
 
